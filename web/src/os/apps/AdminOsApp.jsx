@@ -474,7 +474,7 @@ function AccessLogTab() {
 export default function AdminOsApp({ windowId, props }) {
 	const [tab, setTab] = useState("Storage");
 	// isAdmin is checked on the client for display; the server enforces it on every request.
-	const isAdmin = props?.isAdmin === true;
+	const isAdmin = props?.isAdmin === true || readAccountFlag();
 
 	if (!isAdmin) {
 		return (
@@ -508,4 +508,13 @@ export default function AdminOsApp({ windowId, props }) {
 			</div>
 		</div>
 	);
+}
+
+// The admin flag saved by the desktop when you sign in. Display only: the server checks every request.
+function readAccountFlag() {
+	try {
+		return JSON.parse(localStorage.getItem("mathlabos-account-v1") || "null")?.isAdmin === true;
+	} catch {
+		return false;
+	}
 }
