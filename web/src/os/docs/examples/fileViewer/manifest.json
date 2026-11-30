@@ -1,0 +1,10 @@
+{
+	"name": "File Viewer",
+	"icon": "📄",
+	"version": "1.0.0",
+	"minOS": "1.0",
+	"permissions": ["files-pick"],
+	"description": "Pick any file from your Files library and inspect its name, type, size, and contents.",
+	"developer": "Example Dev",
+	"category": "utilities"
+}

@@ -1,0 +1,350 @@
+/* APP: notes */
+
+.os-notes-root {
+	display: flex;
+	height: 100%;
+	width: 100%;
+	overflow: hidden;
+	background: var(--os-bg, #f8fafc);
+	color: var(--os-fg, #1e293b);
+	font-family: inherit;
+	font-size: 0.875rem;
+}
+
+/* ---- Sidebar ---- */
+.os-notes-sidebar {
+	width: 210px;
+	min-width: 140px;
+	display: flex;
+	flex-direction: column;
+	border-right: 1px solid var(--os-border, #e2e8f0);
+	background: var(--os-surface, #fff);
+	overflow: hidden;
+	flex-shrink: 0;
+}
+
+.os-notes-sidebar-hd {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 8px 10px 8px 12px;
+	border-bottom: 1px solid var(--os-border, #e2e8f0);
+	flex-shrink: 0;
+	gap: 6px;
+}
+
+.os-notes-sidebar-title {
+	font-weight: 600;
+	font-size: 0.8125rem;
+	letter-spacing: 0.03em;
+	opacity: 0.75;
+	text-transform: uppercase;
+}
+
+.os-notes-new-btn {
+	background: none;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 5px;
+	cursor: pointer;
+	font-size: 1.1rem;
+	line-height: 1;
+	padding: 1px 7px 2px;
+	color: inherit;
+	opacity: 0.65;
+	transition: opacity 0.15s, background 0.15s;
+	flex-shrink: 0;
+}
+
+.os-notes-new-btn:hover {
+	opacity: 1;
+	background: var(--os-hover, rgba(0, 0, 0, 0.06));
+}
+
+.os-notes-list {
+	list-style: none;
+	margin: 0;
+	padding: 4px 0;
+	overflow-y: auto;
+	flex: 1;
+}
+
+.os-notes-li {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 6px 0 10px;
+	border-radius: 6px;
+	margin: 1px 4px;
+	cursor: pointer;
+	min-height: 34px;
+	transition: background 0.1s;
+}
+
+.os-notes-li:hover {
+	background: var(--os-hover, rgba(0, 0, 0, 0.05));
+}
+
+.os-notes-li--sel {
+	background: var(--os-accent, #6366f1);
+	color: #fff;
+}
+
+.os-notes-li--sel:hover {
+	background: var(--os-accent, #6366f1);
+}
+
+.os-notes-li-name {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	user-select: none;
+	padding: 7px 0;
+	font-size: 0.875rem;
+}
+
+.os-notes-del-btn {
+	background: none;
+	border: none;
+	cursor: pointer;
+	opacity: 0;
+	font-size: 1rem;
+	color: inherit;
+	padding: 2px 4px;
+	line-height: 1;
+	border-radius: 3px;
+	transition: opacity 0.1s;
+	flex-shrink: 0;
+}
+
+.os-notes-li:hover .os-notes-del-btn {
+	opacity: 0.5;
+}
+
+.os-notes-del-btn:hover {
+	opacity: 1 !important;
+	background: rgba(220, 50, 50, 0.18);
+}
+
+.os-notes-li--sel .os-notes-del-btn {
+	color: #fff;
+}
+
+.os-notes-rename-inp {
+	flex: 1;
+	background: var(--os-bg, #f8fafc);
+	border: 1px solid var(--os-accent, #6366f1);
+	border-radius: 4px;
+	color: var(--os-fg, #1e293b);
+	font-size: 0.875rem;
+	padding: 3px 6px;
+	outline: none;
+	min-width: 0;
+}
+
+/* ---- Main area ---- */
+.os-notes-main {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	min-width: 0;
+}
+
+.os-notes-toolbar {
+	display: flex;
+	gap: 2px;
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--os-border, #e2e8f0);
+	background: var(--os-surface, #fff);
+	flex-shrink: 0;
+}
+
+.os-notes-tab {
+	background: none;
+	border: none;
+	cursor: pointer;
+	color: inherit;
+	font-size: 0.8125rem;
+	padding: 4px 12px;
+	border-radius: 5px;
+	opacity: 0.55;
+	transition: opacity 0.15s, background 0.15s;
+}
+
+.os-notes-tab:hover {
+	opacity: 0.85;
+	background: var(--os-hover, rgba(0, 0, 0, 0.05));
+}
+
+.os-notes-tab--on {
+	opacity: 1;
+	background: var(--os-accent, #6366f1) !important;
+	color: #fff;
+}
+
+.os-notes-editor {
+	flex: 1;
+	resize: none;
+	border: none;
+	outline: none;
+	background: transparent;
+	color: inherit;
+	font-family: ui-monospace, 'Cascadia Code', 'Fira Code', 'Courier New', monospace;
+	font-size: 0.875rem;
+	line-height: 1.65;
+	padding: 16px 20px;
+	overflow-y: auto;
+	tab-size: 4;
+}
+
+.os-notes-preview-wrap {
+	flex: 1;
+	overflow-y: auto;
+	padding: 16px 24px;
+}
+
+.os-notes-empty {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	opacity: 0.4;
+	font-size: 0.875rem;
+	text-align: center;
+	padding: 24px;
+}
+
+/* ---- Status bar ---- */
+.os-notes-statusbar {
+	padding: 3px 14px;
+	font-size: 0.75rem;
+	border-top: 1px solid var(--os-border, #e2e8f0);
+	min-height: 22px;
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	background: var(--os-surface, #fff);
+}
+
+.os-notes-status {
+	opacity: 0.55;
+	transition: color 0.2s;
+}
+
+.os-notes-status--unsaved {
+	opacity: 0.65;
+}
+
+.os-notes-status--saving {
+	color: var(--os-accent, #6366f1);
+	opacity: 1;
+}
+
+.os-notes-status--saved {
+	color: #16a34a;
+	opacity: 1;
+}
+
+.os-notes-status--error {
+	color: #dc2626;
+	opacity: 1;
+}
+
+/* ---- Loading / error states ---- */
+.os-notes-loading,
+.os-notes-error {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 100%;
+	width: 100%;
+	opacity: 0.5;
+	font-size: 0.875rem;
+	text-align: center;
+	padding: 24px;
+}
+
+.os-notes-error {
+	color: #dc2626;
+	opacity: 1;
+}
+
+/* ---- Markdown preview typography ---- */
+.os-notes-preview {
+	line-height: 1.65;
+}
+
+.os-notes-h1 {
+	font-size: 1.5rem;
+	font-weight: 700;
+	margin: 0.1em 0 0.5em;
+	line-height: 1.25;
+}
+
+.os-notes-h2 {
+	font-size: 1.2rem;
+	font-weight: 600;
+	margin: 1em 0 0.4em;
+	line-height: 1.3;
+}
+
+.os-notes-h3 {
+	font-size: 1rem;
+	font-weight: 600;
+	margin: 0.9em 0 0.35em;
+	line-height: 1.35;
+}
+
+.os-notes-p {
+	margin: 0 0 0.6em;
+}
+
+.os-notes-spacer {
+	height: 0.45em;
+}
+
+.os-notes-ul {
+	padding-left: 1.6em;
+	margin: 0 0 0.6em;
+}
+
+.os-notes-li-item {
+	margin-bottom: 2px;
+}
+
+/* Checklist items */
+.os-notes-checklist-item {
+	list-style: none;
+	display: flex;
+	align-items: baseline;
+	gap: 7px;
+	margin-left: -1.2em;
+	margin-bottom: 4px;
+	padding: 1px 0;
+}
+
+.os-notes-checkbox {
+	flex-shrink: 0;
+	cursor: pointer;
+	accent-color: var(--os-accent, #6366f1);
+	width: 15px;
+	height: 15px;
+	margin-top: 1px;
+}
+
+.os-notes-checked {
+	text-decoration: line-through;
+	opacity: 0.5;
+}
+
+/* Links in preview */
+.os-notes-preview a {
+	color: var(--os-accent, #6366f1);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.os-notes-preview a:hover {
+	opacity: 0.8;
+}

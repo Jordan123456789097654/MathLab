@@ -1,0 +1,275 @@
+// App store service.
+// Routes: /api/store/*
+// Data: store.apps (map id -> app record)
+// Packages on disk: dataDir/store/<id>/<version>.json  (max 512 KB each)
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+const PKG_MAX = 512 * 1024; // 512 KB
+const ICON_MAX = 64 * 1024; // 64 KB icon (data URL encoded ~= raw * 4/3)
+const SCREENSHOTS_MAX = 4;
+const PERMISSIONS_CAP = 5;
+const VALID_CATEGORIES = ["Productivity", "Developer tools", "Games", "Education"];
+const VALID_STATUSES = ["pending", "approved", "rejected", "removed"];
+
+// Patterns that are never allowed in package code
+const BLOCKED_PATTERNS = [
+	"document.cookie",
+	"localStorage",
+	"fetch(",
+	"eval(",
+	"new Function",
+	"import(",
+];
+
+// Characters that must not appear in names
+const BAD_NAME_RE = /[/\\:.]|\.\.|[\x00-\x1f]/;
+
+function newId() {
+	return crypto.randomBytes(8).toString("hex");
+}
+
+function data(getDb) {
+	const db = getDb();
+	db.store ||= { apps: {}, reviews: {} };
+	db.store.apps ||= {};
+	db.store.reviews ||= {};
+	return db.store;
+}
+
+// Count how many permissions are requested
+function countPermissions(privacy) {
+	if (!privacy || typeof privacy !== "object") return 0;
+	return ["usesCamera", "usesMic", "usesFiles", "usesNotifications"].filter((k) => !!privacy[k]).length;
+}
+
+// Validate and block bad code patterns
+function checkPackageContent(text) {
+	for (const pattern of BLOCKED_PATTERNS) {
+		if (text.includes(pattern)) return { ok: false, reason: `Blocked pattern: ${pattern}` };
+	}
+	return { ok: true };
+}
+
+// Save a package to disk and return its packageId
+function savePackage(dataDir, appId, version, content) {
+	const dir = path.join(dataDir, "store", appId);
+	fs.mkdirSync(dir, { recursive: true });
+	const file = path.join(dir, version + ".json");
+	fs.writeFileSync(file, content, "utf8");
+	return version;
+}
+
+function readPackage(dataDir, appId, version) {
+	const file = path.join(dataDir, "store", appId, version + ".json");
+	if (!fs.existsSync(file)) return null;
+	return fs.readFileSync(file, "utf8");
+}
+
+export function createStore(ctx) {
+	const { getDb, saveDb, sessionFor, isAdminAccount, rateLimited, sendJson, audit, dataDir } = ctx;
+
+	async function handle(req, res, pathname, body) {
+		if (!pathname.startsWith("/api/store")) return false;
+
+		const session = sessionFor(req);
+
+		// --- GET /api/store/apps?category=
+		if (req.method === "GET" && pathname === "/api/store/apps") {
+			const url = new URL("http://x" + req.url);
+			const category = url.searchParams.get("category") || null;
+			const q = (url.searchParams.get("q") || "").toLowerCase().trim();
+			const store = data(getDb);
+			let apps = Object.values(store.apps).filter((a) => a.status === "approved");
+			if (category) apps = apps.filter((a) => a.category === category);
+			if (q) apps = apps.filter((a) => a.name.toLowerCase().includes(q) || (a.summary || "").toLowerCase().includes(q));
+			return sendJson(res, 200, { apps: apps.map(publicApp) });
+		}
+
+		// --- GET /api/store/submissions  (admin only)
+		if (req.method === "GET" && pathname === "/api/store/submissions") {
+			if (!session) return sendJson(res, 401, { error: "Sign in required." });
+			if (!isAdminAccount(session.email)) return sendJson(res, 403, { error: "Admins only." });
+			const store = data(getDb);
+			const pending = Object.values(store.apps).filter((a) => a.status === "pending");
+			return sendJson(res, 200, { apps: pending });
+		}
+
+		// --- GET /api/store/apps/:id
+		const matchApp = pathname.match(/^\/api\/store\/apps\/([a-f0-9]+)$/);
+		if (req.method === "GET" && matchApp) {
+			const store = data(getDb);
+			const app = store.apps[matchApp[1]];
+			if (!app) return sendJson(res, 404, { error: "App not found." });
+			// Only approved apps visible to public; admins see all
+			if (app.status !== "approved") {
+				if (!session || !isAdminAccount(session.email)) return sendJson(res, 404, { error: "App not found." });
+			}
+			return sendJson(res, 200, { app });
+		}
+
+		// --- GET /api/store/apps/:id/package/:version  (approved only)
+		const matchPkg = pathname.match(/^\/api\/store\/apps\/([a-f0-9]+)\/package\/([^\\/]+)$/);
+		if (req.method === "GET" && matchPkg) {
+			if (!session) return sendJson(res, 401, { error: "Sign in required." });
+			const store = data(getDb);
+			const app = store.apps[matchPkg[1]];
+			if (!app || app.status !== "approved") return sendJson(res, 404, { error: "App not found." });
+			const version = matchPkg[2];
+			const hasVer = app.versions && app.versions.some((v) => v.version === version);
+			if (!hasVer) return sendJson(res, 404, { error: "Version not found." });
+			const content = readPackage(dataDir, app.id, version);
+			if (!content) return sendJson(res, 404, { error: "Package file not found." });
+			res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+			res.end(content);
+			return true;
+		}
+
+		// --- POST /api/store/apps  (submit new app, any approved account)
+		if (req.method === "POST" && pathname === "/api/store/apps") {
+			if (!session) return sendJson(res, 401, { error: "Sign in required." });
+			if (session.status !== "approved") return sendJson(res, 403, { error: "Account pending approval." });
+			if (!body) return sendJson(res, 400, { error: "Body required." });
+
+			const { name, developer, category, summary, description, icon, screenshots, version, changelog, privacy, packageContent } = body;
+
+			// Validate name
+			if (!name || typeof name !== "string" || name.length < 1 || name.length > 100) return sendJson(res, 400, { error: "Name must be 1–100 characters." });
+			if (BAD_NAME_RE.test(name)) return sendJson(res, 400, { error: "Name contains invalid characters." });
+			if (!version || typeof version !== "string" || version.length > 40) return sendJson(res, 400, { error: "Version required (max 40 chars)." });
+			if (!category || !VALID_CATEGORIES.includes(category)) return sendJson(res, 400, { error: `Category must be one of: ${VALID_CATEGORIES.join(", ")}.` });
+			if (!summary || typeof summary !== "string" || summary.length > 200) return sendJson(res, 400, { error: "Summary required (max 200 chars)." });
+			if (!description || typeof description !== "string" || description.length > 4000) return sendJson(res, 400, { error: "Description required (max 4000 chars)." });
+			if (!developer || typeof developer !== "string" || developer.length > 100) return sendJson(res, 400, { error: "Developer name required (max 100 chars)." });
+
+			// Icon validation
+			if (!icon || typeof icon !== "string") return sendJson(res, 400, { error: "Icon required." });
+			if (!icon.startsWith("data:image/png;base64,") && !icon.startsWith("data:image/jpeg;base64,")) return sendJson(res, 400, { error: "Icon must be a PNG or JPEG data URL." });
+			if (Buffer.byteLength(icon, "utf8") > ICON_MAX * 4) return sendJson(res, 400, { error: "Icon exceeds 64 KB." });
+
+			// Screenshots
+			if (screenshots && (!Array.isArray(screenshots) || screenshots.length > SCREENSHOTS_MAX)) return sendJson(res, 400, { error: `Max ${SCREENSHOTS_MAX} screenshots.` });
+
+			// Privacy / permissions
+			const permCount = countPermissions(privacy);
+			if (permCount > PERMISSIONS_CAP) return sendJson(res, 400, { error: `Too many permissions (max ${PERMISSIONS_CAP}).` });
+
+			// Duplicate name check (approved apps only)
+			const store = data(getDb);
+			const lowerName = name.toLowerCase();
+			const dup = Object.values(store.apps).find(
+				(a) => a.status === "approved" && a.name.toLowerCase() === lowerName
+			);
+			if (dup) return sendJson(res, 409, { error: "An approved app with that name already exists." });
+
+			// Package content checks
+			if (!packageContent || typeof packageContent !== "string") return sendJson(res, 400, { error: "packageContent required." });
+			const pkgBytes = Buffer.byteLength(packageContent, "utf8");
+			if (pkgBytes > PKG_MAX) return sendJson(res, 413, { error: `Package exceeds ${PKG_MAX / 1024} KB.` });
+			const check = checkPackageContent(packageContent);
+			if (!check.ok) return sendJson(res, 400, { error: check.reason });
+
+			const id = newId();
+			const now = Date.now();
+			savePackage(dataDir, id, version, packageContent);
+
+			const app = {
+				id,
+				name,
+				developer,
+				category,
+				summary,
+				description,
+				icon,
+				screenshots: screenshots || [],
+				version,
+				versions: [{ version, createdAt: now, packageId: version, changelog: changelog || "" }],
+				status: "pending",
+				privacy: {
+					usesCamera: !!(privacy && privacy.usesCamera),
+					usesMic: !!(privacy && privacy.usesMic),
+					usesFiles: !!(privacy && privacy.usesFiles),
+					usesNotifications: !!(privacy && privacy.usesNotifications),
+				},
+				submittedBy: session.email,
+				createdAt: now,
+			};
+
+			store.apps[id] = app;
+			saveDb();
+			audit(session.email, "store:submit", id);
+			return sendJson(res, 201, { app: publicApp(app) });
+		}
+
+		// --- POST /api/store/apps/:id/versions  (new version, any approved account that submitted)
+		const matchVer = pathname.match(/^\/api\/store\/apps\/([a-f0-9]+)\/versions$/);
+		if (req.method === "POST" && matchVer) {
+			if (!session) return sendJson(res, 401, { error: "Sign in required." });
+			if (session.status !== "approved") return sendJson(res, 403, { error: "Account pending approval." });
+			if (!body) return sendJson(res, 400, { error: "Body required." });
+			const store = data(getDb);
+			const app = store.apps[matchVer[1]];
+			if (!app) return sendJson(res, 404, { error: "App not found." });
+			if (app.submittedBy !== session.email && !isAdminAccount(session.email)) return sendJson(res, 403, { error: "Not your app." });
+
+			const { version, changelog, packageContent } = body;
+			if (!version || typeof version !== "string" || version.length > 40) return sendJson(res, 400, { error: "Version required (max 40 chars)." });
+			if (!packageContent || typeof packageContent !== "string") return sendJson(res, 400, { error: "packageContent required." });
+			const pkgBytes = Buffer.byteLength(packageContent, "utf8");
+			if (pkgBytes > PKG_MAX) return sendJson(res, 413, { error: `Package exceeds ${PKG_MAX / 1024} KB.` });
+			const check = checkPackageContent(packageContent);
+			if (!check.ok) return sendJson(res, 400, { error: check.reason });
+
+			savePackage(dataDir, app.id, version, packageContent);
+			app.versions ||= [];
+			app.versions.push({ version, createdAt: Date.now(), packageId: version, changelog: changelog || "" });
+			// New version resets to pending
+			app.version = version;
+			app.status = "pending";
+			saveDb();
+			audit(session.email, "store:new-version", app.id + "@" + version);
+			return sendJson(res, 200, { app });
+		}
+
+		// --- POST /api/store/apps/:id/approve  (admin)
+		const matchApprove = pathname.match(/^\/api\/store\/apps\/([a-f0-9]+)\/approve$/);
+		if (req.method === "POST" && matchApprove) {
+			if (!session) return sendJson(res, 401, { error: "Sign in required." });
+			if (!isAdminAccount(session.email)) return sendJson(res, 403, { error: "Admins only." });
+			const store = data(getDb);
+			const app = store.apps[matchApprove[1]];
+			if (!app) return sendJson(res, 404, { error: "App not found." });
+			app.status = "approved";
+			saveDb();
+			audit(session.email, "store:approve", app.id);
+			return sendJson(res, 200, { app });
+		}
+
+		// --- POST /api/store/apps/:id/reject  (admin)
+		const matchReject = pathname.match(/^\/api\/store\/apps\/([a-f0-9]+)\/reject$/);
+		if (req.method === "POST" && matchReject) {
+			if (!session) return sendJson(res, 401, { error: "Sign in required." });
+			if (!isAdminAccount(session.email)) return sendJson(res, 403, { error: "Admins only." });
+			const store = data(getDb);
+			const app = store.apps[matchReject[1]];
+			if (!app) return sendJson(res, 404, { error: "App not found." });
+			const reason = body?.reason || "";
+			app.status = "rejected";
+			app.rejectionReason = typeof reason === "string" ? reason.slice(0, 500) : "";
+			saveDb();
+			audit(session.email, "store:reject", app.id);
+			return sendJson(res, 200, { app });
+		}
+
+		return false;
+	}
+
+	return { handle };
+}
+
+// Strip internal fields before sending to clients
+function publicApp(app) {
+	const { submittedBy, ...rest } = app;
+	return rest;
+}

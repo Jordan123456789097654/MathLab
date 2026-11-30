@@ -1,0 +1,10 @@
+{
+	"name": "Notes",
+	"icon": "📝",
+	"version": "1.0.0",
+	"minOS": "1.0",
+	"permissions": ["storage", "notifications"],
+	"description": "Write and save plain-text notes that persist across sessions.",
+	"developer": "Example Dev",
+	"category": "productivity"
+}

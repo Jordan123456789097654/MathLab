@@ -1,0 +1,187 @@
+import { useRef, useState, useCallback } from "react";
+import { useWindows } from "./WindowManager.jsx";
+import { appById } from "../apps/registry.js";
+import { snapZoneFor, snapRect } from "./snap.js";
+import "./windows.css";
+
+// Overlay shown while dragging a window toward a snap edge.
+function SnapPreview({ zone }) {
+	if (!zone) return null;
+	const { x, y, w, h } = snapRect(zone, globalThis.innerWidth, globalThis.innerHeight);
+	return (
+		<div
+			className="os-snap-preview"
+			style={{ left: x, top: y, width: w, height: h }}
+		/>
+	);
+}
+
+/**
+ * Renders one window.
+ * @param {{ window: object }} props  — `window` matches the shape from useWindows().
+ */
+export default function WindowFrame({ window: win }) {
+	const {
+		focusWindow, closeWindow, minimizeWindow,
+		toggleMaximize, moveWindow, resizeWindow, snapWindow,
+	} = useWindows();
+
+	const titleDragRef  = useRef(null);
+	const resizeDragRef = useRef(null);
+	const [snapPreview, setSnapPreview] = useState(null);
+
+	const app = appById(win.appId);
+	if (!app || win.minimized) return null;
+	const AppComponent = app.component;
+
+	// Compute displayed rectangle
+	const isMaxed = win.maximized || win.snap === "max";
+	let rect;
+	if (win.snap) {
+		rect = snapRect(win.snap, globalThis.innerWidth, globalThis.innerHeight);
+	} else if (win.maximized) {
+		rect = { x: 0, y: 0, w: globalThis.innerWidth, h: globalThis.innerHeight };
+	} else {
+		rect = { x: win.x, y: win.y, w: win.w, h: win.h };
+	}
+
+	// ── Focus ───────────────────────────────────────────────────────────────
+	// Use capture phase so button stopPropagation() doesn't block it.
+	const handleFocusCapture = useCallback(() => {
+		focusWindow(win.id);
+	}, [focusWindow, win.id]);
+
+	// ── Title-bar drag ──────────────────────────────────────────────────────
+	const onTitleDown = useCallback((e) => {
+		if (e.button !== 0) return;
+		e.currentTarget.setPointerCapture(e.pointerId);
+		if (win.snap || win.maximized) {
+			// Will restore on first significant move
+			titleDragRef.current = { startX: e.clientX, startY: e.clientY, wasSnapped: true };
+		} else {
+			titleDragRef.current = { startX: e.clientX, startY: e.clientY, ox: win.x, oy: win.y, wasSnapped: false };
+		}
+	}, [win]);
+
+	const onTitleMove = useCallback((e) => {
+		const d = titleDragRef.current;
+		if (!d) return;
+		const dx = e.clientX - d.startX;
+		const dy = e.clientY - d.startY;
+
+		if (d.wasSnapped) {
+			if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+				// Restore: center the unmaximized window under the pointer
+				const nx = e.clientX - win.w / 2;
+				const ny = e.clientY - 18;
+				titleDragRef.current = { startX: e.clientX, startY: e.clientY, ox: nx, oy: ny, wasSnapped: false };
+				moveWindow(win.id, nx, ny);
+			}
+			return;
+		}
+
+		moveWindow(win.id, d.ox + dx, d.oy + dy);
+		const zone = snapZoneFor(e.clientX, e.clientY, globalThis.innerWidth, globalThis.innerHeight);
+		setSnapPreview(zone);
+	}, [win, moveWindow]);
+
+	const onTitleUp = useCallback(() => {
+		if (!titleDragRef.current) return;
+		if (snapPreview) snapWindow(win.id, snapPreview);
+		titleDragRef.current = null;
+		setSnapPreview(null);
+	}, [win.id, snapPreview, snapWindow]);
+
+	// ── Resize handle (bottom-right corner) ─────────────────────────────────
+	const onResizeDown = useCallback((e) => {
+		if (e.button !== 0) return;
+		e.stopPropagation();
+		e.currentTarget.setPointerCapture(e.pointerId);
+		resizeDragRef.current = { startX: e.clientX, startY: e.clientY, ow: win.w, oh: win.h };
+	}, [win]);
+
+	const onResizeMove = useCallback((e) => {
+		const d = resizeDragRef.current;
+		if (!d) return;
+		resizeWindow(win.id, d.ow + (e.clientX - d.startX), d.oh + (e.clientY - d.startY));
+	}, [win.id, resizeWindow]);
+
+	const onResizeUp = useCallback(() => { resizeDragRef.current = null; }, []);
+
+	return (
+		<>
+			<SnapPreview zone={snapPreview} />
+			<div
+				className={`os-window${isMaxed ? " os-window--max" : ""}`}
+				style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: win.z }}
+				onPointerDownCapture={handleFocusCapture}
+			>
+				{/* ── Title bar ── */}
+				<div
+					className="os-window-titlebar"
+					onPointerDown={onTitleDown}
+					onPointerMove={onTitleMove}
+					onPointerUp={onTitleUp}
+					onDoubleClick={() => toggleMaximize(win.id)}
+				>
+					<span className="os-window-title">{win.title}</span>
+					<div className="os-window-controls">
+						<button
+							className="os-window-btn os-window-btn--min"
+							aria-label="Minimize"
+							onPointerDown={e => e.stopPropagation()}
+							onClick={e => { e.stopPropagation(); minimizeWindow(win.id); }}
+						>
+							<svg width="10" height="2" viewBox="0 0 10 2" aria-hidden="true">
+								<rect width="10" height="2" fill="currentColor" />
+							</svg>
+						</button>
+						<button
+							className="os-window-btn os-window-btn--max"
+							aria-label={isMaxed ? "Restore" : "Maximize"}
+							onPointerDown={e => e.stopPropagation()}
+							onClick={e => { e.stopPropagation(); toggleMaximize(win.id); }}
+						>
+							{isMaxed
+								? (
+									<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+										<path d="M2 0v2H0v8h8V8h2V0H2zm5 9H1V3h6v6zM9 7H8V2H3V1h6v6z" fill="currentColor" />
+									</svg>
+								) : (
+									<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+										<rect x="0.75" y="0.75" width="8.5" height="8.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+									</svg>
+								)
+							}
+						</button>
+						<button
+							className="os-window-btn os-window-btn--close"
+							aria-label="Close"
+							onPointerDown={e => e.stopPropagation()}
+							onClick={e => { e.stopPropagation(); closeWindow(win.id); }}
+						>
+							<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+								<path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+							</svg>
+						</button>
+					</div>
+				</div>
+
+				{/* ── App content ── */}
+				<div className="os-window-content">
+					<AppComponent windowId={win.id} props={win.props} />
+				</div>
+
+				{/* ── Resize handle — hidden when maximised/snapped ── */}
+				{!isMaxed && (
+					<div
+						className="os-window-resize-handle"
+						onPointerDown={onResizeDown}
+						onPointerMove={onResizeMove}
+						onPointerUp={onResizeUp}
+					/>
+				)}
+			</div>
+		</>
+	);
+}

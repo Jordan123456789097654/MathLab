@@ -1,0 +1,266 @@
+/* APP: DevDocsApp */
+
+.os-devdocs {
+	display: flex;
+	height: 100%;
+	overflow: hidden;
+	font-family: system-ui, sans-serif;
+	font-size: 14px;
+	background: var(--os-bg, #fff);
+	color: var(--os-text, #1a1a1a);
+}
+
+/* ---- Sidebar ---- */
+
+.os-devdocs-sidebar {
+	width: 180px;
+	flex-shrink: 0;
+	border-right: 1px solid var(--os-border, #e0e0e0);
+	display: flex;
+	flex-direction: column;
+	overflow-y: auto;
+	background: var(--os-surface, #f7f7f7);
+}
+
+.os-devdocs-sidebar-header {
+	padding: 14px 14px 8px;
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--os-text-muted, #888);
+	flex-shrink: 0;
+}
+
+.os-devdocs-nav-btn {
+	display: block;
+	width: 100%;
+	text-align: left;
+	padding: 9px 14px;
+	font-size: 13px;
+	border: none;
+	background: transparent;
+	color: var(--os-text, #1a1a1a);
+	cursor: pointer;
+	border-radius: 0;
+	line-height: 1.4;
+	transition: background 0.1s;
+}
+
+.os-devdocs-nav-btn:hover {
+	background: var(--os-hover, rgba(0, 0, 0, 0.06));
+}
+
+.os-devdocs-nav-btn--active {
+	background: var(--os-accent-soft, rgba(0, 100, 220, 0.1));
+	color: var(--os-accent, #0064dc);
+	font-weight: 600;
+}
+
+/* ---- Main content ---- */
+
+.os-devdocs-main {
+	flex: 1;
+	overflow-y: auto;
+	padding: 24px 32px 40px;
+	max-width: 720px;
+	box-sizing: border-box;
+}
+
+/* ---- Typography ---- */
+
+.os-devdocs-h1 {
+	font-size: 22px;
+	font-weight: 700;
+	margin: 0 0 16px;
+	line-height: 1.3;
+	border-bottom: 2px solid var(--os-border, #e0e0e0);
+	padding-bottom: 10px;
+}
+
+.os-devdocs-h2 {
+	font-size: 17px;
+	font-weight: 700;
+	margin: 28px 0 10px;
+	line-height: 1.3;
+}
+
+.os-devdocs-h3 {
+	font-size: 14px;
+	font-weight: 700;
+	margin: 20px 0 8px;
+	line-height: 1.4;
+}
+
+.os-devdocs-p {
+	margin: 0 0 14px;
+	line-height: 1.65;
+	color: var(--os-text, #1a1a1a);
+}
+
+.os-devdocs-ul,
+.os-devdocs-ol {
+	margin: 0 0 14px;
+	padding-left: 24px;
+	line-height: 1.65;
+}
+
+.os-devdocs-ul li,
+.os-devdocs-ol li {
+	margin-bottom: 4px;
+}
+
+.os-devdocs-hr {
+	border: none;
+	border-top: 1px solid var(--os-border, #e0e0e0);
+	margin: 24px 0;
+}
+
+/* ---- Inline code ---- */
+
+.os-devdocs-ic {
+	font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+	font-size: 12.5px;
+	background: var(--os-code-bg, rgba(0, 0, 0, 0.06));
+	color: var(--os-code-text, #c0392b);
+	padding: 1px 5px;
+	border-radius: 4px;
+}
+
+/* ---- Links ---- */
+
+.os-devdocs-link {
+	color: var(--os-accent, #0064dc);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.os-devdocs-link:hover {
+	opacity: 0.8;
+}
+
+/* ---- Code blocks ---- */
+
+.os-devdocs-codeblock {
+	margin: 0 0 16px;
+	padding: 14px 18px;
+	background: var(--os-code-block-bg, #1e1e2e);
+	border-radius: 8px;
+	overflow-x: auto;
+}
+
+.os-devdocs-code {
+	font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+	font-size: 12.5px;
+	line-height: 1.6;
+	color: var(--os-code-block-text, #cdd6f4);
+	white-space: pre;
+}
+
+/* ---- Dark mode overrides ---- */
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) .os-devdocs {
+		background: #1a1a1a;
+		color: #e0e0e0;
+	}
+
+	:root:not([data-theme="light"]) .os-devdocs-sidebar {
+		background: #141414;
+		border-right-color: #333;
+	}
+
+	:root:not([data-theme="light"]) .os-devdocs-sidebar-header {
+		color: #666;
+	}
+
+	:root:not([data-theme="light"]) .os-devdocs-nav-btn {
+		color: #e0e0e0;
+	}
+
+	:root:not([data-theme="light"]) .os-devdocs-nav-btn:hover {
+		background: rgba(255, 255, 255, 0.07);
+	}
+
+	:root:not([data-theme="light"]) .os-devdocs-nav-btn--active {
+		background: rgba(60, 140, 255, 0.15);
+		color: #60a0ff;
+	}
+
+	:root:not([data-theme="light"]) .os-devdocs-h1 {
+		border-bottom-color: #333;
+	}
+
+	:root:not([data-theme="light"]) .os-devdocs-hr {
+		border-top-color: #333;
+	}
+
+	:root:not([data-theme="light"]) .os-devdocs-ic {
+		background: rgba(255, 255, 255, 0.1);
+		color: #f38ba8;
+	}
+
+	:root:not([data-theme="light"]) .os-devdocs-link {
+		color: #60a0ff;
+	}
+
+	:root:not([data-theme="light"]) .os-devdocs-codeblock {
+		background: #12121c;
+	}
+
+	:root:not([data-theme="light"]) .os-devdocs-code {
+		color: #cdd6f4;
+	}
+}
+
+:root[data-theme="dark"] .os-devdocs {
+	background: #1a1a1a;
+	color: #e0e0e0;
+}
+
+:root[data-theme="dark"] .os-devdocs-sidebar {
+	background: #141414;
+	border-right-color: #333;
+}
+
+:root[data-theme="dark"] .os-devdocs-sidebar-header {
+	color: #666;
+}
+
+:root[data-theme="dark"] .os-devdocs-nav-btn {
+	color: #e0e0e0;
+}
+
+:root[data-theme="dark"] .os-devdocs-nav-btn:hover {
+	background: rgba(255, 255, 255, 0.07);
+}
+
+:root[data-theme="dark"] .os-devdocs-nav-btn--active {
+	background: rgba(60, 140, 255, 0.15);
+	color: #60a0ff;
+}
+
+:root[data-theme="dark"] .os-devdocs-h1 {
+	border-bottom-color: #333;
+}
+
+:root[data-theme="dark"] .os-devdocs-hr {
+	border-top-color: #333;
+}
+
+:root[data-theme="dark"] .os-devdocs-ic {
+	background: rgba(255, 255, 255, 0.1);
+	color: #f38ba8;
+}
+
+:root[data-theme="dark"] .os-devdocs-link {
+	color: #60a0ff;
+}
+
+:root[data-theme="dark"] .os-devdocs-codeblock {
+	background: #12121c;
+}
+
+:root[data-theme="dark"] .os-devdocs-code {
+	color: #cdd6f4;
+}

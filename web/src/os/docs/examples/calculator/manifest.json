@@ -1,0 +1,10 @@
+{
+	"name": "Calculator",
+	"icon": "🧮",
+	"version": "1.0.0",
+	"minOS": "1.0",
+	"permissions": [],
+	"description": "Basic arithmetic calculator with a hand-written expression parser — no eval.",
+	"developer": "Example Dev",
+	"category": "utilities"
+}

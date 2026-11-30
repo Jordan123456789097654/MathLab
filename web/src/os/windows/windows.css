@@ -1,0 +1,199 @@
+/* APP: windows */
+
+/* ── Window shell ─────────────────────────────────────────────────────────── */
+.os-window {
+	position: fixed;
+	display: flex;
+	flex-direction: column;
+	border-radius: 12px;
+	box-shadow:
+		0 2px 8px rgba(0,0,0,0.12),
+		0 8px 32px rgba(0,0,0,0.18);
+	background: #ffffff;
+	overflow: hidden;
+	contain: layout style;
+	outline: none;
+}
+
+.os-window--max {
+	border-radius: 0 !important;
+}
+
+/* ── Title bar ────────────────────────────────────────────────────────────── */
+.os-window-titlebar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 38px;
+	padding: 0 10px;
+	background: #f1f3f4;
+	cursor: grab;
+	user-select: none;
+	flex-shrink: 0;
+	border-bottom: 1px solid rgba(0,0,0,0.08);
+}
+
+.os-window-titlebar:active { cursor: grabbing; }
+
+.os-window-title {
+	flex: 1;
+	font-size: 13px;
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: #202124;
+	pointer-events: none;
+}
+
+/* ── Window control buttons ───────────────────────────────────────────────── */
+.os-window-controls {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+}
+
+.os-window-btn {
+	width: 24px;
+	height: 24px;
+	border: none;
+	border-radius: 50%;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	color: rgba(0,0,0,0.5);
+	background: rgba(0,0,0,0.07);
+	padding: 0;
+	flex-shrink: 0;
+	transition: background 0.1s, color 0.1s;
+}
+
+.os-window-btn:hover                { background: rgba(0,0,0,0.14); color: rgba(0,0,0,0.8); }
+.os-window-btn--close:hover         { background: #d93025; color: #fff; }
+.os-window-btn--min:hover           { background: #f9ab00; color: #fff; }
+.os-window-btn--max:hover           { background: #188038; color: #fff; }
+
+/* ── Content area ─────────────────────────────────────────────────────────── */
+.os-window-content {
+	flex: 1;
+	overflow: hidden;
+	position: relative;
+	min-height: 0;
+}
+
+/* ── Resize handle (bottom-right corner) ─────────────────────────────────── */
+.os-window-resize-handle {
+	position: absolute;
+	bottom: 0;
+	right: 0;
+	width: 20px;
+	height: 20px;
+	cursor: se-resize;
+	background: linear-gradient(135deg, transparent 50%, rgba(0,0,0,0.11) 50%);
+	z-index: 1;
+}
+
+/* ── Snap zone preview ────────────────────────────────────────────────────── */
+.os-snap-preview {
+	position: fixed;
+	background: rgba(26,115,232,0.16);
+	border: 2px solid rgba(26,115,232,0.5);
+	border-radius: 10px;
+	pointer-events: none;
+	z-index: 9000;
+	transition: left 0.07s, top 0.07s, width 0.07s, height 0.07s;
+}
+
+/* ── Overview (all-windows grid) ─────────────────────────────────────────── */
+.os-overview {
+	position: fixed;
+	inset: 0;
+	background: rgba(0,0,0,0.48);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 9999;
+}
+
+.os-overview-grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+	padding: 28px;
+	max-width: 90vw;
+	max-height: 80vh;
+	overflow-y: auto;
+	justify-content: center;
+}
+
+.os-overview-card {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	padding: 16px 12px 12px;
+	width: 120px;
+	background: rgba(255,255,255,0.93);
+	border: none;
+	border-radius: 14px;
+	cursor: pointer;
+	transition: transform 0.1s, background 0.1s;
+	color: inherit;
+}
+
+.os-overview-card:hover { transform: scale(1.06); background: #fff; }
+
+.os-overview-thumb {
+	width: 56px;
+	height: 56px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 12px;
+	background: #e8f0fe;
+	color: #1a73e8;
+	flex-shrink: 0;
+}
+
+.os-overview-emoji { font-size: 32px; line-height: 1; }
+
+.os-overview-label {
+	font-size: 12px;
+	font-weight: 500;
+	color: #202124;
+	text-align: center;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 100%;
+}
+
+.os-overview-empty { color: rgba(255,255,255,0.65); font-size: 14px; }
+
+/* ── Dark mode ────────────────────────────────────────────────────────────── */
+@media (prefers-color-scheme: dark) {
+	.os-window { background: #2d2e30; }
+
+	.os-window-titlebar {
+		background: #3c3d3f;
+		border-bottom-color: rgba(255,255,255,0.08);
+	}
+
+	.os-window-title { color: #e8eaed; }
+
+	.os-window-btn {
+		background: rgba(255,255,255,0.08);
+		color: rgba(255,255,255,0.5);
+	}
+	.os-window-btn:hover { background: rgba(255,255,255,0.16); color: rgba(255,255,255,0.9); }
+
+	.os-window-resize-handle {
+		background: linear-gradient(135deg, transparent 50%, rgba(255,255,255,0.09) 50%);
+	}
+
+	.os-overview-card  { background: rgba(60,61,63,0.92); }
+	.os-overview-card:hover { background: rgba(80,82,84,0.98); }
+	.os-overview-label { color: #e8eaed; }
+	.os-overview-thumb { background: rgba(26,115,232,0.2); }
+}

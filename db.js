@@ -32,6 +32,18 @@ export const SHAPE = {
 	"dm.threads": "map",
 	"dm.messages": "list",
 	"dm.reports": "list",
+	"files.items": "map",
+	"files.versions": "map",
+	"files.links": "map",
+	"store.apps": "map",
+	"store.reviews": "map",
+	"forum.topics": "map",
+	"forum.posts": "list",
+	"forum.reports": "list",
+	"adminOs.crashReports": "list",
+	"adminOs.accessLog": "list",
+	"adminOs.killList": "list",
+	"adminOs.userLimits": "map",
 };
 
 const SEP = "\u0000";

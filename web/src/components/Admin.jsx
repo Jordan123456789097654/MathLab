@@ -299,10 +299,18 @@ function Feedback({ list, reload }) {
 	);
 }
 
+// Timestamp to the value a datetime-local input expects (local time, no timezone).
+function toLocalInput(ms) {
+	const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
+	return d.toISOString().slice(0, 16);
+}
+
 // Sign-up rules, invite codes, maintenance mode and the banner text.
 function Settings({ config, reload }) {
 	const [mode, setMode] = useState(config.signupMode);
 	const [maintenance, setMaintenance] = useState(config.maintenance);
+	// Expected return time, shown to people on the maintenance screen. Stored as a timestamp.
+	const [until, setUntil] = useState(config.maintenanceUntil ? toLocalInput(config.maintenanceUntil) : "");
 	const [announcement, setAnnouncement] = useState(config.announcement);
 	const [loginLimit, setLoginLimit] = useState(config.limits?.loginPer15Min ?? 30);
 	const [status, setStatus] = useState("");
@@ -310,7 +318,8 @@ function Settings({ config, reload }) {
 
 	async function save() {
 		try {
-			await api("PUT", "/api/admin/config", { signupMode: mode, maintenance, announcement, limits: { loginPer15Min: Number(loginLimit) } });
+			const maintenanceUntil = until ? new Date(until).getTime() : null;
+			await api("PUT", "/api/admin/config", { signupMode: mode, maintenance, maintenanceUntil, announcement, limits: { loginPer15Min: Number(loginLimit) } });
 			setStatus("Saved.");
 			reload();
 		} catch (err) {
@@ -351,6 +360,10 @@ function Settings({ config, reload }) {
 				<div className="setting">
 					<div className="label">Maintenance mode</div>
 					<button type="button" role="switch" aria-checked={maintenance} className={"toggle" + (maintenance ? " on" : "")} onClick={() => setMaintenance(!maintenance)} />
+				</div>
+				<div className="setting">
+					<div className="label">Expected back at (optional, shown on the maintenance screen)</div>
+					<input type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
 				</div>
 			</section>
 			<section className="internal-section">

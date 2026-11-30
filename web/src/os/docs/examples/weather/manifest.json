@@ -1,0 +1,10 @@
+{
+	"name": "Weather",
+	"icon": "🌤️",
+	"version": "1.0.0",
+	"minOS": "1.0",
+	"permissions": [],
+	"description": "A static weather display demo. No network access required.",
+	"developer": "Example Dev",
+	"category": "utilities"
+}

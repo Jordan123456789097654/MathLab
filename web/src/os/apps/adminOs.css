@@ -1,0 +1,326 @@
+/* APP: AdminOs */
+
+.os-adminOs {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	width: 100%;
+	overflow: hidden;
+	background: var(--os-bg, #f8fafc);
+	color: var(--os-fg, #1e293b);
+	font-family: inherit;
+	font-size: 0.9rem;
+}
+
+.os-adminOs-denied {
+	align-items: center;
+	justify-content: center;
+	color: var(--os-fg-muted, #64748b);
+}
+
+/* ── Tabs ── */
+
+.os-adminOs-tabs {
+	display: flex;
+	border-bottom: 1px solid var(--os-border, #e2e8f0);
+	background: var(--os-surface, #fff);
+	flex-shrink: 0;
+	overflow-x: auto;
+	gap: 0;
+}
+
+.os-adminOs-tab {
+	padding: 10px 18px;
+	border: none;
+	background: transparent;
+	color: var(--os-fg-muted, #64748b);
+	cursor: pointer;
+	font-size: 0.88rem;
+	font-weight: 500;
+	white-space: nowrap;
+	border-bottom: 2px solid transparent;
+	transition: color 0.15s, border-color 0.15s;
+}
+
+.os-adminOs-tab:hover {
+	color: var(--os-fg, #1e293b);
+}
+
+.os-adminOs-tab-active {
+	color: var(--os-accent, #6366f1);
+	border-bottom-color: var(--os-accent, #6366f1);
+}
+
+/* ── Content area ── */
+
+.os-adminOs-content {
+	flex: 1;
+	overflow: auto;
+	padding: 16px;
+}
+
+/* ── Utility states ── */
+
+.os-adminOs-loading,
+.os-adminOs-empty {
+	color: var(--os-fg-muted, #64748b);
+	padding: 8px 0;
+}
+
+.os-adminOs-error {
+	color: #ef4444;
+	padding: 6px 0;
+}
+
+/* ── Row / input controls ── */
+
+.os-adminOs-row {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	flex-wrap: wrap;
+	margin-bottom: 16px;
+}
+
+.os-adminOs-input {
+	padding: 6px 10px;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 6px;
+	background: var(--os-surface, #fff);
+	color: inherit;
+	font-size: 0.88rem;
+	min-width: 160px;
+	outline: none;
+}
+
+.os-adminOs-input:focus {
+	border-color: var(--os-accent, #6366f1);
+}
+
+/* ── Buttons ── */
+
+.os-adminOs-btn {
+	padding: 6px 14px;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 6px;
+	background: var(--os-surface, #fff);
+	color: var(--os-fg, #1e293b);
+	cursor: pointer;
+	font-size: 0.85rem;
+	font-weight: 500;
+	white-space: nowrap;
+	transition: background 0.12s, border-color 0.12s;
+}
+
+.os-adminOs-btn:hover:not(:disabled) {
+	background: var(--os-hover, #f1f5f9);
+}
+
+.os-adminOs-btn:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.os-adminOs-btn-danger {
+	border-color: #fca5a5;
+	color: #ef4444;
+}
+
+.os-adminOs-btn-danger:hover:not(:disabled) {
+	background: #fef2f2;
+	border-color: #ef4444;
+}
+
+.os-adminOs-btn-sm {
+	padding: 3px 8px;
+	font-size: 0.8rem;
+}
+
+/* ── Tables ── */
+
+.os-adminOs-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.85rem;
+}
+
+.os-adminOs-table th,
+.os-adminOs-table td {
+	text-align: left;
+	padding: 7px 10px;
+	border-bottom: 1px solid var(--os-border, #e2e8f0);
+	vertical-align: top;
+}
+
+.os-adminOs-table th {
+	font-weight: 600;
+	color: var(--os-fg-muted, #64748b);
+	background: var(--os-surface, #fff);
+	position: sticky;
+	top: 0;
+}
+
+.os-adminOs-table tr:last-child td {
+	border-bottom: none;
+}
+
+.os-adminOs-cell-wrap {
+	max-width: 240px;
+	word-break: break-word;
+}
+
+/* ── Users sub-panel ── */
+
+.os-adminOs-users {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+/* ── Reason prompt overlay ── */
+
+.os-adminOs-overlay {
+	position: absolute;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.45);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 10;
+}
+
+.os-adminOs-modal {
+	background: var(--os-surface, #fff);
+	border-radius: 10px;
+	padding: 20px 24px;
+	width: 340px;
+	max-width: 90%;
+	box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18);
+}
+
+.os-adminOs-modal-title {
+	font-size: 1rem;
+	font-weight: 700;
+	margin: 0 0 12px;
+}
+
+.os-adminOs-label {
+	display: block;
+	font-size: 0.85rem;
+	color: var(--os-fg-muted, #64748b);
+	margin-bottom: 6px;
+}
+
+.os-adminOs-textarea {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 8px 10px;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 6px;
+	background: var(--os-bg, #f8fafc);
+	color: inherit;
+	font-size: 0.88rem;
+	resize: vertical;
+	outline: none;
+}
+
+.os-adminOs-textarea:focus {
+	border-color: var(--os-accent, #6366f1);
+}
+
+.os-adminOs-modal-actions {
+	display: flex;
+	gap: 8px;
+	margin-top: 14px;
+	justify-content: flex-end;
+}
+
+/* ── CrashScreen (shell/CrashScreen.jsx) ── */
+
+.os-crash-screen {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 100%;
+	width: 100%;
+	background: var(--os-bg, #f8fafc);
+	color: var(--os-fg, #1e293b);
+	font-family: inherit;
+}
+
+.os-crash-inner {
+	text-align: center;
+	max-width: 340px;
+	padding: 24px;
+}
+
+.os-crash-icon {
+	font-size: 2.4rem;
+	margin-bottom: 12px;
+	color: #f59e0b;
+}
+
+.os-crash-title {
+	font-size: 1.1rem;
+	font-weight: 700;
+	margin: 0 0 8px;
+}
+
+.os-crash-app {
+	font-size: 0.85rem;
+	color: var(--os-fg-muted, #64748b);
+	margin: 0 0 8px;
+}
+
+.os-crash-code {
+	font-size: 0.85rem;
+	color: var(--os-fg-muted, #64748b);
+	margin: 0 0 12px;
+}
+
+.os-crash-code-value {
+	font-family: monospace;
+	font-weight: 600;
+	color: var(--os-fg, #1e293b);
+}
+
+.os-crash-hint {
+	font-size: 0.82rem;
+	color: var(--os-fg-muted, #64748b);
+	margin: 0 0 20px;
+}
+
+.os-crash-actions {
+	display: flex;
+	gap: 10px;
+	justify-content: center;
+}
+
+.os-crash-btn {
+	padding: 7px 20px;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 6px;
+	cursor: pointer;
+	font-size: 0.88rem;
+	font-weight: 500;
+	transition: background 0.12s, border-color 0.12s;
+}
+
+.os-crash-btn-primary {
+	background: var(--os-accent, #6366f1);
+	color: #fff;
+	border-color: var(--os-accent, #6366f1);
+}
+
+.os-crash-btn-primary:hover {
+	opacity: 0.88;
+}
+
+.os-crash-btn-secondary {
+	background: var(--os-surface, #fff);
+	color: var(--os-fg, #1e293b);
+}
+
+.os-crash-btn-secondary:hover {
+	background: var(--os-hover, #f1f5f9);
+}

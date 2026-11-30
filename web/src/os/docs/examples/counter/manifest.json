@@ -1,0 +1,10 @@
+{
+	"name": "Counter",
+	"icon": "🔢",
+	"version": "1.0.0",
+	"minOS": "1.0",
+	"permissions": ["storage"],
+	"description": "A simple counter that saves its value between sessions.",
+	"developer": "Example Dev",
+	"category": "utilities"
+}

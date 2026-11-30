@@ -19,6 +19,11 @@ import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { createChat } from "./chat.js";
 import { openStore } from "./db.js";
 import { createDm } from "./dm.js";
+import { createFiles } from "./files.js";
+import { createStore } from "./store.js";
+import { createForum } from "./forum.js";
+import { createAdminTerminal } from "./adminTerminal.js";
+import { createAdminTools } from "./adminTools.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "public");
@@ -76,12 +81,16 @@ function normalize(parsed) {
 		contacts: parsed.contacts || [],
 		chat: parsed.chat,
 		dm: parsed.dm,
+		files: parsed.files,
+		store: parsed.store,
+		forum: parsed.forum,
+		adminOs: parsed.adminOs,
 		config: { ...defaultConfig(), ...(parsed.config || {}) },
 	};
 }
 
 function defaultConfig() {
-	return { signupMode: "open", invites: [], maintenance: false, announcement: "", limits: { loginPer15Min: 30 } };
+	return { signupMode: "open", invites: [], maintenance: false, maintenanceUntil: null, announcement: "", limits: { loginPer15Min: 30 } };
 }
 
 const store = await openStore(process.env.DATABASE_URL);
@@ -127,6 +136,25 @@ const dm = createDm({
 	isBanned: chat.isBanned,
 	audit,
 });
+
+// Shared context for the OS services (files, store, forum, admin tools and terminal).
+const osContext = {
+	getDb: () => db,
+	saveDb,
+	sessionFor,
+	isAdminAccount,
+	isModerator: (name) => isAdminAccount(name) || db.users[name]?.role === "mod",
+	accessOf,
+	rateLimited,
+	sendJson,
+	audit,
+	dataDir: DATA_DIR,
+};
+const files = createFiles(osContext);
+const storeApi = createStore(osContext);
+const forum = createForum(osContext);
+const adminTerminal = createAdminTerminal(osContext);
+const adminTools = createAdminTools(osContext);
 
 // Writes what changed to PostgreSQL. Callers don't wait for it; failures are logged and retried on the next save.
 function saveDb() {
@@ -459,12 +487,17 @@ async function handleApi(req, res, pathname) {
 	pruneExpired();
 	const OPEN_ROUTES = ["/api/config", "/api/auth/login", "/api/auth/signup", "/api/contact"];
 	const PENDING_ROUTES = [/^\/api\/contact(\/.*)?$/, /^\/api\/me$/, /^\/api\/auth\/logout$/, /^\/api\/auth\/password$/, /^\/api\/sessions(\/.*)?$/, /^\/api\/account$/];
+	const gate = OPEN_ROUTES.includes(pathname) ? null : sessionFor(req);
 	if (!OPEN_ROUTES.includes(pathname)) {
-		const gate = sessionFor(req);
 		if (!gate) return sendJson(res, 401, { error: "Sign in to use MathLab." });
 		if (gate.status === "pending" && !PENDING_ROUTES.some((r) => r.test(pathname))) {
 			return sendJson(res, 403, { error: "Your account is waiting for approval.", status: "pending" });
 		}
+	}
+	// Maintenance blocks everyone except admins, including people who are already signed in.
+	const MAINTENANCE_EXEMPT = ["/api/config", "/api/auth/logout", "/api/auth/login", "/api/auth/signup"];
+	if (db.config.maintenance && !MAINTENANCE_EXEMPT.includes(pathname) && !(gate && isAdminAccount(gate.email))) {
+		return sendJson(res, 503, { error: "MathLab is down for maintenance.", maintenance: true });
 	}
 
 	const ip = clientIp(req);
@@ -473,6 +506,23 @@ async function handleApi(req, res, pathname) {
 	if (pathname.startsWith("/api/chat")) {
 		const handled = await chat.handle(req, res, pathname, body);
 		if (handled !== false) return;
+	}
+
+	// MathLabOS services. Each module returns false for paths that aren't its own.
+	if (pathname.startsWith("/api/files")) {
+		if ((await files.handle(req, res, pathname, body)) !== false) return;
+	}
+	if (pathname.startsWith("/api/store")) {
+		if ((await storeApi.handle(req, res, pathname, body)) !== false) return;
+	}
+	if (pathname.startsWith("/api/forum")) {
+		if ((await forum.handle(req, res, pathname, body)) !== false) return;
+	}
+	if (pathname.startsWith("/api/admin/terminal")) {
+		if ((await adminTerminal.handle(req, res, pathname, body)) !== false) return;
+	}
+	if (pathname.startsWith("/api/admin/os") || pathname === "/api/crash") {
+		if ((await adminTools.handle(req, res, pathname, body)) !== false) return;
 	}
 
 	if (pathname.startsWith("/api/dm")) {
@@ -493,7 +543,7 @@ async function handleApi(req, res, pathname) {
 	}
 
 	if (req.method === "GET" && pathname === "/api/config") {
-		return sendJson(res, 200, { announcement: db.config.announcement, maintenance: db.config.maintenance });
+		return sendJson(res, 200, { announcement: db.config.announcement, maintenance: db.config.maintenance, maintenanceUntil: db.config.maintenanceUntil ?? null });
 	}
 
 	if (req.method === "POST" && pathname === "/api/feedback") {
@@ -806,6 +856,8 @@ async function handleApi(req, res, pathname) {
 				if (Number.isFinite(n) && n >= 5 && n <= 1000) cfg.limits = { ...(cfg.limits || {}), loginPer15Min: Math.round(n) };
 			}
 			if (typeof body?.maintenance === "boolean") cfg.maintenance = body.maintenance;
+			if (body?.maintenanceUntil === null) cfg.maintenanceUntil = null;
+			else if (typeof body?.maintenanceUntil === "number" && Number.isFinite(body.maintenanceUntil)) cfg.maintenanceUntil = Math.round(body.maintenanceUntil);
 			if (typeof body?.announcement === "string") cfg.announcement = body.announcement.trim().slice(0, 300);
 			audit(actor, "settings-changed", `signup=${cfg.signupMode}, maintenance=${cfg.maintenance}, invites=${(cfg.invites || []).length}`);
 			saveDb();

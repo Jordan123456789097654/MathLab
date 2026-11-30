@@ -1,0 +1,552 @@
+/* APP: calculator */
+
+/* ── Root layout ──────────────────────────────────────────────────────────── */
+
+.os-calc {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	width: 100%;
+	box-sizing: border-box;
+	font-family: inherit;
+	overflow: hidden;
+	background: var(--os-bg, #f8fafc);
+	color: var(--os-fg, #1e293b);
+}
+
+/* ── Tab bar ─────────────────────────────────────────────────────────────── */
+
+.os-calc-tabs {
+	display: flex;
+	border-bottom: 1px solid var(--os-border, #e2e8f0);
+	flex-shrink: 0;
+	background: var(--os-surface, #fff);
+}
+
+.os-calc-tab {
+	padding: 7px 16px;
+	font-size: 0.85rem;
+	cursor: pointer;
+	border: none;
+	background: none;
+	opacity: 0.55;
+	transition: opacity 0.15s;
+	font-family: inherit;
+	color: inherit;
+	border-bottom: 2px solid transparent;
+}
+
+.os-calc-tab:hover { opacity: 0.85; }
+.os-calc-tab.os-active {
+	opacity: 1;
+	border-bottom: 2px solid var(--os-accent, #6366f1);
+	font-weight: 600;
+}
+
+/* ── Display ─────────────────────────────────────────────────────────────── */
+
+.os-calc-display {
+	background: var(--os-surface, #fff);
+	border-bottom: 1px solid var(--os-border, #e2e8f0);
+	padding: 10px 14px 8px;
+	flex-shrink: 0;
+	min-height: 76px;
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	align-items: flex-end;
+	gap: 2px;
+}
+
+.os-calc-expr {
+	font-size: 0.8rem;
+	opacity: 0.5;
+	word-break: break-all;
+	max-width: 100%;
+	text-align: right;
+	min-height: 1.2em;
+}
+
+.os-calc-result {
+	font-size: 1.9rem;
+	font-weight: 600;
+	word-break: break-all;
+	max-width: 100%;
+	text-align: right;
+	line-height: 1.1;
+}
+
+.os-calc-result.os-calc-error {
+	font-size: 0.95rem;
+	color: var(--os-danger, #ef4444);
+	font-weight: 500;
+}
+
+/* ── Body (scrollable inner area) ───────────────────────────────────────── */
+
+.os-calc-body {
+	flex: 1;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+}
+
+/* ── Scientific panel ────────────────────────────────────────────────────── */
+
+.os-calc-sci-panel {
+	display: grid;
+	grid-template-columns: repeat(5, 1fr);
+	gap: 2px;
+	padding: 4px 4px 0;
+	flex-shrink: 0;
+}
+
+/* ── Keypad ──────────────────────────────────────────────────────────────── */
+
+.os-calc-keypad {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 2px;
+	padding: 4px;
+	flex-shrink: 0;
+}
+
+.os-calc-btn {
+	padding: 13px 4px;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 6px;
+	cursor: pointer;
+	font-size: 1rem;
+	font-family: inherit;
+	background: var(--os-surface, #fff);
+	color: inherit;
+	transition: background 0.1s;
+	text-align: center;
+	line-height: 1;
+}
+
+.os-calc-btn:hover  { background: var(--os-hover, #f1f5f9); }
+.os-calc-btn:active { background: var(--os-active, #e2e8f0); }
+
+.os-calc-btn-op {
+	background: var(--os-accent-soft, #ede9fe);
+	color: var(--os-accent, #6366f1);
+	font-weight: 600;
+}
+.os-calc-btn-op:hover { background: var(--os-accent-soft-hover, #ddd6fe); }
+
+.os-calc-btn-eq {
+	background: var(--os-accent, #6366f1);
+	color: #fff;
+	font-weight: 700;
+	border-color: var(--os-accent, #6366f1);
+}
+.os-calc-btn-eq:hover { background: var(--os-accent-dark, #4f46e5); }
+
+.os-calc-btn-clear {
+	background: var(--os-danger-soft, #fee2e2);
+	color: var(--os-danger, #ef4444);
+	font-weight: 600;
+}
+.os-calc-btn-clear:hover { background: #fecaca; }
+
+.os-calc-btn-sci {
+	font-size: 0.75rem;
+	padding: 8px 2px;
+}
+
+/* ── Sci-toggle row ─────────────────────────────────────────────────────── */
+
+.os-calc-sci-toggle-row {
+	display: flex;
+	justify-content: flex-end;
+	padding: 4px 6px 0;
+	flex-shrink: 0;
+}
+
+.os-calc-sci-toggle {
+	font-size: 0.78rem;
+	padding: 3px 10px;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 4px;
+	cursor: pointer;
+	font-family: inherit;
+	background: var(--os-surface, #fff);
+	color: inherit;
+}
+.os-calc-sci-toggle:hover { background: var(--os-hover, #f1f5f9); }
+
+/* ── History tape ────────────────────────────────────────────────────────── */
+
+.os-calc-history {
+	padding: 8px 12px 12px;
+	overflow-y: auto;
+	flex: 1;
+}
+
+.os-calc-history-empty {
+	opacity: 0.55;
+	text-align: center;
+	margin-top: 24px;
+	font-size: 0.9rem;
+}
+
+.os-calc-history-item {
+	padding: 7px 8px;
+	border-bottom: 1px solid var(--os-border, #e2e8f0);
+	cursor: pointer;
+	border-radius: 4px;
+}
+.os-calc-history-item:hover { background: var(--os-hover, #f1f5f9); }
+
+.os-calc-history-expr {
+	font-size: 0.78rem;
+	opacity: 0.55;
+}
+
+.os-calc-history-result {
+	font-size: 1rem;
+	font-weight: 600;
+}
+
+/* ── Unit converter ──────────────────────────────────────────────────────── */
+
+.os-calc-convert {
+	padding: 14px 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	flex: 1;
+}
+
+.os-calc-convert-label {
+	font-size: 0.8rem;
+	opacity: 0.65;
+	display: block;
+	margin-bottom: 3px;
+}
+
+.os-calc-convert input,
+.os-calc-convert select {
+	width: 100%;
+	padding: 7px 9px;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 5px;
+	font-family: inherit;
+	font-size: 0.95rem;
+	background: var(--os-surface, #fff);
+	color: inherit;
+	box-sizing: border-box;
+}
+
+.os-calc-convert-pair {
+	display: flex;
+	gap: 10px;
+}
+
+.os-calc-convert-pair > div {
+	flex: 1;
+}
+
+.os-calc-convert-result {
+	font-size: 1.25rem;
+	font-weight: 600;
+	text-align: center;
+	padding: 10px 12px;
+	background: var(--os-surface, #fff);
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 7px;
+}
+
+/* ════════════════════════════════════════════════════════════════════════════ */
+/* APP: clock */
+/* ════════════════════════════════════════════════════════════════════════════ */
+
+/* ── Root layout ──────────────────────────────────────────────────────────── */
+
+.os-clock {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	width: 100%;
+	box-sizing: border-box;
+	font-family: inherit;
+	overflow: hidden;
+	background: var(--os-bg, #f8fafc);
+	color: var(--os-fg, #1e293b);
+}
+
+/* ── Tab bar ─────────────────────────────────────────────────────────────── */
+
+.os-clock-tabs {
+	display: flex;
+	border-bottom: 1px solid var(--os-border, #e2e8f0);
+	flex-shrink: 0;
+	background: var(--os-surface, #fff);
+}
+
+.os-clock-tab {
+	padding: 7px 14px;
+	font-size: 0.85rem;
+	cursor: pointer;
+	border: none;
+	background: none;
+	opacity: 0.55;
+	transition: opacity 0.15s;
+	font-family: inherit;
+	color: inherit;
+	border-bottom: 2px solid transparent;
+}
+
+.os-clock-tab:hover { opacity: 0.85; }
+.os-clock-tab.os-active {
+	opacity: 1;
+	border-bottom: 2px solid var(--os-accent, #6366f1);
+	font-weight: 600;
+}
+
+/* ── Scrollable body ─────────────────────────────────────────────────────── */
+
+.os-clock-body {
+	flex: 1;
+	overflow-y: auto;
+	padding: 12px 14px;
+	box-sizing: border-box;
+}
+
+/* ── World clock grid ────────────────────────────────────────────────────── */
+
+.os-clock-world-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+	gap: 10px;
+}
+
+.os-clock-city {
+	background: var(--os-surface, #fff);
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 8px;
+	padding: 10px 12px;
+}
+
+.os-clock-city-name {
+	font-size: 0.75rem;
+	opacity: 0.6;
+	margin-bottom: 1px;
+}
+
+.os-clock-city-time {
+	font-size: 1.3rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: 0.02em;
+}
+
+.os-clock-city-date {
+	font-size: 0.72rem;
+	opacity: 0.5;
+	margin-top: 1px;
+}
+
+/* ── Alarms ──────────────────────────────────────────────────────────────── */
+
+.os-clock-alarm-add {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 14px;
+	align-items: center;
+}
+
+.os-clock-alarm-add input[type="time"],
+.os-clock-alarm-add select {
+	padding: 6px 8px;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 5px;
+	font-family: inherit;
+	font-size: 0.9rem;
+	background: var(--os-surface, #fff);
+	color: inherit;
+}
+
+.os-clock-alarm-add input[type="text"] {
+	flex: 1;
+	min-width: 80px;
+	padding: 6px 9px;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 5px;
+	font-family: inherit;
+	font-size: 0.9rem;
+	background: var(--os-surface, #fff);
+	color: inherit;
+}
+
+.os-clock-add-btn {
+	padding: 6px 16px;
+	background: var(--os-accent, #6366f1);
+	color: #fff;
+	border: none;
+	border-radius: 5px;
+	cursor: pointer;
+	font-family: inherit;
+	font-size: 0.9rem;
+	flex-shrink: 0;
+}
+.os-clock-add-btn:hover { background: var(--os-accent-dark, #4f46e5); }
+
+.os-clock-alarm-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.os-clock-alarm-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 9px 12px;
+	background: var(--os-surface, #fff);
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 7px;
+	gap: 10px;
+}
+
+.os-clock-alarm-time  { font-size: 1.1rem; font-weight: 700; }
+.os-clock-alarm-label { font-size: 0.75rem; opacity: 0.6; margin-top: 1px; }
+
+.os-clock-alarm-actions {
+	display: flex;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+/* ── Generic clock buttons ───────────────────────────────────────────────── */
+
+.os-clock-btn {
+	padding: 7px 18px;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 6px;
+	cursor: pointer;
+	font-size: 0.88rem;
+	font-family: inherit;
+	background: var(--os-surface, #fff);
+	color: inherit;
+	transition: background 0.1s;
+}
+.os-clock-btn:hover  { background: var(--os-hover, #f1f5f9); }
+.os-clock-btn:active { background: var(--os-active, #e2e8f0); }
+
+.os-clock-btn.os-clock-btn-sm {
+	padding: 4px 10px;
+	font-size: 0.8rem;
+}
+
+.os-clock-btn.os-primary {
+	background: var(--os-accent, #6366f1);
+	color: #fff;
+	border-color: var(--os-accent, #6366f1);
+}
+.os-clock-btn.os-primary:hover { background: var(--os-accent-dark, #4f46e5); }
+
+.os-clock-btn.os-danger {
+	background: var(--os-danger-soft, #fee2e2);
+	color: var(--os-danger, #ef4444);
+	border-color: var(--os-danger, #ef4444);
+}
+.os-clock-btn.os-danger:hover { background: #fecaca; }
+
+/* ── Big display (timer / stopwatch) ─────────────────────────────────────── */
+
+.os-clock-big-display {
+	font-size: 3.2rem;
+	font-weight: 700;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: 0.04em;
+	margin: 18px 0 10px;
+	line-height: 1;
+}
+
+.os-clock-controls {
+	display: flex;
+	gap: 8px;
+	justify-content: center;
+	margin-bottom: 14px;
+	flex-wrap: wrap;
+}
+
+/* ── Timer inputs ────────────────────────────────────────────────────────── */
+
+.os-clock-timer-inputs {
+	display: flex;
+	gap: 6px;
+	align-items: flex-end;
+	justify-content: center;
+	margin-bottom: 10px;
+}
+
+.os-clock-timer-field {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 3px;
+}
+
+.os-clock-timer-field label {
+	font-size: 0.72rem;
+	opacity: 0.55;
+}
+
+.os-clock-timer-field input {
+	width: 64px;
+	padding: 7px 8px;
+	text-align: center;
+	font-size: 1.3rem;
+	font-variant-numeric: tabular-nums;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 5px;
+	font-family: inherit;
+	background: var(--os-surface, #fff);
+	color: inherit;
+}
+
+.os-clock-timer-sep {
+	font-size: 1.5rem;
+	opacity: 0.4;
+	padding-bottom: 6px;
+}
+
+/* ── Lap table ───────────────────────────────────────────────────────────── */
+
+.os-clock-laps {
+	max-height: 200px;
+	overflow-y: auto;
+	border: 1px solid var(--os-border, #e2e8f0);
+	border-radius: 7px;
+	margin-top: 4px;
+}
+
+.os-clock-lap {
+	display: grid;
+	grid-template-columns: auto 1fr 1fr;
+	padding: 6px 10px;
+	font-size: 0.88rem;
+	border-bottom: 1px solid var(--os-border, #e2e8f0);
+	gap: 8px;
+	font-variant-numeric: tabular-nums;
+}
+
+.os-clock-lap:last-child { border-bottom: none; }
+
+.os-clock-lap-num   { opacity: 0.55; }
+.os-clock-lap-delta { font-weight: 600; }
+.os-clock-lap-total { opacity: 0.55; text-align: right; }
+
+/* ── Alarm empty state ───────────────────────────────────────────────────── */
+
+.os-clock-empty {
+	opacity: 0.55;
+	text-align: center;
+	margin-top: 20px;
+	font-size: 0.9rem;
+}
