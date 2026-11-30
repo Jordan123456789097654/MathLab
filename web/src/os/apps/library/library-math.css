@@ -1,0 +1,713 @@
+/* APP: library-math */
+/* Shared styles for all MathLab math apps */
+
+/* ── Shared layout ─────────────────────────────────────────────────────────── */
+
+.os-math-app {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	background: var(--os-surface);
+	color: var(--os-text);
+	font-family: "Google Sans", "Segoe UI", system-ui, sans-serif;
+	font-size: 14px;
+	overflow: hidden;
+}
+
+.os-math-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 14px 8px;
+	border-bottom: 1px solid var(--os-border);
+	flex-shrink: 0;
+}
+
+.os-math-title {
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--os-text);
+	margin: 0;
+}
+
+.os-math-body {
+	flex: 1;
+	overflow: auto;
+	padding: 12px 14px;
+}
+
+.os-math-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.os-math-btn {
+	padding: 7px 14px;
+	border-radius: 8px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	cursor: pointer;
+	font-size: 13px;
+	transition: background 150ms;
+}
+
+.os-math-btn:hover {
+	background: var(--os-accent-bg);
+}
+
+.os-math-btn-primary {
+	background: var(--os-accent);
+	color: #000;
+	border-color: transparent;
+}
+
+.os-math-btn-primary:hover {
+	opacity: 0.88;
+}
+
+.os-math-btn-sm {
+	padding: 4px 10px;
+	font-size: 12px;
+}
+
+.os-math-input {
+	padding: 7px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	font-size: 14px;
+	outline: none;
+}
+
+.os-math-input:focus {
+	border-color: var(--os-accent);
+}
+
+.os-math-select {
+	padding: 6px 8px;
+	border-radius: 8px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.os-math-label {
+	font-size: 12px;
+	color: var(--os-text-muted);
+}
+
+.os-math-chip {
+	padding: 3px 10px;
+	border-radius: 20px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	cursor: pointer;
+	font-size: 12px;
+}
+
+.os-math-chip.os-math-active {
+	background: var(--os-accent);
+	color: #000;
+	border-color: transparent;
+}
+
+/* ── Graphing calculator ───────────────────────────────────────────────────── */
+
+.os-math-graph {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	background: var(--os-surface);
+}
+
+.os-math-graph-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 10px;
+	border-bottom: 1px solid var(--os-border);
+	flex-shrink: 0;
+	flex-wrap: wrap;
+}
+
+.os-math-graph-fn-input {
+	flex: 1;
+	min-width: 160px;
+	padding: 6px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	font-size: 14px;
+	font-family: monospace;
+	outline: none;
+}
+
+.os-math-graph-fn-input:focus {
+	border-color: var(--os-accent);
+}
+
+.os-math-graph-fn-error {
+	font-size: 12px;
+	color: var(--os-danger, #f28b82);
+	padding: 0 10px;
+	flex: 1 1 100%;
+}
+
+.os-math-graph-canvas-wrap {
+	flex: 1;
+	position: relative;
+	overflow: hidden;
+	touch-action: none;
+}
+
+.os-math-graph-canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+	cursor: grab;
+}
+
+.os-math-graph-canvas:active {
+	cursor: grabbing;
+}
+
+.os-math-graph-saved {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding: 6px 10px;
+	border-top: 1px solid var(--os-border);
+	flex-shrink: 0;
+}
+
+.os-math-graph-saved-item {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 8px;
+	border-radius: 20px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	font-size: 12px;
+	font-family: monospace;
+	cursor: pointer;
+	transition: border-color 150ms;
+}
+
+.os-math-graph-saved-item:hover {
+	border-color: var(--os-accent);
+}
+
+.os-math-graph-saved-del {
+	background: none;
+	border: none;
+	color: var(--os-text-muted);
+	cursor: pointer;
+	font-size: 14px;
+	padding: 0;
+	line-height: 1;
+}
+
+.os-math-graph-hint {
+	font-size: 11px;
+	color: var(--os-text-muted);
+	text-align: center;
+	padding: 4px;
+}
+
+/* ── Times table quiz ─────────────────────────────────────────────────────── */
+
+.os-math-times {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	padding: 14px;
+	gap: 14px;
+}
+
+.os-math-times-setup {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.os-math-times-tables {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.os-math-times-question {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 14px;
+	flex: 1;
+	justify-content: center;
+}
+
+.os-math-times-q {
+	font-size: 36px;
+	font-weight: 700;
+	color: var(--os-text);
+}
+
+.os-math-times-answer {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+
+.os-math-times-ans-input {
+	width: 80px;
+	padding: 10px;
+	border-radius: 10px;
+	border: 2px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	font-size: 20px;
+	text-align: center;
+	outline: none;
+}
+
+.os-math-times-ans-input:focus {
+	border-color: var(--os-accent);
+}
+
+.os-math-times-feedback {
+	font-size: 20px;
+	font-weight: 600;
+	min-height: 28px;
+	text-align: center;
+}
+
+.os-math-times-feedback.correct { color: #34a853; }
+.os-math-times-feedback.wrong   { color: var(--os-danger, #f28b82); }
+
+.os-math-times-stats {
+	display: flex;
+	gap: 16px;
+	justify-content: center;
+	font-size: 13px;
+	color: var(--os-text-muted);
+}
+
+.os-math-times-timer {
+	font-size: 22px;
+	font-weight: 700;
+	color: var(--os-accent);
+	text-align: center;
+}
+
+.os-math-times-timer.urgent {
+	color: var(--os-danger, #f28b82);
+}
+
+.os-math-times-result {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 14px;
+	flex: 1;
+	justify-content: center;
+}
+
+.os-math-times-score {
+	font-size: 48px;
+	font-weight: 700;
+	color: var(--os-accent);
+}
+
+/* ── Fractions ────────────────────────────────────────────────────────────── */
+
+.os-math-fractions {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	padding: 14px;
+	gap: 14px;
+	overflow-y: auto;
+}
+
+.os-math-frac-controls {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 20px;
+	align-items: flex-end;
+}
+
+.os-math-frac-entry {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+}
+
+.os-math-frac-entry label {
+	font-size: 11px;
+	color: var(--os-text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+}
+
+.os-math-frac-num {
+	width: 60px;
+	text-align: center;
+	padding: 6px;
+	border-radius: 7px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	font-size: 16px;
+	outline: none;
+}
+
+.os-math-frac-num:focus {
+	border-color: var(--os-accent);
+}
+
+.os-math-frac-line {
+	width: 60px;
+	height: 2px;
+	background: var(--os-text);
+}
+
+.os-math-frac-vis {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 20px;
+	align-items: center;
+	justify-content: center;
+}
+
+.os-math-frac-vis-label {
+	font-size: 20px;
+	font-weight: 700;
+	color: var(--os-text-muted);
+}
+
+.os-math-frac-result-label {
+	font-size: 16px;
+	color: var(--os-text);
+	text-align: center;
+}
+
+.os-math-frac-svg {
+	flex-shrink: 0;
+}
+
+.os-math-frac-ops {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+/* ── Mental maths ─────────────────────────────────────────────────────────── */
+
+.os-math-mental {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	padding: 14px;
+	gap: 14px;
+}
+
+.os-math-mental-setup {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.os-math-mental-round {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 14px;
+	flex: 1;
+	justify-content: center;
+}
+
+.os-math-mental-q {
+	font-size: 38px;
+	font-weight: 700;
+	color: var(--os-text);
+	text-align: center;
+}
+
+.os-math-mental-ans-input {
+	width: 100px;
+	padding: 10px;
+	border-radius: 10px;
+	border: 2px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	font-size: 20px;
+	text-align: center;
+	outline: none;
+}
+
+.os-math-mental-ans-input:focus {
+	border-color: var(--os-accent);
+}
+
+.os-math-mental-feedback {
+	font-size: 18px;
+	font-weight: 600;
+	min-height: 26px;
+	text-align: center;
+}
+
+.os-math-mental-feedback.correct { color: #34a853; }
+.os-math-mental-feedback.wrong   { color: var(--os-danger, #f28b82); }
+
+.os-math-mental-stats {
+	display: flex;
+	gap: 16px;
+	justify-content: center;
+	font-size: 13px;
+	color: var(--os-text-muted);
+}
+
+.os-math-mental-timer {
+	font-size: 28px;
+	font-weight: 700;
+	color: var(--os-accent);
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.os-math-mental-timer.urgent {
+	color: var(--os-danger, #f28b82);
+}
+
+.os-math-mental-result {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 14px;
+	flex: 1;
+	justify-content: center;
+}
+
+.os-math-mental-score {
+	font-size: 52px;
+	font-weight: 700;
+	color: var(--os-accent);
+}
+
+.os-math-mental-best {
+	font-size: 14px;
+	color: var(--os-text-muted);
+}
+
+/* ── Equations ────────────────────────────────────────────────────────────── */
+
+.os-math-eq {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	padding: 14px;
+	gap: 16px;
+}
+
+.os-math-eq-problem {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 14px;
+	flex: 1;
+	justify-content: center;
+}
+
+.os-math-eq-expr {
+	font-size: 32px;
+	font-weight: 700;
+	color: var(--os-text);
+	font-family: monospace;
+}
+
+.os-math-eq-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.os-math-eq-input {
+	width: 90px;
+	padding: 10px;
+	border-radius: 10px;
+	border: 2px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	font-size: 20px;
+	text-align: center;
+	outline: none;
+}
+
+.os-math-eq-input:focus {
+	border-color: var(--os-accent);
+}
+
+.os-math-eq-feedback {
+	font-size: 18px;
+	font-weight: 600;
+	min-height: 26px;
+	text-align: center;
+}
+
+.os-math-eq-feedback.correct { color: #34a853; }
+.os-math-eq-feedback.wrong   { color: var(--os-danger, #f28b82); }
+
+.os-math-eq-hint {
+	font-size: 13px;
+	color: var(--os-text-muted);
+	text-align: center;
+	font-family: monospace;
+}
+
+.os-math-eq-stats {
+	display: flex;
+	gap: 16px;
+	justify-content: center;
+	font-size: 13px;
+	color: var(--os-text-muted);
+}
+
+/* ── Periodic table ───────────────────────────────────────────────────────── */
+
+.os-math-periodic {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	padding: 10px;
+	gap: 10px;
+}
+
+.os-math-periodic-grid {
+	display: grid;
+	grid-template-columns: repeat(18, 1fr);
+	gap: 2px;
+	overflow: auto;
+	flex: 1;
+}
+
+.os-math-element {
+	aspect-ratio: 1;
+	min-width: 32px;
+	border-radius: 4px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	transition: border-color 150ms, background 150ms;
+	padding: 2px;
+	text-align: center;
+	overflow: hidden;
+}
+
+.os-math-element:hover {
+	border-color: var(--os-accent);
+	background: var(--os-accent-bg);
+}
+
+.os-math-element.os-math-selected {
+	border-color: var(--os-accent);
+	background: var(--os-accent-bg);
+}
+
+.os-math-element-num {
+	font-size: 8px;
+	color: var(--os-text-muted);
+	line-height: 1;
+}
+
+.os-math-element-sym {
+	font-size: 14px;
+	font-weight: 700;
+	color: var(--os-text);
+	line-height: 1.1;
+}
+
+.os-math-element-name-short {
+	font-size: 7px;
+	color: var(--os-text-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	width: 100%;
+	text-align: center;
+}
+
+.os-math-element-placeholder {
+	border: none;
+	background: transparent;
+	cursor: default;
+	pointer-events: none;
+}
+
+.os-math-periodic-detail {
+	border: 1px solid var(--os-border);
+	border-radius: 10px;
+	background: var(--os-surface2);
+	padding: 10px 14px;
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	flex-shrink: 0;
+	min-height: 72px;
+}
+
+.os-math-periodic-detail-sym {
+	font-size: 36px;
+	font-weight: 700;
+	color: var(--os-accent);
+	line-height: 1;
+	min-width: 48px;
+	text-align: center;
+}
+
+.os-math-periodic-detail-info {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.os-math-periodic-detail-name {
+	font-size: 16px;
+	font-weight: 600;
+	color: var(--os-text);
+}
+
+.os-math-periodic-detail-row {
+	font-size: 12px;
+	color: var(--os-text-muted);
+}
+
+/* ── Element group colours (subtle tint) ─────────────────────────────────── */
+.os-math-group-alkali    { background: rgba(234,67,53,0.18); }
+.os-math-group-alkaline  { background: rgba(251,188,4,0.18); }
+.os-math-group-transition{ background: rgba(66,133,244,0.12); }
+.os-math-group-post      { background: rgba(52,168,83,0.15); }
+.os-math-group-metalloid { background: rgba(154,100,255,0.18); }
+.os-math-group-nonmetal  { background: rgba(0,188,212,0.15); }
+.os-math-group-halogen   { background: rgba(255,112,67,0.18); }
+.os-math-group-noble     { background: rgba(138,180,248,0.18); }
+
+@media (prefers-reduced-motion: reduce) {
+	.os-math-btn,
+	.os-math-chip,
+	.os-math-element {
+		transition: none;
+	}
+}

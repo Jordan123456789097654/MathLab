@@ -25,6 +25,15 @@ function getInstalled() {
 	}
 }
 
+// Sideloaded apps are saved on this device by developer mode.
+function readSideload() {
+	try {
+		return JSON.parse(localStorage.getItem("mathlabos-sideload-v1") || "{}");
+	} catch {
+		return {};
+	}
+}
+
 function readAppData(appId) {
 	try {
 		const raw = localStorage.getItem(APP_DATA_PREFIX + appId);
@@ -194,6 +203,18 @@ export default function AppRunner({ appId, windowId }) {
 
 	// Fetch the package and build srcdoc
 	useEffect(() => {
+		if (appId.startsWith("sideload:")) {
+			const side = readSideload()[appId.slice("sideload:".length)];
+			if (!side) {
+				setErrorMsg("This sideloaded app was removed.");
+				setStatus("error");
+				return;
+			}
+			manifestRef.current = { name: side.name, permissions: side.permissions || [] };
+			setSrcdoc(buildSrcdoc(side.code || "", manifestRef.current));
+			setStatus("ready");
+			return;
+		}
 		const installed = getInstalled();
 		const record = installed[appId];
 		if (!record) {

@@ -138,11 +138,44 @@ export function installedAppDescriptors() {
 
 // ---------------------------------------------------------------------------
 
+
+const SIDELOAD_KEY = "mathlabos-sideload-v1";
+const SHELL_KEY = "mathlabos-shell-v1";
+
+function developerModeOn() {
+	try {
+		return JSON.parse(localStorage.getItem(SHELL_KEY) || "{}").developerMode === true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Sideloaded apps (from developer mode) appear in the launcher only while developer mode is on.
+ * Their ids start with "sideload:" so they never collide with store or built-in ids.
+ */
+export function sideloadedAppDescriptors() {
+	if (safeMode || !developerModeOn()) return [];
+	try {
+		const map = JSON.parse(localStorage.getItem(SIDELOAD_KEY) || "{}");
+		return Object.values(map).map((record) => ({
+			id: "sideload:" + record.id,
+			title: record.name || record.id,
+			icon: "🛠️",
+			component: _getRunnerComponent("sideload:" + record.id),
+			pinned: false,
+			launcher: true,
+		}));
+	} catch {
+		return [];
+	}
+}
+
 // Apps the current viewer may see and open. Safe mode leaves out the store
 // and all installed third-party apps.
 export function visibleApps() {
 	const builtin = APPS.filter((a) => (!a.adminOnly || viewerIsAdmin) && !(safeMode && a.id === "store"));
-	return [...builtin, ...installedAppDescriptors()];
+	return [...builtin, ...installedAppDescriptors(), ...sideloadedAppDescriptors()];
 }
 
 export function appById(id) {
@@ -171,6 +204,11 @@ export function appById(id) {
 		} catch {
 			return null;
 		}
+	}
+	// Sideloaded apps (developer mode)
+	if (id.startsWith("sideload:")) {
+		const found = sideloadedAppDescriptors().find((d) => d.id === id);
+		return found ?? null;
 	}
 	return null;
 }
