@@ -16,6 +16,7 @@ import SafeMode from "./shell/SafeMode.jsx";
 import Tour from "./shell/Tour.jsx";
 import FeedbackButton from "./shell/FeedbackButton.jsx";
 import "./os.css";
+import "./chrome-look.css";
 
 // Safe mode starts on request (?safe=1) or after three crashes in a row.
 const CRASH_LIMIT = 3;

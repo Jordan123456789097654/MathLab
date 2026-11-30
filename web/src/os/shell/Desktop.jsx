@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { APPS, visibleApps } from "../apps/registry.js";
-import { Icon } from "../../components/Icons.jsx";
+import { Icon } from "../icons/OsIcon.jsx";
 
 function AppIcon({ icon, size = 36 }) {
 	if (!icon) return null;
@@ -12,6 +12,8 @@ function AppIcon({ icon, size = 36 }) {
 }
 
 export const GRADIENTS = [
+	// The default wallpaper is the MathLabOS logo on a dark background.
+	"url(/mathlabos-logo.svg) center 42% / min(70vw, 720px) no-repeat, #16181d",
 	"linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%)",
 	"linear-gradient(135deg,#0d1117 0%,#2d1b69 50%,#4a2080 100%)",
 	"linear-gradient(135deg,#0a1628 0%,#1b4332 50%,#2d6a4f 100%)",

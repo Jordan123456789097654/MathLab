@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { APPS, visibleApps } from "../apps/registry.js";
-import { Icon } from "../../components/Icons.jsx";
+import { Icon } from "../icons/OsIcon.jsx";
 
 const RECENT_KEY = "mathlabos-recent-apps";
 const MAX_RECENT = 5;

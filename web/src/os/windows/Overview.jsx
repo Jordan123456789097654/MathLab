@@ -1,6 +1,6 @@
 import { useWindows } from "./WindowManager.jsx";
 import { appById } from "../apps/registry.js";
-import { Icon } from "../../components/Icons.jsx";
+import { Icon } from "../icons/OsIcon.jsx";
 import "./windows.css";
 
 /**

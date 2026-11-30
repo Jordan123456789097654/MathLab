@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { APPS, visibleApps } from "../apps/registry.js";
-import { Icon } from "../../components/Icons.jsx";
+import { Icon } from "../icons/OsIcon.jsx";
 import { useWindows } from "../windows/WindowManager.jsx";
 import Tray from "./Tray.jsx";
 
