@@ -567,5 +567,19 @@ export function createChat(ctx) {
 		}).slice(-100).reverse();
 	}
 
-	return { handle, handleUpload, wss, purge: (by, note) => purge(by, note) };
+	// Used by direct messages: they share the word filter, the mutes and bans, and live connections.
+	function notify(user, payload) {
+		for (const c of clients) if (c.user === user) send(c, payload);
+	}
+
+	return {
+		handle,
+		handleUpload,
+		wss,
+		purge: (by, note) => purge(by, note),
+		notify,
+		filterText: applyWordFilter,
+		mutedUntil: chatMuted,
+		isBanned,
+	};
 }

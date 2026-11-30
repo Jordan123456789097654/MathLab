@@ -64,11 +64,53 @@ export function loadState() {
 }
 
 // When signed in, changes are also pushed to the server after a short pause.
+// Open tabs stay on each device; everything else (bookmarks, history, settings, extensions) syncs.
 let syncAccount = null;
 let pushTimer = null;
+let onRemoteStamp = () => {};
 
-export function setSyncAccount(email) {
+export function setSyncAccount(email, onStamp = () => {}) {
 	syncAccount = email;
+	onRemoteStamp = onStamp;
+}
+
+export function hasPendingPush() {
+	return pushTimer !== null;
+}
+
+export function syncable(state) {
+	const { session, ...rest } = state;
+	return rest;
+}
+
+// Sign-in: combine this device's data with the account's, so nothing from either side is lost.
+export function mergeOnSignIn(local, remote) {
+	const urls = new Set(remote.bookmarks.map((b) => b.url));
+	const history = [...remote.history, ...local.history];
+	const seen = new Set();
+	const uniqueHistory = history
+		.filter((h) => {
+			const key = h.url + "|" + h.time;
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		})
+		.sort((a, b) => b.time - a.time)
+		.slice(0, 2000);
+	return {
+		...remote,
+		bookmarks: [...remote.bookmarks, ...local.bookmarks.filter((b) => !urls.has(b.url))],
+		history: uniqueHistory,
+		installed: { ...local.installed, ...remote.installed },
+		extensionData: { ...local.extensionData, ...remote.extensionData },
+		zoom: { ...local.zoom, ...remote.zoom },
+		session: local.session,
+	};
+}
+
+// Later pulls from the account: the newest saved copy wins, and this device keeps its open tabs.
+export function applyRemote(remote, local) {
+	return { ...remote, session: local.session };
 }
 
 export function saveState(state) {
@@ -78,7 +120,10 @@ export function saveState(state) {
 	if (syncAccount) {
 		clearTimeout(pushTimer);
 		pushTimer = setTimeout(() => {
-			api("PUT", "/api/state", { state }).catch(() => {});
+			pushTimer = null;
+			api("PUT", "/api/state", { state: syncable(state) })
+				.then((res) => onRemoteStamp(res.updatedAt))
+				.catch(() => {});
 		}, 800);
 	}
 }

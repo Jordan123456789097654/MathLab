@@ -29,6 +29,9 @@ export const SHAPE = {
 	"chat.files": "list",
 	"chat.filter": "single",
 	"chat.lastPurgeWeek": "single",
+	"dm.threads": "map",
+	"dm.messages": "list",
+	"dm.reports": "list",
 };
 
 const SEP = "\u0000";

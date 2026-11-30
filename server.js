@@ -4,7 +4,7 @@
 //  - accounts: username and password, sessions you can review and revoke
 //  - community extensions: anyone signed in can publish; users install them per account
 //  - site icons, fetched by the server so the browser never contacts the site
-//  - admin panel for ADMIN_EMAILS (default: jordanedanield13@gmail.com)
+//  - admin panel for ADMIN_USERNAMES (default: jordan). Those usernames can't be signed up for; create them with tools/set-password.mjs --admin
 //
 // Local:  npm start            (127.0.0.1:8091, codes print in this terminal)
 // Render: see render.yaml      (RESEND_API_KEY, RESEND_FROM, PUBLIC_ORIGIN, DATA_DIR, ADMIN_EMAILS)
@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { createChat } from "./chat.js";
 import { openStore } from "./db.js";
+import { createDm } from "./dm.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "public");
@@ -28,7 +29,7 @@ const LEGACY_FILE = path.join(DATA_DIR, "db.json"); // the old JSON store, impor
 const PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || "").replace(/\/$/, "");
 const SECURE_COOKIES = PUBLIC_ORIGIN.startsWith("https://");
 const ALLOWED_ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`, PUBLIC_ORIGIN].filter(Boolean));
-const ADMIN_EMAILS = (process.env.ADMIN_USERNAMES || "jordanedanield13@gmail.com")
+const ADMIN_EMAILS = (process.env.ADMIN_USERNAMES || "jordan")
 	.split(",")
 	.map((s) => s.trim().toLowerCase())
 	.filter(Boolean);
@@ -74,6 +75,7 @@ function normalize(parsed) {
 		feedback: parsed.feedback || [],
 		contacts: parsed.contacts || [],
 		chat: parsed.chat,
+		dm: parsed.dm,
 		config: { ...defaultConfig(), ...(parsed.config || {}) },
 	};
 }
@@ -105,6 +107,22 @@ const chat = createChat({
 	rateLimited,
 	sendJson,
 	dataDir: DATA_DIR,
+});
+
+// Direct messages. They reuse the chat's word filter, mutes, bans and live connections.
+const dm = createDm({
+	getDb: () => db,
+	saveDb,
+	sessionFor,
+	isModerator: (name) => isAdminAccount(name) || db.users[name]?.role === "mod",
+	accessOf,
+	rateLimited,
+	sendJson,
+	notify: chat.notify,
+	filterText: chat.filterText,
+	mutedUntil: chat.mutedUntil,
+	isBanned: chat.isBanned,
+	audit,
 });
 
 // Writes what changed to PostgreSQL. Callers don't wait for it; failures are logged and retried on the next save.
@@ -398,6 +416,13 @@ function deleteUserData(email) {
 	for (const [id, ext] of Object.entries(db.extensions)) {
 		if (ext.author === email) delete db.extensions[id];
 	}
+	// Direct message conversations the account was part of are removed for both people.
+	if (db.dm) {
+		const gone = new Set(Object.values(db.dm.threads).filter((t) => t.members.includes(email)).map((t) => t.id));
+		for (const id of gone) delete db.dm.threads[id];
+		db.dm.messages = db.dm.messages.filter((m) => !gone.has(m.thread));
+		db.dm.reports = db.dm.reports.filter((r) => !gone.has(r.thread));
+	}
 }
 
 // ---------- API ----------
@@ -436,6 +461,11 @@ async function handleApi(req, res, pathname) {
 
 	if (pathname.startsWith("/api/chat")) {
 		const handled = await chat.handle(req, res, pathname, body);
+		if (handled !== false) return;
+	}
+
+	if (pathname.startsWith("/api/dm")) {
+		const handled = await dm.handle(req, res, pathname, body);
 		if (handled !== false) return;
 	}
 
@@ -478,6 +508,8 @@ async function handleApi(req, res, pathname) {
 		const password = typeof body?.password === "string" ? body.password : "";
 		if (password.length < 8 || password.length > 128) return sendJson(res, 400, { error: "Passwords must be 8 to 128 characters." });
 		if (db.users[name]) return sendJson(res, 409, { error: "That username is already taken." });
+		// Admin usernames are reserved. Their accounts are created with tools/set-password.mjs --admin.
+		if (ADMIN_EMAILS.includes(name)) return sendJson(res, 409, { error: "That username is already taken." });
 
 		let invite = null;
 		if (db.config.signupMode === "invite") {
@@ -649,14 +681,15 @@ async function handleApi(req, res, pathname) {
 		if (!session) return sendJson(res, 401, { error: "Not signed in." });
 		const user = db.users[session.email];
 
-		if (req.method === "GET") return sendJson(res, 200, { state: user.state });
+		if (req.method === "GET") return sendJson(res, 200, { state: user.state, updatedAt: user.stateUpdatedAt || 0 });
 		if (req.method === "PUT") {
 			if (!body || typeof body.state !== "object" || Array.isArray(body.state)) {
 				return sendJson(res, 400, { error: "Expected a state object." });
 			}
 			user.state = body.state;
+			user.stateUpdatedAt = Date.now();
 			saveDb();
-			return sendJson(res, 200, { ok: true });
+			return sendJson(res, 200, { ok: true, updatedAt: user.stateUpdatedAt });
 		}
 	}
 

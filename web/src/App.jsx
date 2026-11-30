@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { Icon } from "./components/Icons.jsx";
 import { api } from "./lib/api.js";
-import { ACCENTS, applyTheme, loadState, mergeState, saveState, setSyncAccount, toUrl, hostOf } from "./lib/state.js";
+import { ACCENTS, applyTheme, applyRemote, hasPendingPush, loadState, mergeOnSignIn, mergeState, saveState, setSyncAccount, syncable, toUrl, hostOf } from "./lib/state.js";
 import { startController, realUrl } from "./lib/proxy.js";
 import { runExtensions } from "./lib/extensions.js";
 import { actionFor, comboFrom } from "./lib/shortcuts.js";
@@ -12,10 +12,11 @@ import Admin from "./components/Admin.jsx";
 import Extensions from "./components/Extensions.jsx";
 import { BookmarkBar } from "./components/Bookmarks.jsx";
 import Chat from "./components/Chat.jsx";
+import DirectMessages from "./components/DirectMessages.jsx";
 import Pending from "./components/Pending.jsx";
 
 const NEW_TAB = "New Tab";
-const INTERNAL = { settings: "Settings", history: "History", admin: "Admin", extensions: "Extensions", chat: "Chat" };
+const INTERNAL = { settings: "Settings", history: "History", admin: "Admin", extensions: "Extensions", chat: "Chat", messages: "Direct messages" };
 const GROUP_COLORS = ["#8ab4f8", "#81c995", "#fdd663", "#f28b82", "#c58af9", "#78d9ec"];
 
 const GLOBE = (
@@ -96,6 +97,8 @@ function internalPageFor(input) {
 export default function App() {
 	const stateRef = useRef(null);
 	if (stateRef.current === null) stateRef.current = loadState();
+	// Timestamp of the account copy this device last saw or wrote. Used to pick up changes from other devices.
+	const remoteStamp = useRef(0);
 	const state = stateRef.current;
 
 	const [, bump] = useReducer((n) => n + 1, 0);
@@ -136,6 +139,33 @@ export default function App() {
 	}, [activeTab?.title, activeTab?.url]);
 
 	useEffect(() => applyTheme(stateRef.current.settings.theme), []);
+
+	// Signed in: pick up changes saved from another device, every 30 seconds and when this window gets focus.
+	useEffect(() => {
+		if (auth !== "ok") return;
+		let busy = false;
+		async function pull() {
+			if (busy || hasPendingPush() || document.hidden) return;
+			busy = true;
+			try {
+				const { state: remote, updatedAt } = await api("GET", "/api/state");
+				if (remote && updatedAt > remoteStamp.current) {
+					remoteStamp.current = updatedAt;
+					replaceState(applyRemote(mergeState(remote), stateRef.current));
+				}
+			} catch {
+				// Offline or signed out: try again on the next pass.
+			} finally {
+				busy = false;
+			}
+		}
+		const timer = setInterval(pull, 30000);
+		window.addEventListener("focus", pull);
+		return () => {
+			clearInterval(timer);
+			window.removeEventListener("focus", pull);
+		};
+	}, [auth]);
 
 	// Counts chat messages that mention you since the chat was last open. Checked every 20 seconds.
 	const [chatUnread, setChatUnread] = useState(0);
@@ -187,13 +217,17 @@ export default function App() {
 			return;
 		}
 		setAuth("ok");
-		setSyncAccount(email);
+		setSyncAccount(email, (stamp) => {
+			if (stamp) remoteStamp.current = stamp;
+		});
 		try {
-			const { state: remote } = await api("GET", "/api/state");
+			const { state: remote, updatedAt } = await api("GET", "/api/state");
 			if (remote && Object.keys(remote).length > 0) {
-				replaceState(mergeState(remote));
+				remoteStamp.current = updatedAt || 0;
+				replaceState(mergeOnSignIn(stateRef.current, mergeState(remote)));
 			} else {
-				await api("PUT", "/api/state", { state: stateRef.current });
+				const res = await api("PUT", "/api/state", { state: syncable(stateRef.current) });
+				remoteStamp.current = res.updatedAt || 0;
 			}
 		} catch (err) {
 			setStatus("Could not load your account data: " + err.message);
@@ -591,6 +625,9 @@ export default function App() {
 				<button className="icon-btn" title="Chat" onClick={() => openInternal("chat")}>
 					<Icon name="chat" />
 				</button>
+				<button className="icon-btn" title="Direct messages" onClick={() => openInternal("messages")}>
+					✉
+				</button>
 				<button className="icon-btn" title="Extensions" onClick={() => openInternal("extensions")}>
 					<Icon name="extension" />
 				</button>
@@ -855,6 +892,7 @@ function TabPage({
 					{page === "admin" && <Admin isAdmin={isAdmin} />}
 					{page === "extensions" && <Extensions state={state} account={account} change={change} onSignIn={onSignIn} />}
 					{page === "chat" && <Chat account={account} onSignIn={onSignIn} />}
+					{page === "messages" && <DirectMessages account={account} />}
 				</div>
 			)}
 		</>
