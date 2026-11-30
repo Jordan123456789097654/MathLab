@@ -17,6 +17,7 @@ import Tour from "./shell/Tour.jsx";
 import FeedbackButton from "./shell/FeedbackButton.jsx";
 import "./os.css";
 import "./chrome-look.css";
+import OsErrorBoundary from "./shell/OsErrorBoundary.jsx";
 
 // Safe mode starts on request (?safe=1) or after three crashes in a row.
 const CRASH_LIMIT = 3;
@@ -144,7 +145,7 @@ function DesktopLayer({ onExit, account }) {
 // OSRoot — the public export
 // ---------------------------------------------------------------------------
 
-export default function OSRoot({ account, isAdmin, onExit }) {
+function OSRootInner({ account, isAdmin, onExit }) {
 	const [safeNeeded] = useState(() => new URLSearchParams(window.location.search).get("safe") === "1" || crashCount() >= CRASH_LIMIT);
 	const [phase, setPhase] = useState(() => (safeNeeded ? "safe" : "boot")); // "safe" | "boot" | "lock" | "desktop"
 	const [perfMode] = usePerfMode();
@@ -197,5 +198,14 @@ export default function OSRoot({ account, isAdmin, onExit }) {
 				)}
 			</WindowManagerProvider>
 		</div>
+	);
+}
+
+// The desktop, with a top-level error screen so a failure never leaves a blank page.
+export default function OSRoot(props) {
+	return (
+		<OsErrorBoundary>
+			<OSRootInner {...props} />
+		</OsErrorBoundary>
 	);
 }
