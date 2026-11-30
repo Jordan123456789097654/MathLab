@@ -156,6 +156,84 @@ export function createAdminTools(ctx) {
 			return sendJson(res, 200, { crashes: data().crashReports });
 		}
 
+		// ── GET /api/admin/os/users ──────────────────────────────────────────────
+		// Every account, with what an admin needs to manage it. Contents of files are never included.
+		if (method === "GET" && pathname === "/api/admin/os/users") {
+			const now = Date.now();
+			const storage = {};
+			for (const item of Object.values(db.files?.items || {})) {
+				if (item.owner && item.type === "file" && !item.trashedAt) {
+					storage[item.owner] = (storage[item.owner] || 0) + (item.size || 0);
+				}
+			}
+			const sessions = {};
+			for (const s of Object.values(db.sessions || {})) {
+				if (s.expires > now) sessions[s.email] = (sessions[s.email] || 0) + 1;
+			}
+			const limits = data().userLimits || {};
+			const users = Object.entries(db.users)
+				.map(([name, u]) => ({
+					username: name,
+					role: isAdminAccount(name) ? "admin" : u.role === "mod" ? "moderator" : "user",
+					suspended: !!u.suspended,
+					chatMuted: (u.chatMutedUntil || 0) > now,
+					chatBanned: !!u.chatBanned,
+					createdAt: u.createdAt || null,
+					lastSignInAt: u.lastSignInAt || null,
+					sessions: sessions[name] || 0,
+					storageBytes: storage[name] || 0,
+					storageLimit: limits[name]?.bytes ?? null,
+				}))
+				.sort((a, b) => a.username.localeCompare(b.username));
+			return sendJson(res, 200, { users });
+		}
+
+		// ── POST /api/admin/os/users/:name/action ────────────────────────────────
+		// suspend, unsuspend, sign-out, reset-password, make-mod, remove-mod, delete.
+		// Every action needs a reason, is written to the access log, and tells the user.
+		const actionMatch = pathname.match(/^\/api\/admin\/os\/users\/([^/]+)\/action$/);
+		if (method === "POST" && actionMatch) {
+			const target = decodeURIComponent(actionMatch[1]).toLowerCase();
+			if (badName(target)) return sendJson(res, 400, { error: "Bad username." });
+			const user = db.users[target];
+			if (!user) return sendJson(res, 404, { error: "No such user." });
+			const reason = body?.reason;
+			const why = validateReason(reason);
+			if (why) return sendJson(res, 400, { error: why });
+			const action = body?.action;
+			const ACTIONS = ["suspend", "unsuspend", "sign-out", "reset-password", "make-mod", "remove-mod", "delete"];
+			if (!ACTIONS.includes(action)) return sendJson(res, 400, { error: "Unknown action." });
+			// Other administrators are never changed from here.
+			if (isAdminAccount(target) && action !== "reset-password") {
+				return sendJson(res, 400, { error: "Administrator accounts cannot be changed from here." });
+			}
+			if (isAdminAccount(target) && target === session.email && action === "reset-password") {
+				return sendJson(res, 400, { error: "Reset your own password from Settings → Accounts." });
+			}
+			const dropSessions = () => {
+				for (const [key, s] of Object.entries(db.sessions)) if (s.email === target) delete db.sessions[key];
+			};
+			let result = {};
+			if (action === "delete") {
+				writeAccess(session.email, target, action, reason.trim());
+				ctx.deleteAccount(target);
+				saveDb();
+				return sendJson(res, 200, { ok: true });
+			}
+			if (action === "suspend") { user.suspended = true; dropSessions(); }
+			if (action === "unsuspend") user.suspended = false;
+			if (action === "sign-out") dropSessions();
+			if (action === "make-mod") user.role = "mod";
+			if (action === "remove-mod") user.role = "user";
+			if (action === "reset-password") {
+				result.temporaryPassword = ctx.resetPassword(target);
+				dropSessions();
+			}
+			writeAccess(session.email, target, action, reason.trim());
+			saveDb();
+			return sendJson(res, 200, { ok: true, ...result });
+		}
+
 		// ── GET /api/admin/os/access-log ─────────────────────────────────────────
 		if (method === "GET" && pathname === "/api/admin/os/access-log") {
 			return sendJson(res, 200, { log: data().accessLog });

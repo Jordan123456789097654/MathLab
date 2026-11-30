@@ -150,6 +150,13 @@ const osContext = {
 	sendJson,
 	audit,
 	dataDir: DATA_DIR,
+	// Account actions for the admin app. Each one is written to the access log by adminTools.js.
+	resetPassword: (name) => {
+		const temporary = randomPassword();
+		db.users[name].password = hashPassword(temporary);
+		return temporary;
+	},
+	deleteAccount: (name) => deleteUserData(name),
 };
 const files = createFiles(osContext);
 const storeApi = createStore(osContext);
