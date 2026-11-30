@@ -61,6 +61,16 @@ function tabsReducer(state, action) {
 			tabs.sort((a, b) => Number(b.pinned) - Number(a.pinned));
 			return { ...state, tabs };
 		}
+		case "move": {
+			// Drag-to-reorder. Pinned tabs stay with pinned tabs.
+			const from = index(action.id);
+			const to = index(action.before);
+			if (from === -1 || to === -1 || state.tabs[from].pinned !== state.tabs[to].pinned) return state;
+			const tabs = [...state.tabs];
+			const [moving] = tabs.splice(from, 1);
+			tabs.splice(from < to ? to - 1 : to, 0, moving);
+			return { ...state, tabs };
+		}
 		case "group":
 			return { ...state, tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, group: action.group } : t)) };
 		default:
@@ -109,6 +119,34 @@ export default function App() {
 	const closedRef = useRef([]);
 	const addressRef = useRef(null);
 	const [address, setAddress] = useState("");
+	const [addrFocused, setAddrFocused] = useState(false);
+	const [suggestIndex, setSuggestIndex] = useState(-1);
+	const dragId = useRef(null);
+	// Address bar suggestions: bookmarks first, then history, matching what is typed.
+	const suggestions = addrFocused ? suggestionsFor(address) : [];
+	function suggestionsFor(text) {
+		const q = text.trim().toLowerCase();
+		if (!q || !stateRef.current.settings.searchSuggestions) return [];
+		const bookmarkUrls = new Set(state.bookmarks.map((b) => b.url));
+		const seen = new Set();
+		const out = [];
+		for (const item of [...state.bookmarks, ...state.history]) {
+			if (seen.has(item.url)) continue;
+			if (!((item.title || "") + " " + item.url).toLowerCase().includes(q)) continue;
+			seen.add(item.url);
+			out.push({ title: item.title || item.url, url: item.url, bookmark: bookmarkUrls.has(item.url) });
+			if (out.length === 6) break;
+		}
+		return out;
+	}
+	// Tab search: lists every open tab in a menu.
+	function openTabSearch() {
+		setMenu({
+			x: Math.max(8, window.innerWidth / 2 - 160),
+			y: 90,
+			items: tabs.tabs.map((t) => ({ label: (t.pinned ? "📌 " : "") + (t.title || t.url || "New tab"), run: () => dispatch({ type: "activate", id: t.id }) })),
+		});
+	}
 	const [account, setAccount] = useState(null);
 	const [auth, setAuth] = useState("checking");
 	const [isAdmin, setIsAdmin] = useState(false);
@@ -417,6 +455,9 @@ export default function App() {
 					addressRef.current?.focus();
 					addressRef.current?.select();
 					break;
+				case "tabSearch":
+					openTabSearch();
+					break;
 				case "find":
 					if (activeKind === "web") openFind();
 					break;
@@ -539,6 +580,23 @@ export default function App() {
 									}
 									style={tab.group ? { "--group": tab.group.color } : undefined}
 									role="tab"
+										draggable
+										onDragStart={(e) => {
+											dragId.current = tab.id;
+											e.dataTransfer.effectAllowed = "move";
+											e.dataTransfer.setData("text/plain", String(tab.id));
+										}}
+										onDragOver={(e) => {
+											if (dragId.current !== null) e.preventDefault();
+										}}
+										onDrop={(e) => {
+											e.preventDefault();
+											if (dragId.current !== null && dragId.current !== tab.id) dispatch({ type: "move", id: dragId.current, before: tab.id });
+											dragId.current = null;
+										}}
+										onDragEnd={() => {
+											dragId.current = null;
+										}}
 									title={tab.title}
 									onClick={() => dispatch({ type: "activate", id: tab.id })}
 									onContextMenu={(e) => {
@@ -570,7 +628,10 @@ export default function App() {
 						);
 					})}
 				</div>
-				<button id="new-tab" className="icon-btn" title="New tab (Ctrl+T)" onClick={() => dispatch({ type: "open" })}>
+				<button className="icon-btn" title="Search tabs (Ctrl+Shift+A)" onClick={openTabSearch}>
+						▾
+					</button>
+					<button id="new-tab" className="icon-btn" title="New tab (Ctrl+T)" onClick={() => dispatch({ type: "open" })}>
 					<Icon name="add" />
 				</button>
 			</div>
@@ -609,7 +670,29 @@ export default function App() {
 						addressRef.current?.blur();
 					}}
 				>
-					<div id="omnibox">
+					{addrFocused && suggestions.length > 0 && (
+							<div id="suggest" role="listbox">
+								{suggestions.map((s, i) => (
+									<button
+										type="button"
+										key={s.url}
+										className={"suggest-row" + (i === suggestIndex ? " active" : "")}
+										onMouseDown={(e) => {
+											e.preventDefault();
+											if (activeTab) go(activeTab.id, s.url);
+											addressRef.current?.blur();
+										}}
+									>
+										<span className="suggest-kind">
+											<Icon name={s.bookmark ? "starOutline" : "history"} size={16} />
+										</span>
+										<span className="suggest-title">{s.title}</span>
+										<span className="suggest-url">{s.url}</span>
+									</button>
+								))}
+							</div>
+						)}
+						<div id="omnibox">
 						<span id="site-icon" title={hostOf(activeTab?.url ?? "")}>
 							<Icon name="info" size={16} />
 						</span>
@@ -620,10 +703,33 @@ export default function App() {
 							placeholder="Search or type a URL"
 							spellCheck={false}
 							value={address}
-							onChange={(e) => setAddress(e.target.value)}
-							onFocus={(e) => e.target.select()}
+							onChange={(e) => {
+									setAddress(e.target.value);
+									setSuggestIndex(-1);
+								}}
+							onFocus={(e) => {
+									e.target.select();
+									setAddrFocused(true);
+								}}
+								onBlur={() => {
+									setAddrFocused(false);
+									setSuggestIndex(-1);
+								}}
 							onKeyDown={(e) => {
-								if (e.key === "Escape") {
+								if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+										if (suggestions.length === 0) return;
+										e.preventDefault();
+										const step = e.key === "ArrowDown" ? 1 : -1;
+										setSuggestIndex((i) => (i + step + suggestions.length) % suggestions.length);
+										return;
+									}
+									if (e.key === "Enter" && suggestIndex >= 0 && suggestions[suggestIndex] && activeTab) {
+										e.preventDefault();
+										go(activeTab.id, suggestions[suggestIndex].url);
+										e.target.blur();
+										return;
+									}
+									if (e.key === "Escape") {
 									setAddress(activeTab?.url ?? "");
 									e.target.blur();
 								}

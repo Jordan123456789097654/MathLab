@@ -13,6 +13,7 @@ export const ACTIONS = [
 	{ id: "history", label: "History", combo: "ctrl+h" },
 	{ id: "settings", label: "Settings", combo: "ctrl+," },
 	{ id: "bookmark", label: "Bookmark this page", combo: "ctrl+d" },
+	{ id: "tabSearch", label: "Search tabs", combo: "ctrl+shift+a" },
 ];
 
 export function defaultShortcuts() {
