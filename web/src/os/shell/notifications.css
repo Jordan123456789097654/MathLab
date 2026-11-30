@@ -1,0 +1,377 @@
+/* ============================================================
+   notifications.css — Notifications centre & toasts
+   All classes prefixed with  os-
+   ============================================================ */
+
+/* ---- Panel ---------------------------------------------------------------- */
+
+.os-notifications-panel {
+	width: 340px;
+	max-height: 520px;
+	background: var(--os-surface);
+	border: 1px solid var(--os-border);
+	border-radius: var(--os-radius);
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	box-shadow: var(--os-shadow);
+	color: var(--os-text);
+}
+
+.os-notifications-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 12px 16px;
+	border-bottom: 1px solid var(--os-border);
+	flex-shrink: 0;
+}
+
+.os-notifications-title {
+	font-weight: 600;
+	font-size: 14px;
+	flex: 1;
+}
+
+.os-notifications-controls {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.os-notifications-close {
+	background: none;
+	border: none;
+	color: var(--os-text-muted);
+	cursor: pointer;
+	font-size: 14px;
+	padding: 2px 6px;
+	border-radius: var(--os-radius-sm);
+	line-height: 1;
+	flex-shrink: 0;
+	transition: color var(--os-transition), background var(--os-transition);
+}
+
+.os-notifications-close:hover {
+	color: var(--os-text);
+	background: var(--os-surface2);
+}
+
+/* ---- DND switch ----------------------------------------------------------- */
+
+.os-dnd-switch {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.os-dnd-label {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--os-text-muted);
+	user-select: none;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.os-dnd-toggle {
+	position: relative;
+	width: 32px;
+	height: 18px;
+	border-radius: 9px;
+	background: var(--os-surface2);
+	border: 1px solid var(--os-border);
+	cursor: pointer;
+	padding: 0;
+	flex-shrink: 0;
+	transition: background var(--os-transition), border-color var(--os-transition);
+}
+
+.os-dnd-toggle.on {
+	background: var(--os-accent);
+	border-color: var(--os-accent);
+}
+
+.os-dnd-thumb {
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: var(--os-text-muted);
+	transition: transform var(--os-transition), background var(--os-transition);
+	pointer-events: none;
+}
+
+.os-dnd-toggle.on .os-dnd-thumb {
+	transform: translateX(14px);
+	background: var(--os-surface);
+}
+
+/* ---- Clear all button ---------------------------------------------------- */
+
+.os-notifications-clear {
+	font-size: 12px;
+	color: var(--os-accent);
+	background: none;
+	border: none;
+	cursor: pointer;
+	padding: 3px 6px;
+	border-radius: var(--os-radius-sm);
+	white-space: nowrap;
+	transition: background var(--os-transition);
+}
+
+.os-notifications-clear:hover {
+	background: var(--os-accent-bg);
+}
+
+/* ---- Empty state ---------------------------------------------------------- */
+
+.os-notifications-empty {
+	padding: 48px 16px;
+	text-align: center;
+	color: var(--os-text-muted);
+	font-size: 13px;
+}
+
+/* ---- Scrollable list ------------------------------------------------------ */
+
+.os-notifications-list {
+	overflow-y: auto;
+	flex: 1;
+	overscroll-behavior: contain;
+}
+
+/* ---- Group --------------------------------------------------------------- */
+
+.os-notif-group + .os-notif-group {
+	border-top: 1px solid var(--os-border);
+}
+
+.os-notif-group-header {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 16px 4px;
+	position: sticky;
+	top: 0;
+	background: var(--os-surface);
+	z-index: 1;
+}
+
+.os-notif-group-title {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--os-text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.os-notif-group-count {
+	font-size: 11px;
+	color: var(--os-text-muted);
+	background: var(--os-surface2);
+	border-radius: 10px;
+	padding: 1px 7px;
+	min-width: 20px;
+	text-align: center;
+	flex-shrink: 0;
+}
+
+.os-notif-group-clear {
+	font-size: 11px;
+	color: var(--os-accent);
+	background: none;
+	border: none;
+	cursor: pointer;
+	padding: 2px 6px;
+	border-radius: var(--os-radius-sm);
+	flex-shrink: 0;
+	transition: background var(--os-transition);
+}
+
+.os-notif-group-clear:hover {
+	background: var(--os-accent-bg);
+}
+
+/* ---- Notification item ---------------------------------------------------- */
+
+.os-notif-group-items {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+
+.os-notification-item {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 10px 16px;
+	transition: background var(--os-transition);
+}
+
+.os-notification-item:hover {
+	background: var(--os-surface2);
+}
+
+.os-notification-content {
+	flex: 1;
+	min-width: 0;
+}
+
+.os-notification-title {
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--os-text);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.os-notification-body {
+	font-size: 12px;
+	color: var(--os-text-muted);
+	margin-top: 2px;
+	overflow: hidden;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
+
+.os-notification-time {
+	display: block;
+	font-size: 11px;
+	color: var(--os-text-muted);
+	margin-top: 4px;
+}
+
+.os-notification-dismiss {
+	background: none;
+	border: none;
+	color: var(--os-text-muted);
+	cursor: pointer;
+	font-size: 12px;
+	padding: 2px 5px;
+	border-radius: var(--os-radius-sm);
+	opacity: 0;
+	transition: opacity var(--os-transition), color var(--os-transition), background var(--os-transition);
+	flex-shrink: 0;
+	line-height: 1;
+	align-self: flex-start;
+	margin-top: 2px;
+}
+
+.os-notification-item:hover .os-notification-dismiss,
+.os-notification-item:focus-within .os-notification-dismiss {
+	opacity: 1;
+}
+
+.os-notification-dismiss:hover {
+	color: var(--os-text);
+	background: var(--os-surface2);
+}
+
+/* ---- Toasts --------------------------------------------------------------- */
+
+.os-toast-layer {
+	position: fixed;
+	top: 16px;
+	right: 16px;
+	z-index: 9900;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	pointer-events: none;
+	width: 300px;
+}
+
+.os-toast {
+	background: var(--os-surface);
+	border: 1px solid var(--os-border);
+	border-radius: var(--os-radius-sm);
+	box-shadow: var(--os-shadow);
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 12px 14px;
+	pointer-events: all;
+	animation: os-toast-in 220ms ease both;
+}
+
+@keyframes os-toast-in {
+	from {
+		opacity: 0;
+		transform: translateY(-8px) scale(0.97);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+.os-toast-content {
+	flex: 1;
+	min-width: 0;
+}
+
+.os-toast-title {
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--os-text);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.os-toast-body {
+	font-size: 12px;
+	color: var(--os-text-muted);
+	margin-top: 2px;
+	overflow: hidden;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
+
+.os-toast-dismiss {
+	background: none;
+	border: none;
+	color: var(--os-text-muted);
+	cursor: pointer;
+	font-size: 12px;
+	padding: 2px 5px;
+	border-radius: var(--os-radius-sm);
+	flex-shrink: 0;
+	line-height: 1;
+	align-self: flex-start;
+	transition: color var(--os-transition), background var(--os-transition);
+}
+
+.os-toast-dismiss:hover {
+	color: var(--os-text);
+	background: var(--os-surface2);
+}
+
+/* ---- Reduced motion ------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+	.os-toast {
+		animation: none;
+	}
+	.os-dnd-toggle,
+	.os-dnd-thumb,
+	.os-notification-item,
+	.os-notification-dismiss,
+	.os-notifications-close,
+	.os-notifications-clear,
+	.os-notif-group-clear,
+	.os-toast-dismiss {
+		transition: none;
+	}
+}

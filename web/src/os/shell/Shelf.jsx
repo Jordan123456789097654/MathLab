@@ -1,13 +1,19 @@
 // Shelf (taskbar): launcher button, pinned + open apps, tray.
-// Setting: autoHide stored in mathlabos-shell-v1.
+// Settings: autoHide stored in mathlabos-shell-v1.
+// Pin list stored in mathlabos-pins-v1 as an array of app ids.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { APPS, visibleApps } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
 import { useWindows } from "../windows/WindowManager.jsx";
 import Tray from "./Tray.jsx";
+import "./shelfMenu.css";
 
 const SHELL_KEY = "mathlabos-shell-v1";
+const PINS_KEY  = "mathlabos-pins-v1";
+
+// ---- Shell prefs ------------------------------------------------------------
 
 function loadShellPref(key, fallback) {
 	try {
@@ -23,11 +29,97 @@ function saveShellPref(key, value) {
 	} catch {}
 }
 
+// ---- Pin list helpers -------------------------------------------------------
+
+function getDefaultPins() {
+	return APPS.filter(a => a.pinned).map(a => a.id);
+}
+
+function loadPins() {
+	try {
+		const raw = localStorage.getItem(PINS_KEY);
+		if (raw === null) return getDefaultPins();
+		const parsed = JSON.parse(raw);
+		return Array.isArray(parsed) ? parsed : getDefaultPins();
+	} catch { return getDefaultPins(); }
+}
+
+function savePins(ids) {
+	try {
+		localStorage.setItem(PINS_KEY, JSON.stringify(ids));
+	} catch {}
+}
+
+// ---- ShelfMenu (context menu, rendered via portal) -------------------------
+
+function ShelfMenu({ menu, onClose, children }) {
+	const menuRef = useRef(null);
+
+	useEffect(() => {
+		function onDown(e) {
+			if (menuRef.current && !menuRef.current.contains(e.target)) {
+				onClose();
+			}
+		}
+		function onKey(e) {
+			if (e.key === "Escape") onClose();
+		}
+		document.addEventListener("mousedown", onDown);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onDown);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [onClose]);
+
+	// Position menu above the pointer; keep it on-screen horizontally.
+	const isRightHalf = menu.x > window.innerWidth / 2;
+	const style = {
+		position: "fixed",
+		bottom: `${window.innerHeight - menu.y}px`,
+		...(isRightHalf
+			? { right: `${window.innerWidth - menu.x}px` }
+			: { left: `${menu.x}px` }),
+	};
+
+	return createPortal(
+		<div className="os-shelf-menu" style={style} ref={menuRef} role="menu">
+			{children}
+		</div>,
+		document.body
+	);
+}
+
+function MenuItem({ icon, label, onClick, disabled, title: tooltip }) {
+	return (
+		<button
+			className={"os-shelf-menu-item" + (disabled ? " os-shelf-menu-item-disabled" : "")}
+			onClick={disabled ? undefined : onClick}
+			disabled={!!disabled}
+			role="menuitem"
+			title={tooltip}
+		>
+			{icon && (
+				<span className="os-shelf-menu-icon" aria-hidden="true">
+					<Icon name={icon} size={15} />
+				</span>
+			)}
+			<span>{label}</span>
+		</button>
+	);
+}
+
+// ---- ShelfApp button --------------------------------------------------------
+
 function ShelfApp({ app, isOpen, isActive, onOpen, onContextMenu }) {
 	const isWord = app.icon && /^[a-zA-Z][a-zA-Z0-9]*$/.test(app.icon);
 	return (
 		<button
-			className={"os-shelf-app" + (isOpen ? " os-shelf-app-open" : "") + (isActive ? " os-shelf-app-active" : "")}
+			className={
+				"os-shelf-app" +
+				(isOpen   ? " os-shelf-app-open"   : "") +
+				(isActive ? " os-shelf-app-active" : "")
+			}
 			onClick={onOpen}
 			onContextMenu={onContextMenu}
 			title={app.title}
@@ -43,6 +135,8 @@ function ShelfApp({ app, isOpen, isActive, onOpen, onContextMenu }) {
 	);
 }
 
+// ---- Shelf ------------------------------------------------------------------
+
 export default function Shelf({
 	launcherOpen,
 	onToggleLauncher,
@@ -50,18 +144,23 @@ export default function Shelf({
 	wallpaper,
 	onChangeWallpaper,
 }) {
-	const { windows, openApp, focusWindow, minimizeWindow, restoreWindow } = useWindows();
-	const [autoHide, setAutoHide] = useState(() => loadShellPref("autoHide", false));
-	const [revealed, setRevealed] = useState(true);
-	const shelfRef = useRef(null);
+	const { windows, openApp, closeWindow, minimizeWindow, restoreWindow } = useWindows();
+	const [autoHide,   setAutoHide]   = useState(() => loadShellPref("autoHide", false));
+	const [revealed,   setRevealed]   = useState(true);
+	const [pinnedIds,  setPinnedIds]  = useState(() => loadPins());
+	const [contextMenu, setContextMenu] = useState(null);
+	// contextMenu shape: { x, y, type: "app" | "shelf", appId?, isPinned? }
+
+	const shelfRef    = useRef(null);
 	const hideTimerRef = useRef(null);
+
+	// ---- Auto-hide ----------------------------------------------------------
 
 	function handleAutoHideChange(v) {
 		setAutoHide(v);
 		saveShellPref("autoHide", v);
 	}
 
-	// Auto-hide: reveal when mouse enters bottom 8 px; hide 2 s after pointer leaves shelf.
 	useEffect(() => {
 		if (!autoHide) {
 			if (hideTimerRef.current) { clearTimeout(hideTimerRef.current); hideTimerRef.current = null; }
@@ -83,9 +182,7 @@ export default function Shelf({
 
 		const el = shelfRef.current;
 
-		function onShelfEnter() {
-			clearHideTimer();
-		}
+		function onShelfEnter() { clearHideTimer(); }
 
 		function onShelfLeave() {
 			clearHideTimer();
@@ -114,9 +211,36 @@ export default function Shelf({
 		document.documentElement.setAttribute("data-theme", saved);
 	}, []);
 
-	const pinnedApps = visibleApps().filter(a => a.pinned);
-	// Open apps that are not pinned
-	const openUnpinned = windows.filter(w => !visibleApps().find(a => a.id === w.appId && a.pinned));
+	// ---- Pin helpers --------------------------------------------------------
+
+	function pinApp(appId) {
+		if (pinnedIds.includes(appId)) return;
+		const next = [...pinnedIds, appId];
+		setPinnedIds(next);
+		savePins(next);
+	}
+
+	function unpinApp(appId) {
+		const next = pinnedIds.filter(id => id !== appId);
+		setPinnedIds(next);
+		savePins(next);
+	}
+
+	// ---- App lists ----------------------------------------------------------
+
+	const visible = visibleApps();
+
+	// Pinned apps in pin-list order, filtered to only visible apps.
+	const pinnedApps = pinnedIds.map(id => visible.find(a => a.id === id)).filter(Boolean);
+
+	// Open apps that are not in the pin list (deduplicated by appId).
+	const openUnpinnedApps = [...new Set(
+		windows
+			.filter(w => !pinnedIds.includes(w.appId))
+			.map(w => w.appId)
+	)].map(id => visible.find(a => a.id === id)).filter(Boolean);
+
+	// ---- Click helpers ------------------------------------------------------
 
 	function handleShelfAppClick(app) {
 		const openWins = windows.filter(w => w.appId === app.id);
@@ -124,11 +248,8 @@ export default function Shelf({
 			openApp(app.id);
 		} else {
 			const front = [...openWins].sort((a, b) => b.z - a.z)[0];
-			if (front.minimized) {
-				restoreWindow(front.id);
-			} else {
-				minimizeWindow(front.id);
-			}
+			if (front.minimized) restoreWindow(front.id);
+			else minimizeWindow(front.id);
 		}
 	}
 
@@ -142,6 +263,83 @@ export default function Shelf({
 		return front.appId === appId;
 	}
 
+	// ---- Context menu -------------------------------------------------------
+
+	const closeContextMenu = useCallback(() => setContextMenu(null), []);
+
+	function handleAppContextMenu(e, app, isPinned) {
+		e.preventDefault();
+		e.stopPropagation();
+		setContextMenu({ x: e.clientX, y: e.clientY, type: "app", appId: app.id, isPinned });
+	}
+
+	function handleShelfContextMenu(e) {
+		e.preventDefault();
+		// Only show the shelf menu when clicking on non-button shelf background.
+		if (!e.target.closest("button")) {
+			setContextMenu({ x: e.clientX, y: e.clientY, type: "shelf" });
+		}
+	}
+
+	function ctxNewWindow(appId) {
+		openApp(appId);
+		closeContextMenu();
+	}
+
+	function ctxCloseWindow(appId) {
+		const openWins = windows.filter(w => w.appId === appId);
+		if (openWins.length > 0) {
+			const front = [...openWins].sort((a, b) => b.z - a.z)[0];
+			closeWindow(front.id);
+		}
+		closeContextMenu();
+	}
+
+	function ctxCloseAll(appId) {
+		windows.filter(w => w.appId === appId).forEach(w => closeWindow(w.id));
+		closeContextMenu();
+	}
+
+	function ctxPin(appId)   { pinApp(appId);   closeContextMenu(); }
+	function ctxUnpin(appId) { unpinApp(appId); closeContextMenu(); }
+
+	// ---- Build context menu element -----------------------------------------
+
+	let menuEl = null;
+	if (contextMenu) {
+		if (contextMenu.type === "app") {
+			const { appId, isPinned } = contextMenu;
+			const appWins    = windows.filter(w => w.appId === appId);
+			const hasOpen    = appWins.length > 0;
+			const hasMultiple = appWins.length > 1;
+			menuEl = (
+				<ShelfMenu menu={contextMenu} onClose={closeContextMenu}>
+					{isPinned
+						? <MenuItem icon="close" label="Unpin from shelf" onClick={() => ctxUnpin(appId)} />
+						: <MenuItem icon="add"   label="Pin to shelf"     onClick={() => ctxPin(appId)} />
+					}
+					<div className="os-shelf-menu-sep" />
+					<MenuItem icon="apps"  label="New window"        onClick={() => ctxNewWindow(appId)} />
+					{hasOpen     && <MenuItem icon="close" label="Close window"      onClick={() => ctxCloseWindow(appId)} />}
+					{hasMultiple && <MenuItem icon="close" label="Close all windows" onClick={() => ctxCloseAll(appId)} />}
+				</ShelfMenu>
+			);
+		} else {
+			menuEl = (
+				<ShelfMenu menu={contextMenu} onClose={closeContextMenu}>
+					<MenuItem
+						icon="apps"
+						label="Shelf settings"
+						disabled
+						title="Shelf settings (not yet available)"
+					/>
+				</ShelfMenu>
+			);
+		}
+	}
+
+	// ---- Render -------------------------------------------------------------
+
 	const shelfClasses = [
 		"os-shelf",
 		autoHide ? "os-shelf-autohide" : "",
@@ -149,8 +347,8 @@ export default function Shelf({
 	].filter(Boolean).join(" ");
 
 	return (
-		<div className={shelfClasses} ref={shelfRef}>
-			{/* Launcher button */}
+		<div className={shelfClasses} ref={shelfRef} onContextMenu={handleShelfContextMenu}>
+			{/* Launcher button — the only button that opens the launcher */}
 			<button
 				className={"os-shelf-launcher" + (launcherOpen ? " active" : "")}
 				onClick={onToggleLauncher}
@@ -160,16 +358,6 @@ export default function Shelf({
 				<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
 					<path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/>
 				</svg>
-			</button>
-
-			{/* All Apps button */}
-			<button
-				className={"os-shelf-btn os-shelf-allapps" + (launcherOpen ? " active" : "")}
-				onClick={onToggleLauncher}
-				aria-label="All apps"
-				title="All apps"
-			>
-				<Icon name="apps" size={20} />
 			</button>
 
 			{/* Separator */}
@@ -183,28 +371,21 @@ export default function Shelf({
 					isOpen={isAppOpen(app.id)}
 					isActive={isAppActive(app.id)}
 					onOpen={() => handleShelfAppClick(app)}
-					onContextMenu={e => { e.preventDefault(); }}
+					onContextMenu={e => handleAppContextMenu(e, app, true)}
 				/>
 			))}
 
-			{/* Open unpinned windows */}
-			{openUnpinned.map(win => {
-				const app = visibleApps().find(a => a.id === win.appId);
-				if (!app) return null;
-				return (
-					<button
-						key={win.id}
-						className={"os-shelf-win" + (win.minimized ? "" : " os-shelf-app-open")}
-						onClick={() => {
-							if (win.minimized) restoreWindow(win.id);
-							else focusWindow(win.id);
-						}}
-						title={win.title}
-					>
-						<span className="os-shelf-win-title">{win.title}</span>
-					</button>
-				);
-			})}
+			{/* Running apps that are not pinned — shown after pinned, with a dot */}
+			{openUnpinnedApps.map(app => (
+				<ShelfApp
+					key={app.id}
+					app={app}
+					isOpen={true}
+					isActive={isAppActive(app.id)}
+					onOpen={() => handleShelfAppClick(app)}
+					onContextMenu={e => handleAppContextMenu(e, app, false)}
+				/>
+			))}
 
 			<div className="os-shelf-spacer" />
 
@@ -237,6 +418,9 @@ export default function Shelf({
 				autoHide={autoHide}
 				onAutoHideChange={handleAutoHideChange}
 			/>
+
+			{/* Context menu (portal) */}
+			{menuEl}
 		</div>
 	);
 }

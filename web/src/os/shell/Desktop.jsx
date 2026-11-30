@@ -11,9 +11,10 @@ function AppIcon({ icon, size = 36 }) {
 	return <span className="os-icon-emoji" aria-hidden="true">{icon}</span>;
 }
 
-export const GRADIENTS = [
-	// The default wallpaper is the MathLabOS logo on a dark background.
-	"url(/mathlabos-logo.svg) center 42% / min(70vw, 720px) no-repeat, #16181d",
+// Every built-in wallpaper carries the MathLabOS logo. The custom upload is separate.
+const LOGO = "url(/mathlabos-logo.svg) center 42% / min(70vw, 720px) no-repeat";
+const BASE_WALLPAPERS = [
+	"#16181d",
 	"linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%)",
 	"linear-gradient(135deg,#0d1117 0%,#2d1b69 50%,#4a2080 100%)",
 	"linear-gradient(135deg,#0a1628 0%,#1b4332 50%,#2d6a4f 100%)",
@@ -21,6 +22,7 @@ export const GRADIENTS = [
 	"linear-gradient(135deg,#1c2833 0%,#2c3e50 50%,#3d566e 100%)",
 	"linear-gradient(135deg,#2c1810 0%,#6b2737 50%,#c95e1e 100%)",
 ];
+export const GRADIENTS = BASE_WALLPAPERS.map((base) => LOGO + ", " + base);
 
 function loadShellPref(key, fallback) {
 	try {

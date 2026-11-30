@@ -1,10 +1,10 @@
-// System tray: clock/date, battery, Wi-Fi, notification bell, quick settings.
+// System tray: clock/date, battery, Wi-Fi, notification bell, quick settings, calendar.
 
 import { useEffect, useRef, useState } from "react";
 import { useNotifications, NotificationsPanel } from "./Notifications.jsx";
-import { GRADIENTS } from "./Desktop.jsx";
-import { usePerfMode } from "../perf.js";
 import { Icon } from "../icons/OsIcon.jsx";
+import { useWindows } from "../windows/WindowManager.jsx";
+import "./trayPanel.css";
 
 // ---- Clock ----------------------------------------------------------------
 
@@ -60,7 +60,7 @@ function useOnline() {
 	return online;
 }
 
-// ---- Quick settings -------------------------------------------------------
+// ---- Shell prefs ----------------------------------------------------------
 
 const SHELL_KEY = "mathlabos-shell-v1";
 
@@ -78,17 +78,146 @@ function saveShellPref(key, value) {
 	} catch {}
 }
 
-function QuickSettings({ wallpaper, onChangeWallpaper, onClose, autoHide, onAutoHideChange }) {
-	const [perfMode, setPM] = usePerfMode();
+// ---- Account from storage -------------------------------------------------
+
+function readStoredAccount() {
+	try {
+		const a = JSON.parse(localStorage.getItem("mathlabos-account-v1") ?? "{}");
+		return typeof a.username === "string" ? a.username : null;
+	} catch { return null; }
+}
+
+// ---- Toggle tile ----------------------------------------------------------
+
+function ToggleTile({ icon, label, active, onClick, disabled, title }) {
+	return (
+		<button
+			className={"os-qs-tile" + (active ? " active" : "") + (disabled ? " disabled" : "")}
+			onClick={disabled ? undefined : onClick}
+			aria-pressed={disabled ? undefined : active}
+			aria-label={label}
+			title={title ?? label}
+			disabled={disabled}
+			type="button"
+		>
+			<span className="os-qs-tile-icon">{icon}</span>
+			<span className="os-qs-tile-label">{label}</span>
+		</button>
+	);
+}
+
+// ---- Power menu -----------------------------------------------------------
+
+function PowerMenu({ onClose, onLock }) {
+	const [confirm, setConfirm] = useState(null); // null | "signout" | "restart"
+	const [notice, setNotice] = useState(null);
+
+	function doLock() {
+		if (typeof onLock === "function") {
+			onClose();
+			onLock();
+		} else {
+			setNotice("Lock screen is not available.");
+		}
+	}
+
+	function doSignOut() {
+		onClose();
+		window.dispatchEvent(new Event("mathlabos-signout"));
+	}
+
+	function doRestart() {
+		onClose();
+		window.location.reload();
+	}
+
+	if (confirm === "signout") {
+		return (
+			<div className="os-power-confirm">
+				<p className="os-power-confirm-text">Sign out?</p>
+				<div className="os-power-confirm-row">
+					<button className="os-power-btn-primary" onClick={doSignOut} type="button">Sign out</button>
+					<button className="os-power-btn-cancel" onClick={() => setConfirm(null)} type="button">Cancel</button>
+				</div>
+			</div>
+		);
+	}
+
+	if (confirm === "restart") {
+		return (
+			<div className="os-power-confirm">
+				<p className="os-power-confirm-text">Restart now?</p>
+				<div className="os-power-confirm-row">
+					<button className="os-power-btn-primary" onClick={doRestart} type="button">Restart</button>
+					<button className="os-power-btn-cancel" onClick={() => setConfirm(null)} type="button">Cancel</button>
+				</div>
+			</div>
+		);
+	}
+
+	return (
+		<div className="os-power-menu" role="menu">
+			{notice && <div className="os-power-notice" role="status">{notice}</div>}
+			<button className="os-power-item" onClick={doLock} type="button" role="menuitem">
+				<Icon name="lock" size={16} />
+				<span>Lock</span>
+			</button>
+			<button className="os-power-item" onClick={() => setConfirm("signout")} type="button" role="menuitem">
+				<span className="os-power-item-spacer" aria-hidden="true" />
+				<span>Sign out</span>
+			</button>
+			<button className="os-power-item" onClick={() => setConfirm("restart")} type="button" role="menuitem">
+				<span className="os-power-item-spacer" aria-hidden="true" />
+				<span>Restart</span>
+			</button>
+			<button className="os-power-item os-power-item-cancel" onClick={onClose} type="button" role="menuitem">
+				<span className="os-power-item-spacer" aria-hidden="true" />
+				<span>Cancel</span>
+			</button>
+		</div>
+	);
+}
+
+// ---- Quick Settings (ChromeOS-style) --------------------------------------
+
+function QuickSettings({
+	onClose, autoHide, onAutoHideChange,
+	account, openApp, onLock,
+	online, battery, now,
+}) {
 	const [volume, setVolume] = useState(() => Number(loadShellPref("volume", 80)));
 	const [brightness, setBrightness] = useState(() => Number(loadShellPref("brightness", 100)));
-	const [theme, setTheme] = useState(() => document.documentElement.getAttribute("data-theme") ?? "dark");
+	const [dnd, setDnd] = useState(() => Boolean(loadShellPref("dnd", false)));
+	const [nightLight, setNightLight] = useState(() => Boolean(loadShellPref("nightLight", false)));
+	const [highContrast, setHighContrast] = useState(() => Boolean(loadShellPref("highContrast", false)));
+	const [powerMenuOpen, setPowerMenuOpen] = useState(false);
+	const powerBtnRef = useRef(null);
+	const powerMenuRef = useRef(null);
 
-	function changeTheme(t) {
-		setTheme(t);
-		document.documentElement.setAttribute("data-theme", t);
-		saveShellPref("theme", t);
-	}
+	// Apply night light class on the HTML root
+	useEffect(() => {
+		document.documentElement.classList.toggle("os-night-light", nightLight);
+	}, [nightLight]);
+
+	// Apply high contrast class on the HTML root
+	useEffect(() => {
+		document.documentElement.classList.toggle("os-high-contrast", highContrast);
+	}, [highContrast]);
+
+	// Close power menu on outside click
+	useEffect(() => {
+		if (!powerMenuOpen) return;
+		function onDown(e) {
+			if (
+				!powerMenuRef.current?.contains(e.target) &&
+				!powerBtnRef.current?.contains(e.target)
+			) {
+				setPowerMenuOpen(false);
+			}
+		}
+		document.addEventListener("mousedown", onDown);
+		return () => document.removeEventListener("mousedown", onDown);
+	}, [powerMenuOpen]);
 
 	function changeVolume(v) {
 		setVolume(v);
@@ -102,87 +231,141 @@ function QuickSettings({ wallpaper, onChangeWallpaper, onClose, autoHide, onAuto
 		document.documentElement.style.setProperty("--os-brightness", (v / 100).toFixed(2));
 	}
 
-	function changePerfMode(m) {
-		setPM(m); // setPM is the global setPerfMode returned by usePerfMode
+	function toggleDnd() {
+		const v = !dnd;
+		setDnd(v);
+		saveShellPref("dnd", v);
 	}
 
-	const wp = wallpaper ?? { type: "gradient", index: 0 };
+	function toggleNightLight() {
+		const v = !nightLight;
+		setNightLight(v);
+		saveShellPref("nightLight", v);
+	}
+
+	function toggleHighContrast() {
+		const v = !highContrast;
+		setHighContrast(v);
+		saveShellPref("highContrast", v);
+	}
+
+	const displayName = account ?? readStoredAccount() ?? "User";
+	const initial = displayName.charAt(0).toUpperCase();
+
+	const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+	const timeStr = timeFmt.format(now);
+	const battPct = battery ? Math.round(battery.level * 100) : null;
 
 	return (
 		<div className="os-quick-settings" role="dialog" aria-label="Quick settings">
-			<div className="os-qs-section">
-				<div className="os-qs-label">Theme</div>
-				<div className="os-qs-row">
+
+			{/* Header: avatar + name + power */}
+			<div className="os-qs-header">
+				<div className="os-qs-avatar" aria-hidden="true">{initial}</div>
+				<span className="os-qs-account-name">{displayName}</span>
+				<div className="os-qs-power-wrap" ref={powerBtnRef}>
 					<button
-						className={"os-qs-chip" + (theme === "dark" ? " active" : "")}
-						onClick={() => changeTheme("dark")}
-					>Dark</button>
-					<button
-						className={"os-qs-chip" + (theme === "light" ? " active" : "")}
-						onClick={() => changeTheme("light")}
-					>Light</button>
+						className="os-qs-power-btn"
+						aria-label="Power options"
+						aria-expanded={powerMenuOpen}
+						onClick={() => setPowerMenuOpen(v => !v)}
+						type="button"
+					>
+						<Icon name="power" size={18} />
+					</button>
+					{powerMenuOpen && (
+						<div className="os-qs-power-menu" ref={powerMenuRef}>
+							<PowerMenu
+								onClose={() => setPowerMenuOpen(false)}
+								onLock={onLock}
+							/>
+						</div>
+					)}
 				</div>
 			</div>
 
-			<div className="os-qs-section">
-				<div className="os-qs-label">Volume</div>
-				<input
-					type="range"
-					className="os-qs-slider"
-					min={0}
-					max={100}
-					value={volume}
-					onChange={e => changeVolume(Number(e.target.value))}
-					aria-label="Volume"
+			{/* Toggle tiles — 2-column grid */}
+			<div className="os-qs-tiles" role="group" aria-label="Quick toggles">
+				<ToggleTile
+					icon={<Icon name="wifi" size={20} />}
+					label={online ? "Wi-Fi" : "Offline"}
+					active={online}
+					onClick={() => {}}
+					title={online ? "Connected to internet" : "No internet connection"}
 				/>
-				<span className="os-qs-volume-val">{volume}%</span>
-			</div>
-
-			<div className="os-qs-section">
-				<div className="os-qs-label">Brightness</div>
-				<input
-					type="range"
-					className="os-qs-slider"
-					min={50}
-					max={100}
-					value={brightness}
-					onChange={e => changeBrightness(Number(e.target.value))}
-					aria-label="Brightness"
+				<ToggleTile
+					icon={<Icon name="bell" size={20} />}
+					label="Do Not Disturb"
+					active={dnd}
+					onClick={toggleDnd}
 				/>
-				<span className="os-qs-volume-val">{brightness}%</span>
+				<ToggleTile
+					icon={<span className="os-qs-tile-emoji" aria-hidden="true">&#9728;</span>}
+					label="Night Light"
+					active={nightLight}
+					onClick={toggleNightLight}
+					title="Toggle warm colour filter"
+				/>
+				<ToggleTile
+					icon={<span className="os-qs-tile-emoji" aria-hidden="true">&#10753;</span>}
+					label="Accessibility"
+					active={highContrast}
+					onClick={toggleHighContrast}
+					title="Toggle high contrast"
+				/>
+				<ToggleTile
+					icon={<Icon name="camera" size={20} />}
+					label="Screenshot"
+					active={false}
+					onClick={openApp ? () => { openApp("screenshot"); onClose(); } : undefined}
+					disabled={!openApp}
+					title={openApp ? "Open Screenshot app" : "Screenshot not available"}
+				/>
 			</div>
 
+			{/* Volume + brightness sliders */}
 			<div className="os-qs-section">
-				<div className="os-qs-label">Wallpaper</div>
-				<div className="os-qs-swatches">
-					{GRADIENTS.map((g, i) => (
-						<button
-							key={i}
-							className={"os-qs-swatch" + (wp.type === "gradient" && wp.index === i ? " active" : "")}
-							style={{ background: g }}
-							onClick={() => { onChangeWallpaper?.({ type: "gradient", index: i }); onClose(); }}
-							aria-label={"Wallpaper " + (i + 1)}
-						/>
-					))}
+				<div className="os-qs-slider-row">
+					<Icon name="volume" size={16} />
+					<input
+						type="range"
+						className="os-qs-slider"
+						min={0}
+						max={100}
+						value={volume}
+						onChange={e => changeVolume(Number(e.target.value))}
+						aria-label="Volume"
+					/>
+					<span className="os-qs-slider-val">{volume}</span>
+				</div>
+				<div className="os-qs-slider-row">
+					<span className="os-qs-tile-emoji os-qs-slider-icon" aria-hidden="true">&#9728;</span>
+					<input
+						type="range"
+						className="os-qs-slider"
+						min={50}
+						max={100}
+						value={brightness}
+						onChange={e => changeBrightness(Number(e.target.value))}
+						aria-label="Brightness"
+					/>
+					<span className="os-qs-slider-val">{brightness}</span>
 				</div>
 			</div>
 
-			<div className="os-qs-section">
-				<div className="os-qs-label">Performance</div>
-				<div className="os-qs-row">
-					{["low", "balanced", "high"].map(m => (
-						<button
-							key={m}
-							className={"os-qs-chip" + (perfMode === m ? " active" : "")}
-							onClick={() => changePerfMode(m)}
-						>
-							{m.charAt(0).toUpperCase() + m.slice(1)}
-						</button>
-					))}
-				</div>
+			{/* Footer: battery + current time */}
+			<div className="os-qs-footer">
+				{battPct !== null && (
+					<span className="os-qs-battery-row">
+						<Icon name="battery" size={14} />
+						<span>{battPct}%{battery?.charging ? " ⚡" : ""}</span>
+					</span>
+				)}
+				<span className="os-qs-time-footer">{timeStr}</span>
 			</div>
 
-			<div className="os-qs-section">
+			{/* Auto-hide shelf */}
+			<div className="os-qs-section os-qs-section-compact">
 				<div className="os-qs-label">Auto-hide shelf</div>
 				<div className="os-qs-row">
 					<button
@@ -190,10 +373,93 @@ function QuickSettings({ wallpaper, onChangeWallpaper, onClose, autoHide, onAuto
 						onClick={() => onAutoHideChange?.(!autoHide)}
 						aria-label={autoHide ? "Auto-hide shelf on" : "Auto-hide shelf off"}
 						aria-pressed={autoHide}
+						type="button"
 					>
 						{autoHide ? "On" : "Off"}
 					</button>
 				</div>
+			</div>
+
+			{/* Settings shortcut */}
+			<button
+				className="os-qs-settings-btn"
+				onClick={() => { openApp?.("settings"); onClose(); }}
+				type="button"
+			>
+				<Icon name="settings" size={16} />
+				<span>Settings</span>
+			</button>
+		</div>
+	);
+}
+
+// ---- Calendar popover -----------------------------------------------------
+
+function CalendarPopover() {
+	const today = new Date();
+	const [viewDate, setViewDate] = useState(
+		() => new Date(today.getFullYear(), today.getMonth(), 1)
+	);
+
+	const year = viewDate.getFullYear();
+	const month = viewDate.getMonth();
+
+	const monthLabel = new Intl.DateTimeFormat(undefined, {
+		month: "long", year: "numeric",
+	}).format(viewDate);
+
+	const todayLabel = new Intl.DateTimeFormat(undefined, {
+		weekday: "long", month: "long", day: "numeric",
+	}).format(today);
+
+	const daysInMonth = new Date(year, month + 1, 0).getDate();
+	const startDow = new Date(year, month, 1).getDay(); // 0 = Sunday
+
+	const cells = [];
+	for (let i = 0; i < startDow; i++) cells.push(null);
+	for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+
+	function isToday(d) {
+		return d !== null
+			&& d === today.getDate()
+			&& month === today.getMonth()
+			&& year === today.getFullYear();
+	}
+
+	const DOW = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+	return (
+		<div className="os-calendar" role="dialog" aria-label="Calendar">
+			<div className="os-cal-today-label">{todayLabel}</div>
+			<div className="os-cal-header">
+				<button
+					className="os-cal-nav"
+					onClick={() => setViewDate(new Date(year, month - 1, 1))}
+					aria-label="Previous month"
+					type="button"
+				>&#8249;</button>
+				<span className="os-cal-month">{monthLabel}</span>
+				<button
+					className="os-cal-nav"
+					onClick={() => setViewDate(new Date(year, month + 1, 1))}
+					aria-label="Next month"
+					type="button"
+				>&#8250;</button>
+			</div>
+			<div className="os-cal-grid" role="grid" aria-label={monthLabel}>
+				{DOW.map(d => (
+					<div key={d} className="os-cal-dow" role="columnheader">{d}</div>
+				))}
+				{cells.map((d, i) => (
+					<div
+						key={i}
+						className={"os-cal-cell" + (d === null ? " empty" : "") + (isToday(d) ? " today" : "")}
+						role={d !== null ? "gridcell" : "presentation"}
+						aria-current={isToday(d) ? "date" : undefined}
+					>
+						{d}
+					</div>
+				))}
 			</div>
 		</div>
 	);
@@ -201,35 +467,48 @@ function QuickSettings({ wallpaper, onChangeWallpaper, onClose, autoHide, onAuto
 
 // ---- Main tray component ---------------------------------------------------
 
-export default function Tray({ wallpaper, onChangeWallpaper, autoHide, onAutoHideChange }) {
+export default function Tray({
+	wallpaper, onChangeWallpaper,
+	autoHide, onAutoHideChange,
+	account, onLock,
+}) {
 	const now = useClock();
 	const battery = useBattery();
 	const online = useOnline();
 	const { unread } = useNotifications();
+	const { openApp } = useWindows();
 	const [notifOpen, setNotifOpen] = useState(false);
 	const [qsOpen, setQsOpen] = useState(false);
+	const [calOpen, setCalOpen] = useState(false);
 	const trayRef = useRef(null);
 
-	// Apply saved volume and brightness on mount
+	// Apply saved volume, brightness, and persistent toggles on mount
 	useEffect(() => {
 		const vol = Number(loadShellPref("volume", 80));
 		window.mathlabosVolume = vol / 100;
 		const bright = Number(loadShellPref("brightness", 100));
 		document.documentElement.style.setProperty("--os-brightness", (bright / 100).toFixed(2));
+		if (loadShellPref("nightLight", false)) {
+			document.documentElement.classList.add("os-night-light");
+		}
+		if (loadShellPref("highContrast", false)) {
+			document.documentElement.classList.add("os-high-contrast");
+		}
 	}, []);
 
 	// Close panels on outside click
 	useEffect(() => {
-		if (!notifOpen && !qsOpen) return;
+		if (!notifOpen && !qsOpen && !calOpen) return;
 		function onDown(e) {
 			if (!trayRef.current?.contains(e.target)) {
 				setNotifOpen(false);
 				setQsOpen(false);
+				setCalOpen(false);
 			}
 		}
 		document.addEventListener("mousedown", onDown);
 		return () => document.removeEventListener("mousedown", onDown);
-	}, [notifOpen, qsOpen]);
+	}, [notifOpen, qsOpen, calOpen]);
 
 	const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 	const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
@@ -240,12 +519,14 @@ export default function Tray({ wallpaper, onChangeWallpaper, autoHide, onAutoHid
 
 	return (
 		<div className="os-tray" ref={trayRef}>
-			{/* Wi-Fi / online indicator */}
+
+			{/* Wi-Fi / online indicator — click opens quick settings */}
 			<button
 				className={"os-tray-btn os-tray-wifi" + (online ? "" : " os-tray-offline")}
-				aria-label={online ? "Connected" : "Offline"}
+				aria-label={online ? "Connected — open quick settings" : "Offline — open quick settings"}
 				title={online ? "Online" : "Offline"}
-				onClick={() => { setQsOpen(v => !v); setNotifOpen(false); }}
+				onClick={() => { setQsOpen(v => !v); setNotifOpen(false); setCalOpen(false); }}
+				type="button"
 			>
 				{online ? (
 					<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -274,7 +555,8 @@ export default function Tray({ wallpaper, onChangeWallpaper, autoHide, onAutoHid
 			<button
 				className="os-tray-btn os-tray-bell"
 				aria-label={unread > 0 ? `${unread} unread notifications` : "Notifications"}
-				onClick={() => { setNotifOpen(v => !v); setQsOpen(false); }}
+				onClick={() => { setNotifOpen(v => !v); setQsOpen(false); setCalOpen(false); }}
+				type="button"
 			>
 				<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
 					<path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.1-2.1-5.6-5-6.3V4c0-.8-.7-1.5-1.5-1.5S10 3.2 10 4v.7C7.1 5.4 5 7.9 5 11v5l-2 2v1h18v-1l-2-2z"/>
@@ -284,11 +566,12 @@ export default function Tray({ wallpaper, onChangeWallpaper, autoHide, onAutoHid
 				)}
 			</button>
 
-			{/* Clock */}
+			{/* Clock — click opens calendar */}
 			<button
 				className="os-tray-clock"
-				onClick={() => { setQsOpen(v => !v); setNotifOpen(false); }}
-				aria-label="Quick settings"
+				onClick={() => { setCalOpen(v => !v); setQsOpen(false); setNotifOpen(false); }}
+				aria-label="Calendar"
+				type="button"
 			>
 				<span className="os-tray-time">{timeStr}</span>
 				<span className="os-tray-date">{dateStr}</span>
@@ -303,12 +586,21 @@ export default function Tray({ wallpaper, onChangeWallpaper, autoHide, onAutoHid
 			{qsOpen && (
 				<div className="os-tray-popover">
 					<QuickSettings
-						wallpaper={wallpaper}
-						onChangeWallpaper={onChangeWallpaper}
 						onClose={() => setQsOpen(false)}
 						autoHide={autoHide}
 						onAutoHideChange={onAutoHideChange}
+						account={account}
+						openApp={openApp}
+						onLock={onLock}
+						online={online}
+						battery={battery}
+						now={now}
 					/>
+				</div>
+			)}
+			{calOpen && (
+				<div className="os-tray-popover">
+					<CalendarPopover />
 				</div>
 			)}
 		</div>

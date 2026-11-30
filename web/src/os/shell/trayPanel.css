@@ -1,0 +1,507 @@
+/* trayPanel.css — ChromeOS-style Quick Settings panel + calendar popover */
+
+/* =========================================================================
+   Quick Settings panel
+   ========================================================================= */
+
+.os-quick-settings {
+	width: 320px;
+	padding: 14px;
+	background: var(--os-surface);
+	border: 1px solid var(--os-border);
+	border-radius: 14px;
+	box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	color: var(--os-text);
+}
+
+/* ---- Header ---- */
+
+.os-qs-header {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding-bottom: 12px;
+	border-bottom: 1px solid var(--os-border);
+}
+
+.os-qs-avatar {
+	width: 36px;
+	height: 36px;
+	border-radius: 50%;
+	background: var(--os-accent);
+	color: #fff;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 16px;
+	font-weight: 600;
+	flex-shrink: 0;
+	user-select: none;
+}
+
+.os-qs-account-name {
+	flex: 1;
+	font-size: 14px;
+	font-weight: 500;
+	color: var(--os-text);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.os-qs-power-wrap {
+	position: relative;
+	flex-shrink: 0;
+}
+
+.os-qs-power-btn {
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
+	background: none;
+	border: 1px solid var(--os-border);
+	cursor: pointer;
+	color: var(--os-text);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: background 0.15s;
+}
+
+.os-qs-power-btn:hover {
+	background: var(--os-accent-bg);
+}
+
+/* ---- Power menu dropdown ---- */
+
+.os-qs-power-menu {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0;
+	background: var(--os-surface);
+	border: 1px solid var(--os-border);
+	border-radius: 10px;
+	box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+	z-index: 20;
+	min-width: 164px;
+	overflow: hidden;
+}
+
+.os-power-menu {
+	display: flex;
+	flex-direction: column;
+	padding: 4px;
+}
+
+.os-power-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border: none;
+	background: none;
+	cursor: pointer;
+	color: var(--os-text);
+	border-radius: 6px;
+	font-size: 13px;
+	text-align: left;
+	width: 100%;
+	transition: background 0.12s;
+}
+
+.os-power-item:hover {
+	background: var(--os-accent-bg);
+}
+
+.os-power-item-cancel {
+	color: var(--os-text-muted);
+}
+
+.os-power-item-spacer {
+	display: inline-block;
+	width: 16px;
+	height: 16px;
+	flex-shrink: 0;
+}
+
+.os-power-notice {
+	font-size: 12px;
+	color: var(--os-text-muted);
+	padding: 6px 12px 2px;
+}
+
+.os-power-confirm {
+	padding: 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.os-power-confirm-text {
+	margin: 0;
+	font-size: 13px;
+	color: var(--os-text);
+}
+
+.os-power-confirm-row {
+	display: flex;
+	gap: 6px;
+}
+
+.os-power-btn-primary {
+	flex: 1;
+	padding: 6px 10px;
+	border-radius: 6px;
+	border: none;
+	background: var(--os-accent);
+	color: #fff;
+	cursor: pointer;
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.os-power-btn-cancel {
+	flex: 1;
+	padding: 6px 10px;
+	border-radius: 6px;
+	border: 1px solid var(--os-border);
+	background: none;
+	color: var(--os-text);
+	cursor: pointer;
+	font-size: 12px;
+}
+
+/* ---- Toggle tiles grid ---- */
+
+.os-qs-tiles {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+}
+
+.os-qs-tile {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	padding: 12px 8px;
+	border-radius: 16px;
+	background: var(--os-surface2, var(--os-border));
+	border: 1px solid var(--os-border);
+	cursor: pointer;
+	color: var(--os-text);
+	transition: border-color 0.12s;
+	min-height: 72px;
+	font-family: inherit;
+}
+
+.os-qs-tile:hover:not(:disabled):not(.active) {
+	border-color: var(--os-accent);
+}
+
+.os-qs-tile.active {
+	background: var(--os-accent-bg);
+	border-color: var(--os-accent);
+	color: var(--os-accent);
+}
+
+.os-qs-tile:disabled,
+.os-qs-tile.disabled {
+	opacity: 0.38;
+	cursor: not-allowed;
+}
+
+.os-qs-tile-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+}
+
+.os-qs-tile-emoji {
+	font-size: 20px;
+	line-height: 1;
+}
+
+.os-qs-tile-label {
+	font-size: 11px;
+	text-align: center;
+	line-height: 1.2;
+	color: inherit;
+}
+
+/* ---- Sliders ---- */
+
+.os-qs-section {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.os-qs-slider-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.os-qs-slider-row > :first-child {
+	flex-shrink: 0;
+	color: var(--os-text-muted);
+}
+
+.os-qs-slider-icon {
+	font-size: 16px;
+}
+
+.os-qs-slider {
+	flex: 1;
+	-webkit-appearance: none;
+	appearance: none;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--os-border);
+	outline: none;
+	cursor: pointer;
+}
+
+.os-qs-slider::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--os-accent);
+	cursor: pointer;
+}
+
+.os-qs-slider::-moz-range-thumb {
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--os-accent);
+	border: none;
+	cursor: pointer;
+}
+
+.os-qs-slider-val {
+	font-size: 11px;
+	color: var(--os-text-muted);
+	min-width: 26px;
+	text-align: right;
+}
+
+/* ---- Footer: battery + time ---- */
+
+.os-qs-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding-top: 10px;
+	border-top: 1px solid var(--os-border);
+	font-size: 12px;
+	color: var(--os-text-muted);
+}
+
+.os-qs-battery-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.os-qs-time-footer {
+	font-size: 14px;
+	font-weight: 500;
+	color: var(--os-text);
+}
+
+/* ---- Auto-hide section ---- */
+
+.os-qs-section-compact {
+	gap: 4px;
+}
+
+.os-qs-label {
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--os-text-muted);
+}
+
+.os-qs-row {
+	display: flex;
+	gap: 6px;
+}
+
+.os-qs-chip {
+	padding: 4px 14px;
+	border-radius: 20px;
+	border: 1px solid var(--os-border);
+	background: none;
+	cursor: pointer;
+	color: var(--os-text);
+	font-size: 12px;
+	font-family: inherit;
+	transition: background 0.12s, border-color 0.12s;
+}
+
+.os-qs-chip:hover {
+	border-color: var(--os-accent);
+}
+
+.os-qs-chip.active {
+	background: var(--os-accent);
+	border-color: var(--os-accent);
+	color: #fff;
+}
+
+/* ---- Settings button ---- */
+
+.os-qs-settings-btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 9px;
+	border-radius: 10px;
+	border: 1px solid var(--os-border);
+	background: none;
+	cursor: pointer;
+	color: var(--os-text);
+	font-size: 13px;
+	font-family: inherit;
+	width: 100%;
+	transition: background 0.12s;
+}
+
+.os-qs-settings-btn:hover {
+	background: var(--os-accent-bg);
+}
+
+/* =========================================================================
+   Calendar popover
+   ========================================================================= */
+
+.os-calendar {
+	width: 280px;
+	padding: 14px;
+	background: var(--os-surface);
+	border: 1px solid var(--os-border);
+	border-radius: 14px;
+	box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+	color: var(--os-text);
+}
+
+.os-cal-today-label {
+	font-size: 11px;
+	color: var(--os-text-muted);
+	text-align: center;
+	margin-bottom: 10px;
+	font-weight: 500;
+}
+
+.os-cal-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 10px;
+}
+
+.os-cal-nav {
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	border: none;
+	background: none;
+	cursor: pointer;
+	color: var(--os-text);
+	font-size: 20px;
+	line-height: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: background 0.12s;
+	font-family: inherit;
+}
+
+.os-cal-nav:hover {
+	background: var(--os-accent-bg);
+}
+
+.os-cal-month {
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--os-text);
+}
+
+.os-cal-grid {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+	gap: 2px;
+}
+
+.os-cal-dow {
+	text-align: center;
+	font-size: 11px;
+	color: var(--os-text-muted);
+	padding: 4px 0 6px;
+	font-weight: 500;
+}
+
+.os-cal-cell {
+	text-align: center;
+	font-size: 12px;
+	color: var(--os-text);
+	padding: 4px 0;
+	border-radius: 50%;
+	aspect-ratio: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.os-cal-cell.today {
+	background: var(--os-accent);
+	color: #fff;
+	font-weight: 700;
+}
+
+.os-cal-cell.empty {
+	visibility: hidden;
+}
+
+/* =========================================================================
+   Night light & High contrast classes (applied to html element)
+   ========================================================================= */
+
+html.os-night-light .os-root {
+	filter: sepia(0.25) saturate(1.1) brightness(0.9) hue-rotate(-8deg);
+}
+
+html.os-high-contrast .os-root {
+	filter: contrast(1.4) saturate(0.7);
+}
+
+/* =========================================================================
+   Reduced motion + low-perf
+   ========================================================================= */
+
+@media (prefers-reduced-motion: reduce) {
+	.os-qs-tile,
+	.os-qs-power-btn,
+	.os-qs-settings-btn,
+	.os-qs-chip,
+	.os-cal-nav {
+		transition: none !important;
+	}
+}
+
+.os-low-perf .os-qs-tile,
+.os-low-perf .os-qs-power-btn,
+.os-low-perf .os-qs-settings-btn,
+.os-low-perf .os-qs-chip {
+	transition: none;
+}
