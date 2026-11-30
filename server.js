@@ -79,12 +79,13 @@ function normalize(parsed) {
 		signIns: parsed.signIns || [],
 		feedback: parsed.feedback || [],
 		contacts: parsed.contacts || [],
-		chat: parsed.chat,
-		dm: parsed.dm,
-		files: parsed.files,
-		store: parsed.store,
-		forum: parsed.forum,
-		adminOs: parsed.adminOs,
+		// Empty lists are not stored, so each part starts from its full defaults.
+		chat: { messages: [], reports: [], filter: [], files: [], lastPurgeWeek: null, ...(parsed.chat || {}) },
+		dm: { threads: {}, messages: [], reports: [], ...(parsed.dm || {}) },
+		files: { items: {}, versions: {}, links: {}, ...(parsed.files || {}) },
+		store: { apps: {}, reviews: {}, ...(parsed.store || {}) },
+		forum: { topics: {}, posts: [], reports: [], ...(parsed.forum || {}) },
+		adminOs: { crashReports: [], accessLog: [], killList: [], userLimits: {}, ...(parsed.adminOs || {}) },
 		config: { ...defaultConfig(), ...(parsed.config || {}) },
 	};
 }
@@ -322,9 +323,9 @@ function isAdminAccount(name) {
 }
 
 // Accounts are "approved" unless an admin has not yet accepted them. Admins are always approved.
-function accessOf(name) {
-	if (isAdminAccount(name)) return "approved";
-	return db.users[name]?.status === "pending" ? "pending" : "approved";
+// Sign-up approval has been removed: every account can use MathLabOS as soon as it is created.
+function accessOf() {
+	return "approved";
 }
 
 // Creates a session for this device and returns the cookie to send back.
@@ -583,7 +584,7 @@ async function handleApi(req, res, pathname) {
 		}
 
 		const now = Date.now();
-		db.users[name] = { email: name, createdAt: now, lastSignInAt: now, state: null, password: hashPassword(password), status: isAdminAccount(name) ? "approved" : "pending" };
+		db.users[name] = { email: name, createdAt: now, lastSignInAt: now, state: null, password: hashPassword(password), status: "approved" };
 		if (invite) invite.usedBy = name;
 		db.signIns.push(now);
 		audit(name, "account-created", ip);
