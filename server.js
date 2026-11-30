@@ -253,7 +253,14 @@ function cookieFlags() {
 function isAllowedWrite(req) {
 	const origin = req.headers.origin;
 	if (!origin) return true;
-	return ALLOWED_ORIGINS.has(origin);
+	if (ALLOWED_ORIGINS.has(origin)) return true;
+	// Behind a proxy (such as Railway) PUBLIC_ORIGIN may not match the address in the browser,
+	// so also accept an Origin whose host is the host this request was sent to.
+	try {
+		return new URL(origin).host === req.headers.host;
+	} catch {
+		return false;
+	}
 }
 
 
