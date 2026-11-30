@@ -620,6 +620,13 @@ async function handleApi(req, res, pathname) {
 		return sendJson(res, 200, { email: name, username: name, isAdmin: admin, status: accessOf(name) }, { "Set-Cookie": startSession(name, req, body?.remember !== false) });
 	}
 
+	// The signed-in account, checked when the page loads. Without this the app treats everyone as signed out.
+	if (req.method === "GET" && pathname === "/api/me") {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		return sendJson(res, 200, { email: me.email, username: me.email, isAdmin: isAdminAccount(me.email), status: accessOf(me.email) });
+	}
+
 	if (req.method === "POST" && pathname === "/api/auth/logout") {
 		const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
 		if (token) {
