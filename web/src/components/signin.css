@@ -1,4 +1,4 @@
-/* ChromeOS-style sign-in screen (SignInScreen.jsx). */
+/* MathLabOS sign-in screen (SignInScreen.jsx). */
 
 .signin-screen {
 	position: fixed;
@@ -7,36 +7,59 @@
 	flex-direction: column;
 	align-items: center;
 	justify-content: center;
-	background: linear-gradient(180deg, #03564a 0%, #4a5a3a 50%, #5c1f44 100%);
-	color: #f1f3f4;
+	color: #e8eaed;
 	font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
 	z-index: 1000;
+	/* Dark gradient with the MathLabOS logo large and faint behind the sign-in card. */
+	background:
+		linear-gradient(180deg, rgba(10, 20, 30, 0.55) 0%, rgba(10, 20, 30, 0.85) 100%),
+		url("/mathlabos-logo.svg") center 22% / min(70vw, 720px) no-repeat,
+		#16181d;
 }
 
-.signin-center {
+.signin-card {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: 14px;
-	width: min(360px, 90vw);
+	gap: 12px;
+	width: min(380px, 90vw);
+	padding: 36px 32px 28px;
+	border-radius: 20px;
+	background: rgba(32, 33, 36, 0.92);
+	box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+	backdrop-filter: blur(12px);
 }
 
-.signin-avatar {
-	width: 96px;
-	height: 96px;
+.signin-tile {
+	width: 92px;
+	height: 92px;
 	border-radius: 50%;
-	background: #8ab4f8;
-	color: #202124;
 	display: grid;
 	place-items: center;
-	font-size: 42px;
+	background: #3c4043;
+	color: #bdc1c6;
+	font-size: 40px;
 	font-weight: 500;
 	margin-bottom: 4px;
 }
 
+.signin-tile.is-named {
+	background: #8ab4f8;
+	color: #202124;
+}
+
 .signin-name {
 	font-size: 22px;
+	font-weight: 500;
 	min-height: 28px;
+	text-align: center;
+	word-break: break-all;
+}
+
+.signin-sub {
+	margin: 0 0 8px;
+	font-size: 14px;
+	color: #9aa0a6;
 }
 
 .signin-form {
@@ -53,59 +76,61 @@
 
 .signin-field input {
 	width: 100%;
-	background: transparent;
-	border: 0;
-	border-bottom: 1px solid #e8eaed;
-	color: #f1f3f4;
+	box-sizing: border-box;
+	background: #292a2d;
+	border: 1px solid #5f6368;
+	border-radius: 8px;
+	color: #e8eaed;
 	font-size: 16px;
-	padding: 8px 4px;
+	padding: 12px 14px;
 	outline: none;
 }
 
+.signin-field input:focus {
+	border-color: #8ab4f8;
+	box-shadow: 0 0 0 2px rgba(138, 180, 248, 0.25);
+}
+
 .signin-field input::placeholder {
-	color: #bdc1c6;
+	color: #9aa0a6;
 }
 
 .signin-go {
-	width: 36px;
-	height: 36px;
+	width: 42px;
+	height: 42px;
+	flex: none;
 	border-radius: 50%;
 	border: 0;
-	background: rgba(255, 255, 255, 0.18);
-	color: #f1f3f4;
+	background: #8ab4f8;
+	color: #202124;
 	font-size: 18px;
 	cursor: pointer;
 }
 
 .signin-go:disabled {
-	opacity: 0.4;
+	background: #3c4043;
+	color: #7a7f85;
 	cursor: default;
 }
 
-.signin-link,
-.signin-note {
+.signin-link {
 	background: none;
 	border: 0;
-	color: #e8eaed;
-	font-size: 13px;
-	text-align: center;
+	color: #8ab4f8;
+	font-size: 14px;
+	cursor: pointer;
+	padding: 4px 8px;
 }
 
-.signin-link {
+.signin-link:hover {
 	text-decoration: underline;
-	cursor: pointer;
 }
 
 .signin-error {
 	color: #f28b82;
 	font-size: 14px;
 	text-align: center;
-	margin: 0;
-}
-
-.signin-note {
-	opacity: 0.85;
-	margin: 0;
+	margin: 4px 0 0;
 }
 
 .signin-bottom {
@@ -117,35 +142,30 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 0 14px;
-	background: rgba(0, 0, 0, 0.25);
+	padding: 0 16px;
+	background: rgba(0, 0, 0, 0.35);
 	backdrop-filter: blur(12px);
 }
 
 .signin-pill {
 	border: 0;
 	border-radius: 18px;
-	padding: 8px 14px;
+	padding: 8px 16px;
 	background: rgba(255, 255, 255, 0.12);
-	color: #f1f3f4;
+	color: #e8eaed;
 	cursor: pointer;
 	font-size: 13px;
 }
 
-.signin-status {
-	display: flex;
-	gap: 14px;
-	font-size: 13px;
+.signin-pill:hover {
+	background: rgba(255, 255, 255, 0.2);
 }
 
-.signin-managed {
-	position: absolute;
-	bottom: 62px;
-	left: 0;
-	right: 0;
-	text-align: center;
-	font-size: 12px;
-	opacity: 0.8;
+.signin-status {
+	display: flex;
+	gap: 16px;
+	font-size: 13px;
+	color: #e8eaed;
 }
 
 .visually-hidden {
@@ -155,4 +175,10 @@
 	overflow: hidden;
 	clip: rect(0 0 0 0);
 	white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+	.signin-card {
+		padding: 28px 20px 22px;
+	}
 }

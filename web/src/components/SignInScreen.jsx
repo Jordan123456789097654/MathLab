@@ -1,12 +1,22 @@
-// ChromeOS-style sign-in screen, shown before anyone is signed in.
-// Signs in through the same API as the rest of MathLab. Everyone must sign in: there is no guest mode.
-import { useEffect, useState } from "react";
+// Sign-in screen for MathLabOS, shown before anyone is signed in.
+// Signs in through the same API as the rest of the app. Everyone must sign in: there is no guest mode.
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api.js";
 import Account from "./Account.jsx";
 import "./signin.css";
 
+// Shown while no username has been entered yet.
+function PersonIcon() {
+	return (
+		<svg viewBox="0 0 24 24" width="56" height="56" aria-hidden="true">
+			<circle cx="12" cy="8.5" r="4" fill="currentColor" />
+			<path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z" fill="currentColor" />
+		</svg>
+	);
+}
+
 function initialFor(name) {
-	return (name || "?").trim().charAt(0).toUpperCase() || "?";
+	return name.charAt(0).toUpperCase();
 }
 
 export default function SignInScreen({ onSignedIn }) {
@@ -17,46 +27,60 @@ export default function SignInScreen({ onSignedIn }) {
 	const [addingPerson, setAddingPerson] = useState(false);
 	const [chosen, setChosen] = useState(false); // username entered, password step next
 	const [now, setNow] = useState(() => new Date());
+	const passwordRef = useRef(null);
 
-	// Clock in the corner, updated each minute.
+	// Clock in the corner, updated every 15 seconds.
 	useEffect(() => {
 		const timer = setInterval(() => setNow(new Date()), 15000);
 		return () => clearInterval(timer);
 	}, []);
 
+	const name = username.trim().toLowerCase();
+
 	async function submit(event) {
 		event.preventDefault();
-		if (busy) return;
+		if (busy || !name || !password) return;
 		setBusy(true);
 		setError("");
 		try {
-			const data = await api("POST", "/api/auth/login", { username: username.trim(), password });
+			const data = await api("POST", "/api/auth/login", { username: name, password });
 			setPassword("");
 			onSignedIn(data.username ?? data.email, data.isAdmin, data.status);
 		} catch (err) {
 			setPassword("");
 			setError(err.message);
+			passwordRef.current?.focus();
 		} finally {
 			setBusy(false);
 		}
 	}
 
-	const name = username.trim();
+	function chooseName(event) {
+		event.preventDefault();
+		if (name) {
+			setChosen(true);
+			setError("");
+			setTimeout(() => passwordRef.current?.focus(), 0);
+		}
+	}
+
+	function changeName() {
+		setChosen(false);
+		setPassword("");
+		setError("");
+	}
 
 	return (
 		<div className="signin-screen">
-			<div className="signin-center">
-				<div className="signin-avatar" aria-hidden="true">{initialFor(name)}</div>
-				<div className="signin-name">{name || "Sign in"}</div>
+			<div className="signin-card">
+				<div className={"signin-tile" + (chosen ? " is-named" : "")} aria-hidden="true">
+					{chosen ? initialFor(name) : <PersonIcon />}
+				</div>
+				<div className="signin-name">{chosen ? name : "Sign in"}</div>
+				<p className="signin-sub">{chosen ? "Enter your password" : "Enter your username"}</p>
 
 				{!chosen ? (
-					<form
-						className="signin-form"
-						onSubmit={(e) => {
-							e.preventDefault();
-							if (name) setChosen(true);
-						}}
-					>
+					<form className="signin-form" onSubmit={chooseName}>
 						<label className="signin-field">
 							<span className="visually-hidden">Username</span>
 							<input
@@ -67,6 +91,7 @@ export default function SignInScreen({ onSignedIn }) {
 								value={username}
 								onChange={(e) => setUsername(e.target.value)}
 								autoFocus
+								spellCheck={false}
 							/>
 						</label>
 						<button className="signin-go" type="submit" disabled={!name} aria-label="Next">
@@ -78,13 +103,13 @@ export default function SignInScreen({ onSignedIn }) {
 						<label className="signin-field">
 							<span className="visually-hidden">Password</span>
 							<input
+								ref={passwordRef}
 								type="password"
 								name="password"
 								autoComplete="current-password"
 								placeholder="Password"
 								value={password}
 								onChange={(e) => setPassword(e.target.value)}
-								autoFocus
 							/>
 						</label>
 						<button className="signin-go" type="submit" disabled={busy || !password} aria-label="Sign in">
@@ -94,22 +119,15 @@ export default function SignInScreen({ onSignedIn }) {
 				)}
 
 				{chosen && (
-					<button
-						className="signin-link"
-						type="button"
-						onClick={() => {
-							setChosen(false);
-							setPassword("");
-							setError("");
-						}}
-					>
+					<button className="signin-link" type="button" onClick={changeName}>
 						Not you? Use another username
 					</button>
 				)}
-				{error && <p className="signin-error" role="alert">{error}</p>}
-				<p className="signin-note">
-					Forgot your password? Choose <strong>Add person</strong>, then <strong>Contact us</strong>.
-				</p>
+				{error && (
+					<p className="signin-error" role="alert">
+						{error}
+					</p>
+				)}
 			</div>
 
 			<div className="signin-bottom">
@@ -118,11 +136,9 @@ export default function SignInScreen({ onSignedIn }) {
 				</button>
 				<div className="signin-status" aria-label="System status">
 					<span>{now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
-					<span title={navigator.onLine ? "Online" : "Offline"}>{navigator.onLine ? "Wi-Fi" : "Offline"}</span>
+					<span>{navigator.onLine ? "Online" : "Offline"}</span>
 				</div>
 			</div>
-
-			<div className="signin-managed">MathLabOS · sign-ups need an admin's approval</div>
 
 			{addingPerson && (
 				<Account
