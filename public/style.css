@@ -1792,3 +1792,54 @@ a.button { text-decoration: none; display: inline-flex; align-items: center; }
 .dm-badge { position: absolute; top: 0; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #f23f43; color: #fff; font-size: 11px; line-height: 16px; text-align: center; font-weight: 600; }
 .dm-thread.unread strong { color: var(--text); font-weight: 700; }
 .unread-dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: #f23f43; align-self: center; }
+
+/* ---------- Direct message search and blocking ---------- */
+.dm-search { display: flex; gap: 6px; margin-bottom: 6px; }
+.dm-search input { flex: 1; min-width: 0; }
+.dm-results { display: flex; flex-direction: column; gap: 2px; max-height: 40%; overflow-y: auto; margin-bottom: 8px; }
+.dm-result { display: flex; flex-direction: column; text-align: left; background: none; border: 0; color: var(--text); padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.dm-result:hover { background: var(--omnibox); }
+.dm-result span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.dm-notice { padding: 6px 14px; }
+
+/* ---------- Site information panel ---------- */
+#site-icon { cursor: pointer; }
+#site-panel {
+	position: absolute;
+	top: calc(100% + 4px);
+	left: 0;
+	z-index: 40;
+	width: 320px;
+	padding: 14px;
+	border-radius: 12px;
+	background: var(--menu);
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	font-size: 14px;
+}
+#site-panel p { margin: 0; }
+.site-panel-section { font-weight: 600; margin-top: 4px; }
+.site-panel-row { display: flex; justify-content: space-between; gap: 8px; }
+
+/* ---------- Tab hover card ---------- */
+.tab-hover-card {
+	position: fixed;
+	z-index: 60;
+	width: 280px;
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: var(--menu);
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	pointer-events: none;
+	font-size: 13px;
+}
+.tab-hover-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-hover-card small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- New tab page: recently visited ---------- */
+.landing-section { margin: 24px 0 8px; font-size: 13px; font-weight: 500; color: var(--muted); text-align: center; }

@@ -24,6 +24,34 @@ export default function DirectMessages({ account }) {
 	const [editText, setEditText] = useState("");
 	const [reports, setReports] = useState(null);
 	const [error, setError] = useState("");
+	const [query, setQuery] = useState("");
+	const [results, setResults] = useState(null);
+
+	async function runSearch(event) {
+		event?.preventDefault();
+		if (!query.trim()) {
+			setResults(null);
+			return;
+		}
+		try {
+			const d = await api("GET", "/api/dm/search?q=" + encodeURIComponent(query));
+			setResults(d.results);
+		} catch (err) {
+			setError(err.message);
+		}
+	}
+
+	// Blocks or unblocks the other person in the open conversation.
+	async function toggleBlock(blocked) {
+		if (!conversation) return;
+		try {
+			await api("POST", "/api/dm/block", { username: conversation.thread.with, blocked });
+			setConversation((c) => (c ? { ...c, thread: { ...c.thread, blocked } } : c));
+			loadThreads();
+		} catch (err) {
+			setError(err.message);
+		}
+	}
 	const [pendingFiles, setPendingFiles] = useState([]);
 	const [uploading, setUploading] = useState(false);
 	const [recording, setRecording] = useState(null); // { seconds }
@@ -239,6 +267,26 @@ export default function DirectMessages({ account }) {
 	return (
 		<div className="dm">
 			<aside className="dm-list">
+				<form className="dm-search" onSubmit={runSearch}>
+					<input placeholder="Search messages (from:name, has:image, before:2026-01-01)" value={query} onChange={(e) => setQuery(e.target.value)} />
+					{results && (
+						<button type="button" className="text" onClick={() => { setResults(null); setQuery(""); }}>
+							Clear
+						</button>
+					)}
+				</form>
+				{results && (
+					<div className="dm-results">
+						{results.length === 0 && <p className="muted">No messages match.</p>}
+						{results.map((r) => (
+							<button key={r.id} className="dm-result" onClick={() => setOpenId(r.thread)}>
+								<strong>{r.author}</strong>
+								<small className="muted">{new Date(r.createdAt).toLocaleDateString()}</small>
+								<span>{(r.text || "").slice(0, 100) || (r.attachments?.length ? "(file)" : "")}</span>
+							</button>
+						))}
+					</div>
+				)}
 				<form className="dm-new" onSubmit={startWith}>
 					<input placeholder="Username to message" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={20} />
 					<button className="button" disabled={!newName.trim()}>Message</button>
@@ -252,6 +300,7 @@ export default function DirectMessages({ account }) {
 							<small className="muted">{timeAgo(t.lastMessageAt)}</small>
 						</span>
 						{t.unread && <span className="unread-dot" title="New messages" />}
+						{t.blocked && <small className="muted">Blocked</small>}
 					</button>
 				))}
 			</aside>
@@ -262,7 +311,17 @@ export default function DirectMessages({ account }) {
 					<>
 						<header className="chat-head">
 							<span className="chat-title">{conversation.thread.with}</span>
+							{conversation.thread.blocked ? (
+								<button className="text" onClick={() => toggleBlock(false)}>Unblock</button>
+							) : (
+								<button className="text" onClick={() => toggleBlock(true)}>Block</button>
+							)}
 						</header>
+						{(conversation.thread.blocked || conversation.thread.blockedBy) && (
+							<p className="muted dm-notice">
+								{conversation.thread.blocked ? "You have blocked this account. Unblock it to send messages." : "You can’t message this account."}
+							</p>
+						)}
 
 						{conversation.isMod && reports && reports.length > 0 && (
 							<div className="mod-panel">

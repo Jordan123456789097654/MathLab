@@ -3,7 +3,7 @@ import { Icon } from "./components/Icons.jsx";
 import { api } from "./lib/api.js";
 import { ACCENTS, applyTheme, applyRemote, hasPendingPush, loadState, mergeOnSignIn, mergeState, saveState, setSyncAccount, syncable, toUrl, hostOf } from "./lib/state.js";
 import { startController, realUrl } from "./lib/proxy.js";
-import { runExtensions } from "./lib/extensions.js";
+import { runExtensions, hostMatches } from "./lib/extensions.js";
 import { actionFor, comboFrom } from "./lib/shortcuts.js";
 import Account from "./components/Account.jsx";
 import Settings from "./components/Settings.jsx";
@@ -78,6 +78,19 @@ function tabsReducer(state, action) {
 	}
 }
 
+// Most recently visited pages, one per address, for the new tab page.
+function recentFor(state) {
+	const seen = new Set();
+	const out = [];
+	for (const h of state.history) {
+		if (seen.has(h.url)) continue;
+		seen.add(h.url);
+		out.push({ title: h.title || h.url, url: h.url });
+		if (out.length === 8) break;
+	}
+	return out;
+}
+
 function initialTabs(saved) {
 	const entries = saved.filter((e) => e && typeof e === "object");
 	if (entries.length === 0) return { tabs: [makeTab(1)], activeId: 1, nextId: 2 };
@@ -122,6 +135,8 @@ export default function App() {
 	const [addrFocused, setAddrFocused] = useState(false);
 	const [suggestIndex, setSuggestIndex] = useState(-1);
 	const dragId = useRef(null);
+	const [siteOpen, setSiteOpen] = useState(false);
+	const [hover, setHover] = useState(null); // the tab under the pointer, for the hover card
 	// Address bar suggestions: bookmarks first, then history, matching what is typed.
 	const suggestions = addrFocused ? suggestionsFor(address) : [];
 	function suggestionsFor(text) {
@@ -557,7 +572,7 @@ export default function App() {
 	}
 
 	return (
-		<div id="browser" onClick={() => setMenu(null)}>
+		<div id="browser" onClick={() => { setMenu(null); setSiteOpen(false); }}>
 			<div id="tabstrip">
 				<div id="tabs" role="tablist">
 					{tabs.tabs.map((tab, index) => {
@@ -597,7 +612,11 @@ export default function App() {
 										onDragEnd={() => {
 											dragId.current = null;
 										}}
-									title={tab.title}
+									onMouseEnter={(e) => {
+											const r = e.currentTarget.getBoundingClientRect();
+											setHover({ left: Math.min(r.left, window.innerWidth - 300), top: r.bottom + 6, title: tab.title || "New tab", url: tab.url });
+										}}
+										onMouseLeave={() => setHover(null)}
 									onClick={() => dispatch({ type: "activate", id: tab.id })}
 									onContextMenu={(e) => {
 										e.preventDefault();
@@ -636,6 +655,12 @@ export default function App() {
 				</button>
 			</div>
 
+			{hover && (
+				<div className="tab-hover-card" style={{ left: hover.left, top: hover.top }}>
+					<strong>{hover.title}</strong>
+					<small>{hover.url || "Start page"}</small>
+				</div>
+			)}
 			<div id="toolbar">
 				<button id="back" className="icon-btn" title="Back" disabled={activeKind !== "web"} onClick={() => frameOf()?.back()}>
 					<Icon name="back" />
@@ -670,7 +695,30 @@ export default function App() {
 						addressRef.current?.blur();
 					}}
 				>
-					{addrFocused && suggestions.length > 0 && (
+					{siteOpen && activeKind === "web" && activeTab && (() => {
+							const host = hostOf(activeTab.url);
+							const exts = Object.values(state.installed).filter((x) => x.enabled && hostMatches(host, x.matches));
+							return (
+								<div id="site-panel" onClick={(e) => e.stopPropagation()}>
+									<strong>{host}</strong>
+									<p className="muted">Pages load through MathLab’s proxy, which fetches the site for you.</p>
+									<p className="muted">The address uses {activeTab.url.startsWith("https://") ? "HTTPS (encrypted)" : "HTTP (not encrypted)"}.</p>
+									<div className="site-panel-section">Extensions running here</div>
+									{exts.length === 0 && <p className="muted">None.</p>}
+									{exts.map((x) => (
+										<div key={x.id} className="site-panel-row">
+											<span>{x.name}</span>
+											<small className="muted">{x.permissions.join(", ") || "no permissions"}</small>
+										</div>
+									))}
+									<div className="row-actions">
+										<button className="button" onClick={() => { setSiteOpen(false); openInternal("extensions"); }}>Manage extensions</button>
+										<button className="button" onClick={() => { change((draft) => { draft.history = draft.history.filter((h) => hostOf(h.url) !== host); }); setSiteOpen(false); }}>Remove from history</button>
+									</div>
+								</div>
+							);
+						})()}
+						{addrFocused && suggestions.length > 0 && (
 							<div id="suggest" role="listbox">
 								{suggestions.map((s, i) => (
 									<button
@@ -693,7 +741,7 @@ export default function App() {
 							</div>
 						)}
 						<div id="omnibox">
-						<span id="site-icon" title={hostOf(activeTab?.url ?? "")}>
+						<span id="site-icon" role="button" tabIndex={0} title="Site information" onClick={(e) => { e.stopPropagation(); setSiteOpen((o) => !o); }}>
 							<Icon name="info" size={16} />
 						</span>
 						<input
@@ -810,6 +858,7 @@ export default function App() {
 						onNavigate={(url) => go(tab.id, url)}
 						onOpenInternal={openInternal}
 						shortcuts={shortcutsFor(state)}
+						recent={recentFor(state)}
 						change={change}
 						onReplaceState={replaceState}
 						account={account}
@@ -879,6 +928,7 @@ function TabPage({
 	onNavigate,
 	onOpenInternal,
 	shortcuts,
+	recent,
 	change,
 	onReplaceState,
 	account,
@@ -978,6 +1028,16 @@ function TabPage({
 									<SiteLink key={site.url} site={site} onOpen={() => onNavigate(site.url)} />
 								))}
 							</div>
+						)}
+						{recent.length > 0 && (
+							<>
+								<h3 className="landing-section">Recently visited</h3>
+								<div className="landing-links">
+									{recent.map((site) => (
+										<SiteLink key={site.url} site={site} onOpen={() => onNavigate(site.url)} />
+									))}
+								</div>
+							</>
 						)}
 					</div>
 

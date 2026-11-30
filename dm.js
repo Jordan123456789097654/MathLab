@@ -65,6 +65,12 @@ export function createDm(ctx) {
 		return !!thread.lastMessageBy && thread.lastMessageBy !== me && (thread.lastMessageAt || 0) > ((thread.readAt || {})[me] || 0);
 	}
 
+	// True when either account has blocked the other. Blocks are stored on each account as a list of usernames.
+	function blockedEither(a, b) {
+		const users = getDb().users;
+		return !!(users[a]?.blocked?.includes(b) || users[b]?.blocked?.includes(a));
+	}
+
 	function notifyBoth(thread, payload) {
 		for (const who of thread.members) notify(who, payload);
 	}
@@ -75,6 +81,21 @@ export function createDm(ctx) {
 		const me = session ? session.email : null;
 		if (!me) return sendJson(res, 401, { error: "Sign in to use direct messages." });
 		const mod = isModerator(me);
+
+		// Block or unblock another account. Blocked accounts cannot start or continue a conversation with you.
+		if (req.method === "POST" && pathname === "/api/dm/block") {
+			const other = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
+			if (!other || other === me || !getDb().users[other]) return sendJson(res, 400, { error: "No such account." });
+			const user = getDb().users[me];
+			user.blocked ||= [];
+			if (body?.blocked) {
+				if (!user.blocked.includes(other)) user.blocked.push(other);
+			} else {
+				user.blocked = user.blocked.filter((x) => x !== other);
+			}
+			saveDb();
+			return sendJson(res, 200, { ok: true, blocked: !!body?.blocked });
+		}
 		const d = data();
 
 		// Your conversations, newest first.
@@ -82,7 +103,7 @@ export function createDm(ctx) {
 			const threads = Object.values(d.threads)
 				.filter((t) => t.members.includes(me))
 				.sort((a, b) => (b.lastMessageAt || b.createdAt) - (a.lastMessageAt || a.createdAt))
-				.map((t) => ({ id: t.id, with: t.members.find((x) => x !== me), lastMessageAt: t.lastMessageAt || t.createdAt, unread: isUnread(t, me) }));
+				.map((t) => ({ id: t.id, with: t.members.find((x) => x !== me), lastMessageAt: t.lastMessageAt || t.createdAt, unread: isUnread(t, me), blocked: blockedEither(me, t.members.find((x) => x !== me)) }));
 			return sendJson(res, 200, { threads });
 		}
 
@@ -91,6 +112,7 @@ export function createDm(ctx) {
 			const other = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
 			if (!other || other === me) return sendJson(res, 400, { error: "Choose another account to message." });
 			if (!getDb().users[other]) return sendJson(res, 404, { error: "No account has that username." });
+			if (blockedEither(me, other)) return sendJson(res, 403, { error: "You can’t message this account." });
 			if (accessOf(other) === "pending") return sendJson(res, 403, { error: "That account is waiting for approval." });
 			let thread = threadWith(me, other);
 			if (!thread) {
@@ -116,7 +138,8 @@ export function createDm(ctx) {
 				thread.readAt[me] = Date.now();
 				saveDb();
 			}
-			return sendJson(res, 200, { thread: { id: thread.id, with: thread.members.find((x) => x !== me) }, messages, me, isMod: mod });
+			const other = thread.members.find((x) => x !== me);
+			return sendJson(res, 200, { thread: { id: thread.id, with: other, blocked: !!getDb().users[me]?.blocked?.includes(other), blockedBy: !!getDb().users[other]?.blocked?.includes(me) }, messages, me, isMod: mod });
 		}
 
 		// Send a message.
@@ -124,6 +147,7 @@ export function createDm(ctx) {
 			const thread = memberThread(threadMatch[1], me);
 			if (!thread) return sendJson(res, 404, { error: "That conversation was not found." });
 			if (isBanned(me)) return sendJson(res, 403, { error: "You are banned from messages." });
+			if (blockedEither(me, thread.members.find((x) => x !== me))) return sendJson(res, 403, { error: "You can’t message this account." });
 			const until = mutedUntil(me);
 			if (until) return sendJson(res, 403, { error: "You are muted until " + new Date(until).toLocaleTimeString() + "." });
 			if (rateLimited("dm:" + me, 5, 10 * 1000)) return sendJson(res, 429, { error: "You are sending messages too quickly." });
@@ -214,6 +238,43 @@ export function createDm(ctx) {
 				saveDb();
 				return sendJson(res, 201, { ok: true });
 			}
+		}
+
+		// Search your conversations. Same filters as the chat: from:name, has:image|video|voice|file, before:YYYY-MM-DD, after:YYYY-MM-DD.
+		if (req.method === "GET" && pathname === "/api/dm/search") {
+			const q = (new URL(req.url, "http://x").searchParams.get("q") || "").trim().slice(0, 200);
+			const filters = { from: null, has: null, before: null, after: null };
+			const words = [];
+			for (const token of q.split(/s+/).filter(Boolean)) {
+				const m = token.match(/^(from|has|before|after):(.+)$/i);
+				if (m) filters[m[1].toLowerCase()] = m[2].toLowerCase();
+				else words.push(token.toLowerCase());
+			}
+			const text = words.join(" ");
+			const day = (value) => {
+				const t = Date.parse(value + "T00:00:00Z");
+				return Number.isNaN(t) ? null : t;
+			};
+			const before = filters.before ? day(filters.before) : null;
+			const after = filters.after ? day(filters.after) : null;
+			const results = d.messages
+				.filter((m) => {
+					const thread = d.threads[m.thread];
+					if (!thread || !thread.members.includes(me) || m.deleted) return false;
+					if (filters.from && m.author.toLowerCase() !== filters.from) return false;
+					if (filters.has) {
+						const kinds = (m.attachments || []).map((a) => (a.kind === "document" ? "file" : a.kind));
+						if (!kinds.includes(filters.has)) return false;
+					}
+					if (before && m.createdAt >= before + 86400000) return false;
+					if (after && m.createdAt < after) return false;
+					if (text && !(m.text || "").toLowerCase().includes(text)) return false;
+					return true;
+				})
+				.sort((a, b) => b.createdAt - a.createdAt)
+				.slice(0, 50)
+				.map((m) => publicMessage(m, me, mod));
+			return sendJson(res, 200, { results });
 		}
 
 		// Moderators: reported direct messages.

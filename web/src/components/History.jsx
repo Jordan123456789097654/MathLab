@@ -19,10 +19,90 @@ function dayLabel(time) {
 	return d.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 }
 
+// Reads history from a JSON array (or {history: [...]}), or a CSV with url, title and time columns.
+// Only http and https addresses are kept.
+export function parseHistoryFile(text) {
+	const isUrl = (u) => typeof u === "string" && /^https?:\/\//i.test(u);
+	const toTime = (t) => {
+		if (typeof t === "number") return t > 1e12 ? t : t * 1000;
+		const parsed = Date.parse(t);
+		return Number.isNaN(parsed) ? Date.now() : parsed;
+	};
+	const trimmed = text.trim();
+	let rows;
+	if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+		const data = JSON.parse(trimmed);
+		const list = Array.isArray(data) ? data : Array.isArray(data.history) ? data.history : [];
+		rows = list.map((h) => ({ url: h.url, title: h.title, time: h.time ?? h.visitTime ?? h.lastVisitTime }));
+	} else {
+		const lines = trimmed.split(/\r?\n/).filter(Boolean).map(splitCsv);
+		const header = lines[0].map((c) => c.trim().toLowerCase());
+		const hasHeader = header.includes("url");
+		const col = (name, fallback) => (hasHeader && header.indexOf(name) !== -1 ? header.indexOf(name) : fallback);
+		const body = hasHeader ? lines.slice(1) : lines;
+		rows = body.map((cells) => ({ url: cells[col("url", 0)], title: cells[col("title", 1)], time: cells[col("time", 2)] }));
+	}
+	return rows.filter((r) => isUrl(r.url)).map((r) => ({ url: r.url, title: r.title || r.url, time: toTime(r.time) }));
+}
+
+// One CSV line into its cells, with quoted fields.
+function splitCsv(line) {
+	const out = [];
+	let cell = "";
+	let quoted = false;
+	for (let i = 0; i < line.length; i++) {
+		const ch = line[i];
+		if (quoted) {
+			if (ch === '"') {
+				if (line[i + 1] === '"') {
+					cell += '"';
+					i++;
+				} else quoted = false;
+			} else cell += ch;
+		} else if (ch === '"') quoted = true;
+		else if (ch === ",") {
+			out.push(cell);
+			cell = "";
+		} else cell += ch;
+	}
+	out.push(cell);
+	return out;
+}
+
 // Browsing history, grouped by day, with search, per-entry delete and clear by range.
 export default function History({ state, onChange, onOpen }) {
 	const [query, setQuery] = useState("");
 	const [range, setRange] = useState("all");
+	const [notice, setNotice] = useState("");
+
+	function importFile(event) {
+		const file = event.target.files[0];
+		event.target.value = "";
+		if (!file) return;
+		file
+			.text()
+			.then((text) => {
+				const items = parseHistoryFile(text);
+				if (items.length === 0) {
+					setNotice("No history entries found in that file.");
+					return;
+				}
+				onChange((draft) => {
+					const seen = new Set(draft.history.map((h) => h.url + "|" + h.time));
+					for (const item of items) {
+						const key = item.url + "|" + item.time;
+						if (!seen.has(key)) {
+							seen.add(key);
+							draft.history.push(item);
+						}
+					}
+					draft.history.sort((a, b) => b.time - a.time);
+					draft.history.length = Math.min(draft.history.length, 2000);
+				});
+				setNotice(`Imported ${items.length} entries.`);
+			})
+			.catch((err) => setNotice("Could not read that file: " + err.message));
+	}
 	const q = query.trim().toLowerCase();
 
 	const items = state.history.filter(
@@ -52,6 +132,11 @@ export default function History({ state, onChange, onOpen }) {
 		<div className="internal-body">
 			<div className="row-tools">
 				<input className="search-field" type="text" placeholder="Search history" value={query} onChange={(e) => setQuery(e.target.value)} />
+				<label className="button file-button">
+					Import history (.json, .csv)
+					<input type="file" accept=".json,.csv,application/json,text/csv" onChange={importFile} hidden />
+				</label>
+				{notice && <span className="muted">{notice}</span>}
 				<span className="spacer-flex" />
 				<select value={range} onChange={(e) => setRange(e.target.value)} aria-label="Time range to clear">
 					{RANGES.map((r) => (
