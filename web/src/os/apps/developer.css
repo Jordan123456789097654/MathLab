@@ -1,0 +1,75 @@
+/* APP: developer */
+
+/* ── dev mode warning banner ─────────────────────────────────────── */
+.os-dev-warning {
+	margin: 8px 16px;
+	padding: 10px 14px;
+	border-radius: var(--os-radius-sm, 8px);
+	background: rgba(242, 139, 130, 0.12);
+	border: 1px solid rgba(242, 139, 130, 0.35);
+	color: var(--os-danger, #ea4335);
+	font-size: 12px;
+	line-height: 1.5;
+}
+
+/* ── feedback messages ───────────────────────────────────────────── */
+.os-dev-msg {
+	margin: 4px 16px;
+	padding: 8px 12px;
+	border-radius: var(--os-radius-sm, 8px);
+	font-size: 12px;
+	line-height: 1.5;
+}
+
+.os-dev-msg--error {
+	background: rgba(242, 139, 130, 0.12);
+	color: var(--os-danger, #ea4335);
+}
+
+.os-dev-msg--ok {
+	background: rgba(52, 168, 83, 0.12);
+	color: #34a853;
+}
+
+/* ── sideloaded apps list ────────────────────────────────────────── */
+.os-dev-applist {
+	padding: 0 16px;
+	display: flex;
+	flex-direction: column;
+}
+
+.os-dev-approw {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 10px 0;
+	border-top: 1px solid var(--os-border);
+	gap: 12px;
+}
+
+.os-dev-appinfo {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.os-dev-appname {
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--os-text);
+	word-break: break-all;
+}
+
+.os-dev-appver {
+	font-size: 11px;
+	color: var(--os-text-muted);
+}
+
+.os-dev-sideload-note {
+	padding: 8px 16px 12px;
+	font-size: 12px;
+	color: var(--os-text-muted);
+	line-height: 1.4;
+	border-top: 1px solid var(--os-border);
+}

@@ -373,7 +373,61 @@
 	padding: 20px 24px;
 }
 
-/* ── reduced motion ──────────────────────────────────────────────── */
+/* ── accent colour swatches ──────────────────────────────────────── */
+.os-saccent-row {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+
+.os-saccent-swatch {
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	border: 2.5px solid transparent;
+	background: var(--swatch-color, #4285f4);
+	cursor: pointer;
+	padding: 0;
+	outline: none;
+	transition: transform var(--os-transition, 200ms ease), border-color var(--os-transition, 200ms ease);
+}
+
+.os-saccent-swatch:hover {
+	transform: scale(1.15);
+}
+
+.os-saccent-swatch--active {
+	border-color: var(--os-text);
+	transform: scale(1.1);
+}
+
+.os-saccent-swatch:focus-visible {
+	outline: 2px solid var(--os-accent);
+	outline-offset: 2px;
+}
+
+/* ── font scale — apply zoom via CSS variable ────────────────────── */
+.os-root {
+	zoom: var(--os-font-scale, 1);
+}
+
+/* ── reduce motion — class-based (overrides system pref toggle) ──── */
+.os-reduce-motion *,
+.os-reduce-motion *::before,
+.os-reduce-motion *::after {
+	animation-duration: 0.01ms !important;
+	animation-iteration-count: 1 !important;
+	transition-duration: 0.01ms !important;
+	scroll-behavior: auto !important;
+}
+
+/* ── large cursor ────────────────────────────────────────────────── */
+.os-large-cursor,
+.os-large-cursor * {
+	cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M8 4 L8 28 L14 22 L18 30 L21 29 L17 21 L24 21 Z' fill='white' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E") 0 0, auto !important;
+}
+
+/* ── reduced motion (system preference fallback) ─────────────────── */
 @media (prefers-reduced-motion: reduce) {
 	.os-stoggle-track,
 	.os-stoggle-track::after,

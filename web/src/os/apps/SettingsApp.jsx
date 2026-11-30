@@ -1,7 +1,9 @@
 import AboutSection from "./AboutSection.jsx";
+import DeveloperSection from "./DeveloperSection.jsx";
 import { useState, useEffect, useRef } from "react";
 import { getPerfMode, setPerfMode } from "../perf.js";
 import { APPS } from "./registry.js";
+import { useWindows } from "../windows/WindowManager.jsx";
 import "./settingsApp.css";
 
 // ── storage helpers ───────────────────────────────────────────────
@@ -40,6 +42,18 @@ function formatBytes(n) {
 	return `${n.toFixed(1)} ${units[i]}`;
 }
 
+// ── accent colours ────────────────────────────────────────────────
+const ACCENT_OPTIONS = [
+	{ id: "blue",   label: "Blue",   color: "#4285f4" },
+	{ id: "green",  label: "Green",  color: "#34a853" },
+	{ id: "purple", label: "Purple", color: "#9334e6" },
+	{ id: "red",    label: "Red",    color: "#ea4335" },
+];
+
+function accentColor(id) {
+	return ACCENT_OPTIONS.find(a => a.id === id)?.color ?? ACCENT_OPTIONS[0].color;
+}
+
 // ── wallpapers ────────────────────────────────────────────────────
 const WALLPAPERS = [
 	"Default (gradient)",
@@ -55,13 +69,17 @@ const GROUPS = [
 	{ id: "bluetooth",         label: "Bluetooth",            keywords: "bluetooth wireless pair connect" },
 	{ id: "connected-devices", label: "Connected devices",    keywords: "usb devices peripherals connected hardware" },
 	{ id: "accounts",          label: "Accounts",             keywords: "account sign in signout user admin login" },
-	{ id: "device",            label: "Device",               keywords: "displays brightness storage power performance keyboard battery disk files device" },
-	{ id: "personalization",   label: "Personalization",      keywords: "wallpaper theme light dark system shelf auto-hide background appearance" },
+	{ id: "device",            label: "Device",               keywords: "displays brightness storage power performance keyboard battery disk files device trash empty" },
+	{ id: "personalization",   label: "Personalization",      keywords: "wallpaper theme light dark system appearance background accent colour color clock seconds 24h" },
+	{ id: "sound",             label: "Sound",                keywords: "sound audio volume mute notification system master" },
+	{ id: "notifications",     label: "Notifications",        keywords: "notifications dnd do not disturb toast groups alerts bell" },
+	{ id: "shelf",             label: "Shelf",                keywords: "shelf taskbar dock auto-hide autohide pinned running apps position bottom" },
 	{ id: "search-assistant",  label: "Search and Assistant", keywords: "search assistant google" },
-	{ id: "privacy",           label: "Security and Privacy", keywords: "privacy security clear data local storage delete" },
-	{ id: "apps",              label: "Apps",                 keywords: "apps launcher visibility show hide applications" },
-	{ id: "accessibility",     label: "Accessibility",        keywords: "motion contrast font text scale a11y accessibility reduce larger" },
-	{ id: "advanced",          label: "Advanced",             keywords: "advanced developer debug developer-mode reset" },
+	{ id: "privacy",           label: "Security and Privacy", keywords: "privacy security clear data local storage delete sign out every device sessions" },
+	{ id: "apps",              label: "Apps",                 keywords: "apps launcher visibility show hide applications store" },
+	{ id: "accessibility",     label: "Accessibility",        keywords: "motion contrast font text scale a11y accessibility reduce larger cursor sticky shelf screen reader" },
+	{ id: "language",          label: "Language and region",  keywords: "language region locale date format time english spanish" },
+	{ id: "advanced",          label: "Advanced",             keywords: "advanced developer debug developer-mode sideload reset" },
 	{ id: "about",             label: "About ChromeOS",       keywords: "about version credits changelog mathLabOS libraries" },
 ];
 
@@ -199,10 +217,12 @@ function AccountsSection() {
 
 // ── Device ────────────────────────────────────────────────────────
 function DeviceSection() {
-	const [battery, setBattery] = useState(null);
-	const [storage, setStorage] = useState(null);
+	const [battery, setBattery]   = useState(null);
+	const [storage, setStorage]   = useState(null);
 	const [perfMode, setPerfModeState] = useState(() => getPerfMode());
 	const [brightness, setBrightness] = useState(80);
+	const [trashConfirm, setTrashConfirm] = useState(false);
+	const [trashMsg, setTrashMsg] = useState(null);
 
 	useEffect(() => {
 		let alive = true;
@@ -238,6 +258,30 @@ function DeviceSection() {
 		setPerfModeState(mode);
 	}
 
+	async function emptyTrash() {
+		if (!trashConfirm) {
+			setTrashConfirm(true);
+			return;
+		}
+		setTrashConfirm(false);
+		setTrashMsg(null);
+		try {
+			const r = await fetch("/api/files/trash/empty", { method: "POST" });
+			if (r.ok) {
+				setTrashMsg("Trash emptied.");
+				fetch("/api/files/usage")
+					.then(res => res.ok ? res.json() : null)
+					.then(data => { if (data) setStorage(data); })
+					.catch(() => {});
+			} else {
+				const j = await r.json().catch(() => ({}));
+				setTrashMsg(j.error ?? "Could not empty trash.");
+			}
+		} catch {
+			setTrashMsg("Could not reach the server.");
+		}
+	}
+
 	const batteryPct = battery ? Math.round(battery.level * 100) : null;
 	const usedPct = storage && storage.pool > 0
 		? Math.min(100, Math.round(storage.used / storage.pool * 100))
@@ -266,17 +310,34 @@ function DeviceSection() {
 
 			<SettingsCard title="Storage management">
 				{storage ? (
-					<SettingsRow
-						label="Files"
-						description={`${formatBytes(storage.used)} used of ${formatBytes(storage.pool)}`}
-						control={
-							<div className="os-sstorage-wrap">
-								<div className="os-sstorage-bar">
-									<div className="os-sstorage-fill" style={{ width: `${usedPct}%` }} />
+					<>
+						<SettingsRow
+							label="Files"
+							description={`${formatBytes(storage.used)} used of ${formatBytes(storage.pool)}`}
+							control={
+								<div className="os-sstorage-wrap">
+									<div className="os-sstorage-bar">
+										<div className="os-sstorage-fill" style={{ width: `${usedPct}%` }} />
+									</div>
 								</div>
-							</div>
-						}
-					/>
+							}
+						/>
+						<SettingsRow
+							label="Empty trash"
+							description={trashMsg ?? "Permanently delete files in the trash"}
+							control={
+								trashConfirm ? (
+									<div className="os-sconfirm-row">
+										<span className="os-sconfirm-label">Are you sure?</span>
+										<button className="os-sbtn os-sbtn--danger" onClick={emptyTrash}>Yes, empty</button>
+										<button className="os-sbtn" onClick={() => setTrashConfirm(false)}>Cancel</button>
+									</div>
+								) : (
+									<button className="os-sbtn os-sbtn--danger" onClick={emptyTrash}>Empty trash</button>
+								)
+							}
+						/>
+					</>
 				) : (
 					<SettingsRow label="Files" description="Loading storage usage…" />
 				)}
@@ -327,8 +388,10 @@ function DeviceSection() {
 // ── Personalization ───────────────────────────────────────────────
 function PersonalizationSection() {
 	const [wallpaperIndex, setWallpaperIndex] = useState(() => readShell().wallpaperIndex ?? 0);
-	const [theme, setTheme] = useState(() => readJson("mathlabos-theme-v1") ?? "system");
-	const [autoHide, setAutoHide] = useState(() => !!readShell().autoHide);
+	const [theme,   setTheme]   = useState(() => readJson("mathlabos-theme-v1") ?? "system");
+	const [accent,  setAccent]  = useState(() => readShell().accent ?? "blue");
+	const [showSec, setShowSec] = useState(() => !!readShell().showSeconds);
+	const [use24h,  setUse24h]  = useState(() => !!readShell().use24h);
 
 	function handleWallpaper(idx) {
 		setWallpaperIndex(idx);
@@ -346,10 +409,33 @@ function PersonalizationSection() {
 		else root.removeAttribute("data-theme");
 	}
 
-	function handleAutoHide(val) {
-		setAutoHide(val);
-		writeShell({ autoHide: val });
-		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { autoHide: val } }));
+	function handleAccent(id) {
+		setAccent(id);
+		writeShell({ accent: id });
+		document.documentElement.style.setProperty("--os-accent", accentColor(id));
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { accent: id } }));
+	}
+
+	function handleShowSeconds(val) {
+		setShowSec(val);
+		writeShell({ showSeconds: val });
+		if (val) {
+			document.documentElement.setAttribute("data-show-seconds", "1");
+		} else {
+			document.documentElement.removeAttribute("data-show-seconds");
+		}
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { showSeconds: val } }));
+	}
+
+	function handleUse24h(val) {
+		setUse24h(val);
+		writeShell({ use24h: val });
+		if (val) {
+			document.documentElement.setAttribute("data-use24h", "1");
+		} else {
+			document.documentElement.removeAttribute("data-use24h");
+		}
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { use24h: val } }));
 	}
 
 	return (
@@ -388,18 +474,249 @@ function PersonalizationSection() {
 						</select>
 					}
 				/>
+				<SettingsRow
+					label="Accent colour"
+					description="Applied to buttons, toggles, and focused elements"
+					control={
+						<div className="os-saccent-row" role="group" aria-label="Accent colour">
+							{ACCENT_OPTIONS.map(opt => (
+								<button
+									key={opt.id}
+									className={"os-saccent-swatch" + (accent === opt.id ? " os-saccent-swatch--active" : "")}
+									style={{ "--swatch-color": opt.color }}
+									aria-label={opt.label}
+									aria-pressed={accent === opt.id}
+									title={opt.label}
+									onClick={() => handleAccent(opt.id)}
+									type="button"
+								/>
+							))}
+						</div>
+					}
+				/>
 			</SettingsCard>
 
-			<SettingsCard title="Shelf">
+			<SettingsCard title="Clock">
+				<SettingsRow
+					label="Show seconds"
+					description="Display seconds on the clock (data-show-seconds attribute; Tray reads it)"
+					control={
+						<Toggle
+							id="clock-show-seconds"
+							checked={showSec}
+							onChange={handleShowSeconds}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="24-hour clock"
+					description="Use 24-hour time format (data-use24h attribute; Tray reads it)"
+					control={
+						<Toggle
+							id="clock-use24h"
+							checked={use24h}
+							onChange={handleUse24h}
+						/>
+					}
+				/>
+			</SettingsCard>
+		</>
+	);
+}
+
+// ── Sound ─────────────────────────────────────────────────────────
+function SoundSection() {
+	const [soundOn,     setSoundOn]     = useState(() => readShell().soundOn !== false);
+	const [notifySound, setNotifySound] = useState(() => readShell().notifySound !== false);
+	const [volume,      setVolume]      = useState(() => readShell().volume ?? 80);
+
+	function handleSoundOn(val) {
+		setSoundOn(val);
+		writeShell({ soundOn: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { soundOn: val } }));
+	}
+
+	function handleNotifySound(val) {
+		setNotifySound(val);
+		writeShell({ notifySound: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { notifySound: val } }));
+	}
+
+	function handleVolume(val) {
+		const n = Number(val);
+		setVolume(n);
+		writeShell({ volume: n });
+		window.mathlabosVolume = n / 100;
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { volume: n } }));
+	}
+
+	return (
+		<>
+			<SettingsCard title="Output">
+				<SettingsRow
+					label="System sounds"
+					description="Master toggle for all MathLabOS audio (read as soundOn in mathlabos-shell-v1)"
+					control={
+						<Toggle
+							id="sound-on"
+							checked={soundOn}
+							onChange={handleSoundOn}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="System volume"
+					description={`${volume}% — also read as window.mathlabosVolume by audio-producing apps`}
+					control={
+						<input
+							type="range"
+							className="os-sslider"
+							min={0}
+							max={100}
+							step={5}
+							value={volume}
+							onChange={e => handleVolume(e.target.value)}
+							aria-label="Volume"
+						/>
+					}
+				/>
+			</SettingsCard>
+
+			<SettingsCard title="Notifications">
+				<SettingsRow
+					label="Notification sounds"
+					description="Play a sound when a notification arrives"
+					control={
+						<Toggle
+							id="notify-sound"
+							checked={notifySound}
+							onChange={handleNotifySound}
+						/>
+					}
+				/>
+			</SettingsCard>
+		</>
+	);
+}
+
+// ── Notifications ─────────────────────────────────────────────────
+function NotificationsSection() {
+	const [dnd,      setDnd]      = useState(() => !!readShell().dnd);
+	const [toasts,   setToasts]   = useState(() => readShell().toasts !== false);
+	const [grouping, setGrouping] = useState(() => readShell().grouping !== false);
+
+	function handleDnd(val) {
+		setDnd(val);
+		writeShell({ dnd: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { dnd: val } }));
+	}
+
+	function handleToasts(val) {
+		setToasts(val);
+		writeShell({ toasts: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { toasts: val } }));
+	}
+
+	function handleGrouping(val) {
+		setGrouping(val);
+		writeShell({ grouping: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { grouping: val } }));
+	}
+
+	return (
+		<>
+			<SettingsCard title="Do Not Disturb">
+				<SettingsRow
+					label="Do Not Disturb"
+					description="Silence notifications. Quick Settings and the tray bell also toggle this (dnd in mathlabos-shell-v1)."
+					control={
+						<Toggle
+							id="notif-dnd"
+							checked={dnd}
+							onChange={handleDnd}
+						/>
+					}
+				/>
+			</SettingsCard>
+
+			<SettingsCard title="Behaviour">
+				<SettingsRow
+					label="Show notification toasts"
+					description="Show pop-up banners when new notifications arrive"
+					control={
+						<Toggle
+							id="notif-toasts"
+							checked={toasts}
+							onChange={handleToasts}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="Group notifications"
+					description="Combine multiple notifications from the same app"
+					control={
+						<Toggle
+							id="notif-grouping"
+							checked={grouping}
+							onChange={handleGrouping}
+						/>
+					}
+				/>
+			</SettingsCard>
+		</>
+	);
+}
+
+// ── Shelf ─────────────────────────────────────────────────────────
+function ShelfSection() {
+	const [autoHide,    setAutoHide]    = useState(() => !!readShell().autoHide);
+	const [showRunning, setShowRunning] = useState(() => readShell().showRunning !== false);
+
+	function handleAutoHide(val) {
+		setAutoHide(val);
+		writeShell({ autoHide: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { autoHide: val } }));
+	}
+
+	function handleShowRunning(val) {
+		setShowRunning(val);
+		writeShell({ showRunning: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { showRunning: val } }));
+	}
+
+	return (
+		<>
+			<SettingsCard title="Behaviour">
 				<SettingsRow
 					label="Auto-hide shelf"
-					description="Automatically hide the shelf when not in use"
+					description="Automatically hide the shelf when not in use (autoHide in mathlabos-shell-v1)"
 					control={
 						<Toggle
 							id="shelf-autohide"
 							checked={autoHide}
 							onChange={handleAutoHide}
 						/>
+					}
+				/>
+				<SettingsRow
+					label="Show running apps"
+					description="Always show open apps on the shelf even if they are not pinned"
+					control={
+						<Toggle
+							id="shelf-show-running"
+							checked={showRunning}
+							onChange={handleShowRunning}
+						/>
+					}
+				/>
+			</SettingsCard>
+
+			<SettingsCard title="Position">
+				<SettingsRow
+					label="Shelf position"
+					description="Position on screen"
+					control={
+						<span className="os-sbadge os-sbadge--ok">Bottom (fixed)</span>
 					}
 				/>
 			</SettingsCard>
@@ -432,6 +749,8 @@ const PRIVACY_ITEMS = [
 
 function PrivacySection() {
 	const [confirmed, setConfirmed] = useState(false);
+	const [signoutConfirm, setSignoutConfirm] = useState(false);
+	const [signoutMsg, setSignoutMsg] = useState(null);
 
 	function clearData() {
 		if (!confirmed) {
@@ -446,6 +765,26 @@ function PrivacySection() {
 		toRemove.forEach(k => localStorage.removeItem(k));
 		setConfirmed(false);
 		window.dispatchEvent(new Event("mathlabos-data-cleared"));
+	}
+
+	async function signOutEveryDevice() {
+		if (!signoutConfirm) {
+			setSignoutConfirm(true);
+			return;
+		}
+		setSignoutConfirm(false);
+		setSignoutMsg(null);
+		try {
+			const r = await fetch("/api/sessions/revoke-others", { method: "POST" });
+			if (r.ok) {
+				setSignoutMsg("All other sessions have been signed out.");
+			} else {
+				const j = await r.json().catch(() => ({}));
+				setSignoutMsg(j.error ?? "Could not revoke other sessions.");
+			}
+		} catch {
+			setSignoutMsg("Could not reach the server.");
+		}
 	}
 
 	return (
@@ -477,6 +816,24 @@ function PrivacySection() {
 					}
 				/>
 			</SettingsCard>
+
+			<SettingsCard title="Sessions">
+				<SettingsRow
+					label="Sign out of every other device"
+					description={signoutMsg ?? "Revoke all sessions except this one (POST /api/sessions/revoke-others)"}
+					control={
+						signoutConfirm ? (
+							<div className="os-sconfirm-row">
+								<span className="os-sconfirm-label">Are you sure?</span>
+								<button className="os-sbtn os-sbtn--danger" onClick={signOutEveryDevice}>Yes, sign out</button>
+								<button className="os-sbtn" onClick={() => setSignoutConfirm(false)}>Cancel</button>
+							</div>
+						) : (
+							<button className="os-sbtn" onClick={signOutEveryDevice}>Sign out everywhere</button>
+						)
+					}
+				/>
+			</SettingsCard>
 		</>
 	);
 }
@@ -486,6 +843,7 @@ function AppsSection() {
 	const account = getAccount();
 	const isAdmin = !!account?.isAdmin;
 	const visibleApps = APPS.filter(a => !a.adminOnly || isAdmin);
+	const { openApp } = useWindows();
 
 	const [visibility, setVisibility] = useState(() => readJson("mathlabos-app-visibility-v1") ?? {});
 
@@ -502,22 +860,39 @@ function AppsSection() {
 	}
 
 	return (
-		<SettingsCard title="Launcher">
-			{visibleApps.map(app => (
+		<>
+			<SettingsCard title="Launcher">
+				{visibleApps.map(app => (
+					<SettingsRow
+						key={app.id}
+						label={app.title}
+						description={app.adminOnly ? "Admin only" : undefined}
+						control={
+							<Toggle
+								id={`app-vis-${app.id}`}
+								checked={isVisible(app)}
+								onChange={v => toggle(app.id, v)}
+							/>
+						}
+					/>
+				))}
+			</SettingsCard>
+
+			<SettingsCard title="Store">
 				<SettingsRow
-					key={app.id}
-					label={app.title}
-					description={app.adminOnly ? "Admin only" : undefined}
+					label="App Store"
+					description="Browse and install community apps"
 					control={
-						<Toggle
-							id={`app-vis-${app.id}`}
-							checked={isVisible(app)}
-							onChange={v => toggle(app.id, v)}
-						/>
+						<button
+							className="os-sbtn"
+							onClick={() => openApp?.("store")}
+						>
+							Open the Store
+						</button>
 					}
 				/>
-			))}
-		</SettingsCard>
+			</SettingsCard>
+		</>
 	);
 }
 
@@ -525,13 +900,17 @@ function AppsSection() {
 function AccessibilitySection() {
 	const [reduceMotion, setReduceMotion] = useState(() => !!(readJson("mathlabos-a11y-v1") ?? {}).reduceMotion);
 	const [highContrast, setHighContrast] = useState(() => !!readShell().highContrast);
-	const [fontScale, setFontScale] = useState(() => readShell().fontScale ?? 100);
+	const [fontScale,    setFontScale]    = useState(() => readShell().fontScale ?? 100);
+	const [cursorLarge,  setCursorLarge]  = useState(() => readShell().cursorSize === "large");
+	const [stickyShelf,  setStickyShelf]  = useState(() => !!readShell().stickyShelf);
+	const [srHints,      setSrHints]      = useState(() => !!readShell().screenReaderHints);
 
 	function handleReduceMotion(val) {
 		setReduceMotion(val);
 		const a11y = readJson("mathlabos-a11y-v1") ?? {};
 		a11y.reduceMotion = val;
 		writeJson("mathlabos-a11y-v1", a11y);
+		document.documentElement.classList.toggle("os-reduce-motion", val);
 		window.dispatchEvent(new CustomEvent("mathlabos-a11y", { detail: a11y }));
 	}
 
@@ -550,12 +929,31 @@ function AccessibilitySection() {
 		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { fontScale: n } }));
 	}
 
+	function handleCursorLarge(val) {
+		setCursorLarge(val);
+		writeShell({ cursorSize: val ? "large" : "default" });
+		document.documentElement.classList.toggle("os-large-cursor", val);
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { cursorSize: val ? "large" : "default" } }));
+	}
+
+	function handleStickyShelf(val) {
+		setStickyShelf(val);
+		writeShell({ stickyShelf: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { stickyShelf: val } }));
+	}
+
+	function handleSrHints(val) {
+		setSrHints(val);
+		writeShell({ screenReaderHints: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { screenReaderHints: val } }));
+	}
+
 	return (
 		<>
 			<SettingsCard title="Display">
 				<SettingsRow
 					label="Reduce motion"
-					description="Minimise animations and transitions across MathLabOS"
+					description="Minimise animations and transitions across MathLabOS (adds os-reduce-motion class to root)"
 					control={
 						<Toggle
 							id="a11y-reduce-motion"
@@ -566,7 +964,7 @@ function AccessibilitySection() {
 				/>
 				<SettingsRow
 					label="High contrast"
-					description="Increase contrast for text and interface elements"
+					description="Increase contrast for text and interface elements (adds os-high-contrast class to root)"
 					control={
 						<Toggle
 							id="a11y-high-contrast"
@@ -580,7 +978,7 @@ function AccessibilitySection() {
 			<SettingsCard title="Text">
 				<SettingsRow
 					label="Text size"
-					description={`${fontScale}% — drag to adjust between 100% and 130%`}
+					description={`${fontScale}% — drag to adjust between 100% and 130% (CSS zoom via --os-font-scale on .os-root)`}
 					control={
 						<input
 							type="range"
@@ -594,20 +992,122 @@ function AccessibilitySection() {
 					}
 				/>
 			</SettingsCard>
+
+			<SettingsCard title="Cursor and input">
+				<SettingsRow
+					label="Larger cursor"
+					description="Use a larger mouse cursor (adds os-large-cursor class to root)"
+					control={
+						<Toggle
+							id="a11y-large-cursor"
+							checked={cursorLarge}
+							onChange={handleCursorLarge}
+						/>
+					}
+				/>
+			</SettingsCard>
+
+			<SettingsCard title="Shelf">
+				<SettingsRow
+					label="Sticky shelf"
+					description="Keep the shelf always visible, even in full-screen apps"
+					control={
+						<Toggle
+							id="a11y-sticky-shelf"
+							checked={stickyShelf}
+							onChange={handleStickyShelf}
+						/>
+					}
+				/>
+			</SettingsCard>
+
+			<SettingsCard title="Screen reader">
+				<SettingsRow
+					label="Screen reader hints"
+					description="Enable extra ARIA labels and hints for assistive technologies (stored only)"
+					control={
+						<Toggle
+							id="a11y-sr-hints"
+							checked={srHints}
+							onChange={handleSrHints}
+						/>
+					}
+				/>
+			</SettingsCard>
+		</>
+	);
+}
+
+// ── Language and region ───────────────────────────────────────────
+function LanguageSection() {
+	const [language,   setLanguage]   = useState(() => readShell().language   ?? "en");
+	const [dateFormat, setDateFormat] = useState(() => readShell().dateFormat ?? "browser");
+
+	function handleLanguage(val) {
+		setLanguage(val);
+		writeShell({ language: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { language: val } }));
+	}
+
+	function handleDateFormat(val) {
+		setDateFormat(val);
+		writeShell({ dateFormat: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { dateFormat: val } }));
+	}
+
+	const exampleDate = new Date();
+	const d = exampleDate.getDate().toString().padStart(2, "0");
+	const m = (exampleDate.getMonth() + 1).toString().padStart(2, "0");
+	const y = exampleDate.getFullYear();
+	const examples = {
+		browser: new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" }).format(exampleDate),
+		dmy:     `${d}/${m}/${y}`,
+		mdy:     `${m}/${d}/${y}`,
+	};
+
+	return (
+		<>
+			<SettingsCard title="Language">
+				<SettingsRow
+					label="Display language"
+					description="Language used in MathLabOS (stored; full localisation support is planned)"
+					control={
+						<select
+							className="os-sselect"
+							value={language}
+							onChange={e => handleLanguage(e.target.value)}
+						>
+							<option value="en">English</option>
+							<option value="es">Español (Spanish)</option>
+						</select>
+					}
+				/>
+			</SettingsCard>
+
+			<SettingsCard title="Region">
+				<SettingsRow
+					label="Date format"
+					description={`Example: ${examples[dateFormat]}`}
+					control={
+						<select
+							className="os-sselect"
+							value={dateFormat}
+							onChange={e => handleDateFormat(e.target.value)}
+						>
+							<option value="browser">Browser default</option>
+							<option value="dmy">DD/MM/YYYY</option>
+							<option value="mdy">MM/DD/YYYY</option>
+						</select>
+					}
+				/>
+			</SettingsCard>
 		</>
 	);
 }
 
 // ── Advanced ──────────────────────────────────────────────────────
 function AdvancedSection() {
-	return (
-		<SettingsCard title="Developer">
-			<SettingsRow
-				label="Developer mode"
-				description="Advanced developer options are not yet available in MathLabOS."
-			/>
-		</SettingsCard>
-	);
+	return <DeveloperSection />;
 }
 
 // ── main component ────────────────────────────────────────────────
@@ -619,12 +1119,40 @@ export default function SettingsApp({ windowId, props }) {
 	// Apply stored settings on mount
 	useEffect(() => {
 		const shell = readShell();
+
+		// Font scale
 		const scale = shell.fontScale ?? 100;
 		document.documentElement.style.setProperty("--os-font-scale", String(scale / 100));
+
+		// High contrast
 		if (shell.highContrast) document.documentElement.classList.add("os-high-contrast");
+
+		// Reduce motion
+		const a11y = readJson("mathlabos-a11y-v1") ?? {};
+		if (a11y.reduceMotion) document.documentElement.classList.add("os-reduce-motion");
+
+		// Cursor size
+		if (shell.cursorSize === "large") document.documentElement.classList.add("os-large-cursor");
+
+		// Accent colour
+		const accent = shell.accent ?? "blue";
+		const col = accentColor(accent);
+		document.documentElement.style.setProperty("--os-accent", col);
+
+		// Theme
 		const theme = readJson("mathlabos-theme-v1") ?? "system";
 		if (theme === "light") document.documentElement.setAttribute("data-theme", "light");
 		else if (theme === "dark") document.documentElement.setAttribute("data-theme", "dark");
+
+		// Clock data attributes
+		if (shell.showSeconds) document.documentElement.setAttribute("data-show-seconds", "1");
+		else document.documentElement.removeAttribute("data-show-seconds");
+
+		if (shell.use24h) document.documentElement.setAttribute("data-use24h", "1");
+		else document.documentElement.removeAttribute("data-use24h");
+
+		// Volume
+		if (shell.volume != null) window.mathlabosVolume = shell.volume / 100;
 	}, []);
 
 	// Ctrl+F / Cmd+F focuses the search box within the settings window
@@ -656,10 +1184,14 @@ export default function SettingsApp({ windowId, props }) {
 			case "accounts":          return <AccountsSection key={id} />;
 			case "device":            return <DeviceSection key={id} />;
 			case "personalization":   return <PersonalizationSection key={id} />;
+			case "sound":             return <SoundSection key={id} />;
+			case "notifications":     return <NotificationsSection key={id} />;
+			case "shelf":             return <ShelfSection key={id} />;
 			case "search-assistant":  return <SearchAssistantSection key={id} />;
 			case "privacy":           return <PrivacySection key={id} />;
 			case "apps":              return <AppsSection key={id} />;
 			case "accessibility":     return <AccessibilitySection key={id} />;
+			case "language":          return <LanguageSection key={id} />;
 			case "advanced":          return <AdvancedSection key={id} />;
 			case "about":             return <div key={id} className="os-sabout-wrap"><AboutSection /></div>;
 			default:                  return null;

@@ -1,0 +1,57 @@
+/* APP: appRunner */
+
+.os-runner-container {
+	width: 100%;
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.os-runner-frame {
+	width: 100%;
+	height: 100%;
+	flex: 1 1 auto;
+	border: none;
+	background: var(--surface, #fff);
+	display: block;
+}
+
+.os-runner-loading {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 100%;
+	color: var(--text-secondary, #666);
+	font-size: 0.9rem;
+}
+
+.os-runner-error {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	padding: 24px;
+	gap: 10px;
+	height: 100%;
+	background: var(--surface, #fff);
+	overflow: auto;
+}
+
+.os-runner-error-title {
+	font-size: 1rem;
+	font-weight: 600;
+	color: var(--text, #111);
+}
+
+.os-runner-error-msg {
+	font-size: 0.82rem;
+	color: var(--text-secondary, #555);
+	background: var(--surface-secondary, #f4f4f5);
+	padding: 10px 14px;
+	border-radius: 6px;
+	white-space: pre-wrap;
+	word-break: break-all;
+	max-width: 100%;
+	margin: 0;
+	font-family: "Menlo", "Consolas", monospace;
+}

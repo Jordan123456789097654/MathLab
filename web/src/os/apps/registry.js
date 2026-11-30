@@ -1,4 +1,6 @@
 // The only list of MathLabOS apps. See web/src/os/CONTRACT.md.
+import React from "react";
+import AppRunner from "./AppRunner.jsx";
 import AdminOsApp from "./AdminOsApp.jsx";
 import AdminTerminalApp from "./AdminTerminalApp.jsx";
 import BrowserApp from "./BrowserApp.jsx";
@@ -18,6 +20,24 @@ import StoreApp from "./StoreApp.jsx";
 import TaskManagerApp from "./TaskManagerApp.jsx";
 import TerminalApp from "./TerminalApp.jsx";
 import VsStudioApp from "./VsStudioApp.jsx";
+import SnakeGame from "./library/games/snake.jsx";
+import Game2048 from "./library/games/2048.jsx";
+import Minesweeper from "./library/games/minesweeper.jsx";
+import TicTacToe from "./library/games/tictactoe.jsx";
+import MemoryGame from "./library/games/memory.jsx";
+import TypingGame from "./library/games/typing.jsx";
+import CalendarApp from "./library/productivity/calendar.jsx";
+import TodoApp from "./library/productivity/todo.jsx";
+import StickiesApp from "./library/productivity/stickies.jsx";
+import PomodoroApp from "./library/productivity/pomodoro.jsx";
+import PaintApp from "./library/productivity/paint.jsx";
+import FlashcardsApp from "./library/productivity/flashcards.jsx";
+import PianoApp from "./library/fun/piano.jsx";
+import DrumsApp from "./library/fun/drums.jsx";
+import SynthApp from "./library/fun/synth.jsx";
+import DiceApp from "./library/fun/dice.jsx";
+import EightBallApp from "./library/fun/eightball.jsx";
+import PuzzleApp from "./library/fun/puzzle.jsx";
 
 export const APPS = [
 	{ id: "browser", title: "Browser", icon: "globe", component: BrowserApp, pinned: true, launcher: true },
@@ -39,6 +59,24 @@ export const APPS = [
 	{ id: "forum", title: "Forum", icon: "people", component: ForumApp, pinned: false, launcher: true },
 	{ id: "adminOs", title: "Admin", icon: "shield", component: AdminOsApp, pinned: false, launcher: true, adminOnly: true },
 	{ id: "adminTerminal", title: "Admin Terminal", icon: "terminal", component: AdminTerminalApp, pinned: false, launcher: true, adminOnly: true },
+	{ id: "snake", title: "Snake", icon: "🐍", component: SnakeGame, pinned: false, launcher: true },
+	{ id: "game2048", title: "2048", icon: "🔢", component: Game2048, pinned: false, launcher: true },
+	{ id: "minesweeper", title: "Minesweeper", icon: "💣", component: Minesweeper, pinned: false, launcher: true },
+	{ id: "tictactoe", title: "Tic-Tac-Toe", icon: "❌", component: TicTacToe, pinned: false, launcher: true },
+	{ id: "memory", title: "Memory", icon: "🃏", component: MemoryGame, pinned: false, launcher: true },
+	{ id: "typing", title: "Typing Test", icon: "⌨️", component: TypingGame, pinned: false, launcher: true },
+	{ id: "calendar", title: "Calendar", icon: "📅", component: CalendarApp, pinned: false, launcher: true },
+	{ id: "todo", title: "To-Do", icon: "✅", component: TodoApp, pinned: false, launcher: true },
+	{ id: "stickies", title: "Stickies", icon: "🗒️", component: StickiesApp, pinned: false, launcher: true },
+	{ id: "pomodoro", title: "Pomodoro", icon: "🍅", component: PomodoroApp, pinned: false, launcher: true },
+	{ id: "paint", title: "Paint", icon: "🎨", component: PaintApp, pinned: false, launcher: true },
+	{ id: "flashcards", title: "Flashcards", icon: "📇", component: FlashcardsApp, pinned: false, launcher: true },
+	{ id: "piano", title: "Piano", icon: "🎹", component: PianoApp, pinned: false, launcher: true },
+	{ id: "drums", title: "Drum Machine", icon: "🥁", component: DrumsApp, pinned: false, launcher: true },
+	{ id: "synth", title: "Synth", icon: "🎛️", component: SynthApp, pinned: false, launcher: true },
+	{ id: "dice", title: "Dice Roller", icon: "🎲", component: DiceApp, pinned: false, launcher: true },
+	{ id: "eightball", title: "Magic 8-Ball", icon: "🎱", component: EightBallApp, pinned: false, launcher: true },
+	{ id: "puzzle", title: "Sliding Puzzle", icon: "🧩", component: PuzzleApp, pinned: false, launcher: true },
 ];
 
 // Viewer state set by OSRoot. The server enforces admin and safe-mode rules on every request;
@@ -54,13 +92,85 @@ export function setSafeMode(value) {
 	safeMode = value === true;
 }
 
-// Apps the current viewer may see and open. Safe mode leaves out the store.
+// ---------------------------------------------------------------------------
+// Installed store-app support
+// ---------------------------------------------------------------------------
+
+const INSTALLED_KEY = "mathlabos-installed-v1";
+
+// Cache one stable React component wrapper per store app id so React does not
+// remount on every render. The wrapper closes over the appId and forwards all
+// window props to AppRunner.
+const _runnerCache = new Map();
+
+function _getRunnerComponent(appId) {
+	if (_runnerCache.has(appId)) return _runnerCache.get(appId);
+	function AppRunnerInstance({ windowId, props }) {
+		return React.createElement(AppRunner, { appId, windowId, props });
+	}
+	AppRunnerInstance.displayName = "AppRunner(" + appId + ")";
+	_runnerCache.set(appId, AppRunnerInstance);
+	return AppRunnerInstance;
+}
+
+/**
+ * Returns descriptors for every app the current user has installed from the
+ * Store. Each descriptor has id "store:<storeAppId>" so it cannot collide with
+ * built-in app ids. Safe mode suppresses these (store apps may not load).
+ */
+export function installedAppDescriptors() {
+	if (safeMode) return [];
+	try {
+		const raw = localStorage.getItem(INSTALLED_KEY);
+		const map = raw ? JSON.parse(raw) : {};
+		return Object.values(map).map((record) => ({
+			id: "store:" + record.id,
+			title: record.name || record.id,
+			icon: "🧩",
+			component: _getRunnerComponent(record.id),
+			pinned: false,
+			launcher: true,
+		}));
+	} catch {
+		return [];
+	}
+}
+
+// ---------------------------------------------------------------------------
+
+// Apps the current viewer may see and open. Safe mode leaves out the store
+// and all installed third-party apps.
 export function visibleApps() {
-	return APPS.filter((a) => (!a.adminOnly || viewerIsAdmin) && !(safeMode && a.id === "store"));
+	const builtin = APPS.filter((a) => (!a.adminOnly || viewerIsAdmin) && !(safeMode && a.id === "store"));
+	return [...builtin, ...installedAppDescriptors()];
 }
 
 export function appById(id) {
+	// Built-in apps
 	const app = APPS.find((a) => a.id === id) ?? null;
-	if (!app || (app.adminOnly && !viewerIsAdmin) || (safeMode && app.id === "store")) return null;
-	return app;
+	if (app) {
+		if ((app.adminOnly && !viewerIsAdmin) || (safeMode && app.id === "store")) return null;
+		return app;
+	}
+	// Installed store apps (id prefix "store:")
+	if (!safeMode && id.startsWith("store:")) {
+		const storeId = id.slice(6);
+		try {
+			const raw = localStorage.getItem(INSTALLED_KEY);
+			const map = raw ? JSON.parse(raw) : {};
+			const record = map[storeId];
+			if (!record) return null;
+			return {
+				id: "store:" + storeId,
+				title: record.name || storeId,
+				icon: "🧩",
+				component: _getRunnerComponent(storeId),
+				pinned: false,
+				launcher: true,
+			};
+		} catch {
+			return null;
+		}
+	}
+	return null;
 }

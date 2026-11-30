@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { api } from "../../lib/api.js";
+import { useWindows } from "../windows/WindowManager.jsx";
 import "./store.css";
 
 const CATEGORIES = ["Productivity", "Developer tools", "Games", "Education"];
@@ -250,6 +251,11 @@ function DetailPage({ appId, onBack }) {
 	const [err, setErr] = useState(null);
 	const [selectedVersion, setSelectedVersion] = useState(null);
 	const [installed, setInstalled] = useState(false);
+	// Uninstall confirmation state
+	const [confirmUninstall, setConfirmUninstall] = useState(false);
+	const [deleteData, setDeleteData] = useState(false);
+
+	const { openApp } = useWindows();
 
 	useEffect(() => {
 		setLoading(true);
@@ -272,10 +278,20 @@ function DetailPage({ appId, onBack }) {
 		setInstalled(true);
 	}
 
-	function handleUninstall() {
+	function handleUninstallConfirm() {
 		if (!app) return;
 		uninstallApp(app.id);
+		if (deleteData) {
+			try { localStorage.removeItem("mathlabos-appdata-" + app.id); } catch {}
+		}
 		setInstalled(false);
+		setConfirmUninstall(false);
+		setDeleteData(false);
+	}
+
+	function handleOpen() {
+		if (!app) return;
+		openApp("store:" + app.id);
 	}
 
 	if (loading) return <div className="os-store-no-results">Loading…</div>;
@@ -310,9 +326,60 @@ function DetailPage({ appId, onBack }) {
 					<div className="os-store-detail-cat">{app.category}</div>
 				</div>
 				{isCurrentVersionInstalled ? (
-					<button className="os-store-install-btn" onClick={handleUninstall}>
-						Uninstall
-					</button>
+					<div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
+						<button className="os-store-install-btn" onClick={handleOpen}>
+							Open
+						</button>
+						{confirmUninstall ? (
+							<div
+								style={{
+									background: "var(--surface-secondary, #f4f4f5)",
+									border: "1px solid var(--border, #e0e0e0)",
+									borderRadius: 8,
+									padding: "10px 14px",
+									fontSize: "0.85rem",
+									display: "flex",
+									flexDirection: "column",
+									gap: 8,
+									minWidth: 200,
+								}}
+							>
+								<div style={{ fontWeight: 600 }}>Uninstall {app.name}?</div>
+								<label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+									<input
+										type="checkbox"
+										checked={deleteData}
+										onChange={(e) => setDeleteData(e.target.checked)}
+									/>
+									Also delete app data
+								</label>
+								<div style={{ display: "flex", gap: 6 }}>
+									<button
+										className="os-store-install-btn"
+										style={{ background: "var(--danger, #e74c3c)", flex: 1 }}
+										onClick={handleUninstallConfirm}
+									>
+										Uninstall
+									</button>
+									<button
+										className="os-store-back-btn"
+										style={{ padding: "6px 12px" }}
+										onClick={() => { setConfirmUninstall(false); setDeleteData(false); }}
+									>
+										Cancel
+									</button>
+								</div>
+							</div>
+						) : (
+							<button
+								className="os-store-install-btn"
+								style={{ background: "var(--surface-secondary, #f4f4f5)", color: "var(--text, #111)", border: "1px solid var(--border, #ccc)" }}
+								onClick={() => { setConfirmUninstall(true); setDeleteData(false); }}
+							>
+								Uninstall
+							</button>
+						)}
+					</div>
 				) : (
 					<button className="os-store-install-btn" onClick={handleInstall}>
 						Install
