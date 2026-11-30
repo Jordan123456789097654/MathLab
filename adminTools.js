@@ -176,6 +176,7 @@ export function createAdminTools(ctx) {
 					username: name,
 					role: isAdminAccount(name) ? "admin" : u.role === "mod" ? "moderator" : "user",
 					suspended: !!u.suspended,
+					banned: !!u.banned,
 					chatMuted: (u.chatMutedUntil || 0) > now,
 					chatBanned: !!u.chatBanned,
 					createdAt: u.createdAt || null,
@@ -201,7 +202,7 @@ export function createAdminTools(ctx) {
 			const why = validateReason(reason);
 			if (why) return sendJson(res, 400, { error: why });
 			const action = body?.action;
-			const ACTIONS = ["suspend", "unsuspend", "sign-out", "reset-password", "make-mod", "remove-mod", "delete"];
+			const ACTIONS = ["suspend", "unsuspend", "ban", "unban", "sign-out", "reset-password", "make-mod", "remove-mod", "delete"];
 			if (!ACTIONS.includes(action)) return sendJson(res, 400, { error: "Unknown action." });
 			// Other administrators are never changed from here.
 			if (isAdminAccount(target) && action !== "reset-password") {
@@ -221,6 +222,8 @@ export function createAdminTools(ctx) {
 				return sendJson(res, 200, { ok: true });
 			}
 			if (action === "suspend") { user.suspended = true; dropSessions(); }
+			if (action === "ban") { user.banned = true; dropSessions(); }
+			if (action === "unban") user.banned = false;
 			if (action === "unsuspend") user.suspended = false;
 			if (action === "sign-out") dropSessions();
 			if (action === "make-mod") user.role = "mod";

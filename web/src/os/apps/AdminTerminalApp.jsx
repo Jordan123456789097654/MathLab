@@ -20,6 +20,8 @@ const HELP_TEXT = [
 	"  run gc          — request V8 garbage collection",
 	"  run prune-logs  — clear the in-memory error log",
 	"  run ping        — connectivity probe",
+	"  ban <user> <reason>   — ban an account: ends its sessions and blocks sign-in",
+	"  unban <user> <reason> — lift a ban",
 ].join("\n");
 
 export default function AdminTerminalApp({ windowId, props }) {

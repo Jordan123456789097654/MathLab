@@ -157,6 +157,28 @@ const osContext = {
 		return temporary;
 	},
 	deleteAccount: (name) => deleteUserData(name),
+	// Bans or unbans an account. A ban ends the account's sessions and blocks sign-in.
+	// Written to the access log and sent to the user as a notice.
+	setBanned: (admin, target, banned, reason) => {
+		const user = db.users[target];
+		if (!user) return false;
+		user.banned = banned;
+		if (banned) {
+			for (const [key, s] of Object.entries(db.sessions)) if (s.email === target) delete db.sessions[key];
+		}
+		db.adminOs ??= {};
+		db.adminOs.accessLog ??= [];
+		db.adminOs.accessLog.unshift({ id: crypto.randomBytes(8).toString("hex"), admin, target, action: banned ? "ban" : "unban", reason, at: Date.now() });
+		user.notices ??= [];
+		user.notices.unshift({
+			id: crypto.randomBytes(8).toString("hex"),
+			from: "admin",
+			text: "An administrator " + (banned ? "banned" : "unbanned") + " your account. Reason: " + reason,
+			at: Date.now(),
+		});
+		saveDb();
+		return true;
+	},
 };
 const files = createFiles(osContext);
 const storeApi = createStore(osContext);
@@ -503,6 +525,9 @@ async function handleApi(req, res, pathname) {
 	const gate = OPEN_ROUTES.includes(pathname) ? null : sessionFor(req);
 	if (!OPEN_ROUTES.includes(pathname)) {
 		if (!gate) return sendJson(res, 401, { error: "Sign in to use MathLab." });
+		if (db.users[gate.email]?.banned) {
+			return sendJson(res, 403, { error: "This account has been banned.", banned: true });
+		}
 		if (gate.status === "pending" && !PENDING_ROUTES.some((r) => r.test(pathname))) {
 			return sendJson(res, 403, { error: "Your account is waiting for approval.", status: "pending" });
 		}
@@ -616,6 +641,7 @@ async function handleApi(req, res, pathname) {
 			return sendJson(res, 401, { error: "Wrong username or password." });
 		}
 		if (user.suspended) return sendJson(res, 403, { error: "This account has been suspended." });
+		if (user.banned) return sendJson(res, 403, { error: "This account has been banned." });
 		const admin = isAdminAccount(name);
 		if (db.config.maintenance && !admin) return sendJson(res, 503, { error: "MathLab is down for maintenance. Try again later." });
 

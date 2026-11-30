@@ -7,50 +7,81 @@
 	flex-direction: column;
 	border-radius: 12px;
 	box-shadow:
-		0 2px 8px rgba(0,0,0,0.12),
-		0 8px 32px rgba(0,0,0,0.18);
-	background: #ffffff;
+		0 1px 3px rgba(0,0,0,0.12),
+		0 4px 16px rgba(0,0,0,0.16);
+	background: var(--os-surface);
+	border: 1px solid var(--os-border);
 	overflow: hidden;
 	contain: layout style;
 	outline: none;
+	transition: box-shadow 0.15s ease;
 }
 
 .os-window--max {
 	border-radius: 0 !important;
+	border: none !important;
+}
+
+/* Focused window gets a stronger shadow */
+.os-window--focused {
+	box-shadow:
+		0 4px 8px rgba(0,0,0,0.22),
+		0 16px 48px rgba(0,0,0,0.32);
 }
 
 /* ── Title bar ────────────────────────────────────────────────────────────── */
 .os-window-titlebar {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	height: 38px;
-	padding: 0 10px;
-	background: #f1f3f4;
+	justify-content: space-between;
+	height: 32px;
+	padding: 0 6px 0 10px;
+	background: var(--os-surface);
 	cursor: grab;
 	user-select: none;
 	flex-shrink: 0;
-	border-bottom: 1px solid rgba(0,0,0,0.08);
+	border-bottom: 1px solid var(--os-border);
 }
 
 .os-window-titlebar:active { cursor: grabbing; }
 
-.os-window-title {
+/* Left group: app icon + title */
+.os-window-title-group {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
 	flex: 1;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+.os-window-titlebar-icon {
+	flex-shrink: 0;
+	color: var(--os-text-muted);
+}
+
+.os-window-titlebar-emoji {
+	font-size: 14px;
+	line-height: 1;
+	flex-shrink: 0;
+}
+
+.os-window-title {
 	font-size: 13px;
 	font-weight: 500;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: #202124;
-	pointer-events: none;
+	color: var(--os-text);
 }
 
 /* ── Window control buttons ───────────────────────────────────────────────── */
 .os-window-controls {
 	display: flex;
-	gap: 6px;
+	gap: 4px;
 	align-items: center;
+	flex-shrink: 0;
 }
 
 .os-window-btn {
@@ -62,17 +93,22 @@
 	align-items: center;
 	justify-content: center;
 	cursor: pointer;
-	color: rgba(0,0,0,0.5);
-	background: rgba(0,0,0,0.07);
+	color: var(--os-text-muted);
+	background: transparent;
 	padding: 0;
 	flex-shrink: 0;
-	transition: background 0.1s, color 0.1s;
+	transition: background 0.12s, color 0.12s;
 }
 
-.os-window-btn:hover                { background: rgba(0,0,0,0.14); color: rgba(0,0,0,0.8); }
-.os-window-btn--close:hover         { background: #d93025; color: #fff; }
-.os-window-btn--min:hover           { background: #f9ab00; color: #fff; }
-.os-window-btn--max:hover           { background: #188038; color: #fff; }
+.os-window-btn:hover {
+	background: var(--os-surface2);
+	color: var(--os-text);
+}
+
+.os-window-btn--close:hover {
+	background: #d93025;
+	color: #fff;
+}
 
 /* ── Content area ─────────────────────────────────────────────────────────── */
 .os-window-content {
@@ -80,6 +116,7 @@
 	overflow: hidden;
 	position: relative;
 	min-height: 0;
+	background: var(--os-surface);
 }
 
 /* ── Resize handle (bottom-right corner) ─────────────────────────────────── */
@@ -90,7 +127,7 @@
 	width: 20px;
 	height: 20px;
 	cursor: se-resize;
-	background: linear-gradient(135deg, transparent 50%, rgba(0,0,0,0.11) 50%);
+	background: linear-gradient(135deg, transparent 50%, var(--os-border) 50%);
 	z-index: 1;
 }
 
@@ -109,7 +146,9 @@
 .os-overview {
 	position: fixed;
 	inset: 0;
-	background: rgba(0,0,0,0.48);
+	background: rgba(0,0,0,0.60);
+	backdrop-filter: blur(8px);
+	-webkit-backdrop-filter: blur(8px);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -120,7 +159,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 16px;
-	padding: 28px;
+	padding: 32px;
 	max-width: 90vw;
 	max-height: 80vh;
 	overflow-y: auto;
@@ -130,70 +169,94 @@
 .os-overview-card {
 	display: flex;
 	flex-direction: column;
-	align-items: center;
-	gap: 10px;
-	padding: 16px 12px 12px;
-	width: 120px;
-	background: rgba(255,255,255,0.93);
-	border: none;
-	border-radius: 14px;
+	gap: 0;
+	width: 160px;
+	background: var(--os-surface);
+	border: 1px solid var(--os-border);
+	border-radius: 12px;
 	cursor: pointer;
-	transition: transform 0.1s, background 0.1s;
+	transition: transform 0.1s, box-shadow 0.1s;
 	color: inherit;
+	overflow: hidden;
+	padding: 0;
 }
 
-.os-overview-card:hover { transform: scale(1.06); background: #fff; }
+.os-overview-card:hover {
+	transform: scale(1.04);
+	box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+}
 
-.os-overview-thumb {
-	width: 56px;
-	height: 56px;
+/* Focused window card has an accent ring */
+.os-overview-card--focused {
+	border-color: var(--os-accent);
+	box-shadow: 0 0 0 2px var(--os-accent);
+}
+
+.os-overview-card--focused:hover {
+	box-shadow: 0 0 0 2px var(--os-accent), 0 4px 20px rgba(0,0,0,0.3);
+}
+
+/* Card header: small icon + title */
+.os-overview-card-header {
 	display: flex;
 	align-items: center;
-	justify-content: center;
-	border-radius: 12px;
-	background: #e8f0fe;
-	color: #1a73e8;
-	flex-shrink: 0;
+	gap: 6px;
+	padding: 7px 10px 6px;
+	border-bottom: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	min-width: 0;
 }
 
-.os-overview-emoji { font-size: 32px; line-height: 1; }
+.os-overview-header-icon {
+	flex-shrink: 0;
+	color: var(--os-text-muted);
+}
+
+.os-overview-header-emoji {
+	font-size: 14px;
+	line-height: 1;
+	flex-shrink: 0;
+}
 
 .os-overview-label {
 	font-size: 12px;
 	font-weight: 500;
-	color: #202124;
-	text-align: center;
+	color: var(--os-text);
+	text-align: left;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	max-width: 100%;
+	min-width: 0;
+	flex: 1;
 }
+
+/* Card tile area: large icon centred */
+.os-overview-thumb {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 20px 0;
+	color: var(--os-accent);
+	background: var(--os-surface);
+}
+
+.os-overview-emoji { font-size: 40px; line-height: 1; }
 
 .os-overview-empty { color: rgba(255,255,255,0.65); font-size: 14px; }
 
-/* ── Dark mode ────────────────────────────────────────────────────────────── */
-@media (prefers-color-scheme: dark) {
-	.os-window { background: #2d2e30; }
-
-	.os-window-titlebar {
-		background: #3c3d3f;
-		border-bottom-color: rgba(255,255,255,0.08);
+/* ── Reduced motion: remove all transitions ───────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+	.os-window,
+	.os-window-btn,
+	.os-snap-preview,
+	.os-overview-card {
+		transition: none !important;
 	}
+}
 
-	.os-window-title { color: #e8eaed; }
-
-	.os-window-btn {
-		background: rgba(255,255,255,0.08);
-		color: rgba(255,255,255,0.5);
-	}
-	.os-window-btn:hover { background: rgba(255,255,255,0.16); color: rgba(255,255,255,0.9); }
-
-	.os-window-resize-handle {
-		background: linear-gradient(135deg, transparent 50%, rgba(255,255,255,0.09) 50%);
-	}
-
-	.os-overview-card  { background: rgba(60,61,63,0.92); }
-	.os-overview-card:hover { background: rgba(80,82,84,0.98); }
-	.os-overview-label { color: #e8eaed; }
-	.os-overview-thumb { background: rgba(26,115,232,0.2); }
+/* ── Low perf mode: no transitions or blur (transitions killed by os.css) ─── */
+.os-low-perf .os-overview {
+	backdrop-filter: none !important;
+	-webkit-backdrop-filter: none !important;
 }

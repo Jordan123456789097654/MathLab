@@ -5,6 +5,31 @@ import { api } from "../lib/api.js";
 import Account from "./Account.jsx";
 import "./signin.css";
 
+const ACCOUNTS_KEY = "mathlabos-accounts-v1";
+const MAX_ACCOUNTS = 5;
+
+function loadAccounts() {
+	try {
+		const raw = localStorage.getItem(ACCOUNTS_KEY);
+		if (raw) {
+			const parsed = JSON.parse(raw);
+			if (Array.isArray(parsed)) return parsed.filter(u => typeof u === "string");
+		}
+	} catch {}
+	return [];
+}
+
+function saveAccounts(list) {
+	try {
+		localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+	} catch {}
+}
+
+function addToAccounts(name) {
+	const list = loadAccounts().filter(u => u !== name);
+	saveAccounts([name, ...list].slice(0, MAX_ACCOUNTS));
+}
+
 // Shown while no username has been entered yet.
 function PersonIcon() {
 	return (
@@ -35,6 +60,7 @@ export default function SignInScreen({ onSignedIn }) {
 	const [addingPerson, setAddingPerson] = useState(false);
 	const [chosen, setChosen] = useState(false); // username entered, password step next
 	const [now, setNow] = useState(() => new Date());
+	const [accounts, setAccounts] = useState(() => loadAccounts());
 	const passwordRef = useRef(null);
 
 	// Clock in the corner, updated every 15 seconds.
@@ -57,6 +83,9 @@ export default function SignInScreen({ onSignedIn }) {
 				if (remember) localStorage.setItem("mathlabos-last-user", name);
 				else localStorage.removeItem("mathlabos-last-user");
 			} catch {}
+			// Remember this username for the accounts tile list.
+			addToAccounts(name);
+			setAccounts(loadAccounts());
 			onSignedIn(data.username ?? data.email, data.isAdmin, data.status);
 		} catch (err) {
 			setPassword("");
@@ -82,6 +111,19 @@ export default function SignInScreen({ onSignedIn }) {
 		setError("");
 	}
 
+	function pickAccount(uname) {
+		setUsername(uname);
+		setChosen(true);
+		setError("");
+		setTimeout(() => passwordRef.current?.focus(), 0);
+	}
+
+	function removeAccount(uname) {
+		const updated = loadAccounts().filter(u => u !== uname);
+		saveAccounts(updated);
+		setAccounts(updated);
+	}
+
 	return (
 		<div className="signin-screen">
 			<div className="signin-card">
@@ -90,6 +132,34 @@ export default function SignInScreen({ onSignedIn }) {
 				</div>
 				<div className="signin-name">{chosen ? name : "Sign in"}</div>
 				<p className="signin-sub">{chosen ? "Enter your password" : "Enter your username"}</p>
+
+				{!chosen && accounts.length > 0 && (
+					<div className="signin-accounts" role="list" aria-label="Accounts on this device">
+						{accounts.map(uname => (
+							<div key={uname} className="signin-account-tile" role="listitem">
+								<button
+									type="button"
+									className="signin-account-btn"
+									onClick={() => pickAccount(uname)}
+									aria-label={"Sign in as " + uname}
+								>
+									<div className="signin-account-avatar" aria-hidden="true">
+										{initialFor(uname)}
+									</div>
+									<span className="signin-account-name">{uname}</span>
+								</button>
+								<button
+									type="button"
+									className="signin-account-remove"
+									onClick={() => removeAccount(uname)}
+									aria-label={"Remove " + uname + " from this device"}
+								>
+									Remove from this device
+								</button>
+							</div>
+						))}
+					</div>
+				)}
 
 				{!chosen ? (
 					<form className="signin-form" onSubmit={chooseName}>

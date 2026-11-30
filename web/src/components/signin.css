@@ -197,3 +197,76 @@
 	height: 16px;
 	accent-color: #8ab4f8;
 }
+
+/* Account tiles shown above the username field when accounts are saved on this device. */
+
+.signin-accounts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	justify-content: center;
+	width: 100%;
+	margin-bottom: 8px;
+}
+
+.signin-account-tile {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+}
+
+.signin-account-btn {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	background: none;
+	border: 0;
+	cursor: pointer;
+	color: inherit;
+	padding: 0;
+}
+
+.signin-account-btn:hover .signin-account-avatar,
+.signin-account-btn:focus-visible .signin-account-avatar {
+	background: #8ab4f8;
+	color: #202124;
+}
+
+.signin-account-avatar {
+	width: 56px;
+	height: 56px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	background: #3c4043;
+	color: #bdc1c6;
+	font-size: 24px;
+	font-weight: 500;
+	transition: background 0.15s, color 0.15s;
+}
+
+.signin-account-name {
+	font-size: 13px;
+	color: #bdc1c6;
+	max-width: 68px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-align: center;
+}
+
+.signin-account-remove {
+	background: none;
+	border: 0;
+	color: #9aa0a6;
+	font-size: 11px;
+	cursor: pointer;
+	padding: 2px 4px;
+	text-decoration: underline;
+}
+
+.signin-account-remove:hover {
+	color: #f28b82;
+}

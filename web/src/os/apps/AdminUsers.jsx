@@ -8,6 +8,7 @@ const FILTERS = [
 	["admin", "Admins"],
 	["moderator", "Moderators"],
 	["suspended", "Suspended"],
+	["banned", "Banned"],
 	["muted", "Muted or banned"],
 ];
 
@@ -138,6 +139,7 @@ function Detail({ user, onChanged, onClose, setNotice }) {
 				<div>
 					<h3>{user.username}</h3>
 					<RoleBadge role={user.role} />
+					{user.banned && <span className="os-adminOs-badge os-adminOs-role-suspended">banned</span>}
 					{user.suspended && <span className="os-adminOs-badge os-adminOs-role-suspended">suspended</span>}
 					{user.chatBanned && <span className="os-adminOs-badge os-adminOs-role-suspended">banned from chat</span>}
 					{user.chatMuted && <span className="os-adminOs-badge os-adminOs-role-muted">muted</span>}
@@ -167,6 +169,11 @@ function Detail({ user, onChanged, onClose, setNotice }) {
 					<>
 						<ActionForm label="Reset password" name={user.username} busy={busy} onRun={(reason) => run("reset-password", reason)} />
 						<ActionForm label="Sign out everywhere" name={user.username} busy={busy} onRun={(reason) => run("sign-out", reason)} />
+						{user.banned ? (
+							<ActionForm label="Unban" name={user.username} busy={busy} onRun={(reason) => run("unban", reason)} />
+						) : (
+							<ActionForm label="Ban account" danger name={user.username} busy={busy} onRun={(reason) => run("ban", reason)} />
+						)}
 						{user.suspended ? (
 							<ActionForm label="Unsuspend" name={user.username} busy={busy} onRun={(reason) => run("unsuspend", reason)} />
 						) : (
@@ -210,6 +217,7 @@ export function UsersTab() {
 			if (filter === "admin") return u.role === "admin";
 			if (filter === "moderator") return u.role === "moderator";
 			if (filter === "suspended") return u.suspended;
+			if (filter === "banned") return u.banned;
 			if (filter === "muted") return u.chatMuted || u.chatBanned;
 			return true;
 		});
@@ -258,7 +266,7 @@ export function UsersTab() {
 									<tr key={u.username} className={selected === u.username ? "selected" : ""} onClick={() => setSelected(u.username)}>
 										<td><Avatar name={u.username} /> {u.username}</td>
 										<td><RoleBadge role={u.role} /></td>
-										<td>{u.suspended ? "Suspended" : "Active"}</td>
+										<td>{u.banned ? "Banned" : u.suspended ? "Suspended" : "Active"}</td>
 										<td>{dateText(u.createdAt)}</td>
 										<td>{u.lastSignInAt ? timeAgo(u.lastSignInAt) : "never"}</td>
 										<td>{u.sessions}</td>

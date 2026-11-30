@@ -1,7 +1,7 @@
 // Shelf (taskbar): launcher button, pinned + open apps, tray.
 // Setting: autoHide stored in mathlabos-shell-v1.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { APPS, visibleApps } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
 import { useWindows } from "../windows/WindowManager.jsx";
@@ -53,19 +53,59 @@ export default function Shelf({
 	const { windows, openApp, focusWindow, minimizeWindow, restoreWindow } = useWindows();
 	const [autoHide, setAutoHide] = useState(() => loadShellPref("autoHide", false));
 	const [revealed, setRevealed] = useState(true);
+	const shelfRef = useRef(null);
+	const hideTimerRef = useRef(null);
 
-	// Auto-hide: reveal when mouse is near the bottom
+	function handleAutoHideChange(v) {
+		setAutoHide(v);
+		saveShellPref("autoHide", v);
+	}
+
+	// Auto-hide: reveal when mouse enters bottom 8 px; hide 2 s after pointer leaves shelf.
 	useEffect(() => {
 		if (!autoHide) {
+			if (hideTimerRef.current) { clearTimeout(hideTimerRef.current); hideTimerRef.current = null; }
 			setRevealed(true);
 			return;
 		}
 		setRevealed(false);
-		function onMove(e) {
-			setRevealed(e.clientY > window.innerHeight - 8);
+
+		function clearHideTimer() {
+			if (hideTimerRef.current) { clearTimeout(hideTimerRef.current); hideTimerRef.current = null; }
 		}
-		window.addEventListener("mousemove", onMove);
-		return () => window.removeEventListener("mousemove", onMove);
+
+		function onWindowMove(e) {
+			if (e.clientY > window.innerHeight - 8) {
+				clearHideTimer();
+				setRevealed(true);
+			}
+		}
+
+		const el = shelfRef.current;
+
+		function onShelfEnter() {
+			clearHideTimer();
+		}
+
+		function onShelfLeave() {
+			clearHideTimer();
+			hideTimerRef.current = setTimeout(() => setRevealed(false), 2000);
+		}
+
+		window.addEventListener("mousemove", onWindowMove);
+		if (el) {
+			el.addEventListener("mouseenter", onShelfEnter);
+			el.addEventListener("mouseleave", onShelfLeave);
+		}
+
+		return () => {
+			clearHideTimer();
+			window.removeEventListener("mousemove", onWindowMove);
+			if (el) {
+				el.removeEventListener("mouseenter", onShelfEnter);
+				el.removeEventListener("mouseleave", onShelfLeave);
+			}
+		};
 	}, [autoHide]);
 
 	// Apply saved theme on mount
@@ -109,7 +149,7 @@ export default function Shelf({
 	].filter(Boolean).join(" ");
 
 	return (
-		<div className={shelfClasses}>
+		<div className={shelfClasses} ref={shelfRef}>
 			{/* Launcher button */}
 			<button
 				className={"os-shelf-launcher" + (launcherOpen ? " active" : "")}
@@ -120,6 +160,16 @@ export default function Shelf({
 				<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
 					<path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/>
 				</svg>
+			</button>
+
+			{/* All Apps button */}
+			<button
+				className={"os-shelf-btn os-shelf-allapps" + (launcherOpen ? " active" : "")}
+				onClick={onToggleLauncher}
+				aria-label="All apps"
+				title="All apps"
+			>
+				<Icon name="apps" size={20} />
 			</button>
 
 			{/* Separator */}
@@ -170,10 +220,10 @@ export default function Shelf({
 				</svg>
 			</button>
 
-			{/* Auto-hide toggle (right-click shelf) */}
+			{/* Auto-hide toggle */}
 			<button
 				className="os-shelf-btn"
-				onClick={() => { const v = !autoHide; setAutoHide(v); saveShellPref("autoHide", v); }}
+				onClick={() => handleAutoHideChange(!autoHide)}
 				aria-label={autoHide ? "Pin shelf" : "Auto-hide shelf"}
 				title={autoHide ? "Pin shelf" : "Auto-hide shelf"}
 			>
@@ -181,7 +231,12 @@ export default function Shelf({
 			</button>
 
 			{/* Tray */}
-			<Tray wallpaper={wallpaper} onChangeWallpaper={onChangeWallpaper} />
+			<Tray
+				wallpaper={wallpaper}
+				onChangeWallpaper={onChangeWallpaper}
+				autoHide={autoHide}
+				onAutoHideChange={handleAutoHideChange}
+			/>
 		</div>
 	);
 }

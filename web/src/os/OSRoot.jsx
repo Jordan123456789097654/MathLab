@@ -15,6 +15,7 @@ import Launcher from "./shell/Launcher.jsx";
 import SafeMode from "./shell/SafeMode.jsx";
 import Tour from "./shell/Tour.jsx";
 import FeedbackButton from "./shell/FeedbackButton.jsx";
+import StorageWatch from "./shell/StorageWatch.jsx";
 import "./os.css";
 import "./chrome-look.css";
 import OsErrorBoundary from "./shell/OsErrorBoundary.jsx";
@@ -130,6 +131,7 @@ function DesktopLayer({ onExit, account }) {
 				<Overview onClose={() => setOverviewOpen(false)} />
 			)}
 
+			<StorageWatch />
 			<FeedbackButton account={account} />
 
 			{tourOpen && <Tour account={account} onDone={() => setTourOpen(false)} />}

@@ -1,6 +1,7 @@
 import { useRef, useState, useCallback } from "react";
 import { useWindows } from "./WindowManager.jsx";
 import { appById } from "../apps/registry.js";
+import { Icon } from "../icons/OsIcon.jsx";
 import CrashBoundary from "../shell/CrashBoundary.jsx";
 import { snapZoneFor, snapRect } from "./snap.js";
 import "./windows.css";
@@ -17,12 +18,23 @@ function SnapPreview({ zone }) {
 	);
 }
 
+// Small icon shown in the title bar (emoji or vector icon).
+function TitleIcon({ icon }) {
+	if (!icon) return null;
+	const isEmoji = [...icon].length <= 2 && icon.codePointAt(0) > 127;
+	if (isEmoji) {
+		return <span className="os-window-titlebar-emoji" aria-hidden="true">{icon}</span>;
+	}
+	return <Icon name={icon} size={16} className="os-window-titlebar-icon" />;
+}
+
 /**
  * Renders one window.
  * @param {{ window: object }} props  — `window` matches the shape from useWindows().
  */
 export default function WindowFrame({ window: win }) {
 	const {
+		windows,
 		focusWindow, closeWindow, minimizeWindow,
 		toggleMaximize, moveWindow, resizeWindow, snapWindow,
 	} = useWindows();
@@ -34,6 +46,10 @@ export default function WindowFrame({ window: win }) {
 	const app = appById(win.appId);
 	if (!app || win.minimized) return null;
 	const AppComponent = app.component;
+
+	// Focused = highest z-index among all visible windows.
+	const maxZ = windows.reduce((m, w) => Math.max(m, w.z), -Infinity);
+	const isFocused = win.z === maxZ;
 
 	// Compute displayed rectangle
 	const isMaxed = win.maximized || win.snap === "max";
@@ -113,7 +129,7 @@ export default function WindowFrame({ window: win }) {
 		<>
 			<SnapPreview zone={snapPreview} />
 			<div
-				className={`os-window${isMaxed ? " os-window--max" : ""}`}
+				className={`os-window${isMaxed ? " os-window--max" : ""}${isFocused ? " os-window--focused" : ""}`}
 				style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: win.z }}
 				onPointerDownCapture={handleFocusCapture}
 			>
@@ -125,7 +141,10 @@ export default function WindowFrame({ window: win }) {
 					onPointerUp={onTitleUp}
 					onDoubleClick={() => toggleMaximize(win.id)}
 				>
-					<span className="os-window-title">{win.title}</span>
+					<div className="os-window-title-group">
+						<TitleIcon icon={app.icon} />
+						<span className="os-window-title">{win.title}</span>
+					</div>
 					<div className="os-window-controls">
 						<button
 							className="os-window-btn os-window-btn--min"

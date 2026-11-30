@@ -311,3 +311,33 @@
 .os-feedback-status--error {
 	color: var(--os-error, #f28b82);
 }
+
+/* ------------------------------------------------------------------ */
+/* Brightness filter on the desktop root                               */
+/* ------------------------------------------------------------------ */
+
+.os-root {
+	filter: brightness(var(--os-brightness, 1));
+}
+
+/* ------------------------------------------------------------------ */
+/* Shelf auto-hide: disable transition when user prefers no motion     */
+/* ------------------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+	.os-shelf {
+		transition: none !important;
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* All-apps shelf button                                               */
+/* ------------------------------------------------------------------ */
+
+.os-shelf-allapps {
+	width: 32px;
+	height: 32px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}

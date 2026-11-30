@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNotifications, NotificationsPanel } from "./Notifications.jsx";
 import { GRADIENTS } from "./Desktop.jsx";
 import { usePerfMode } from "../perf.js";
+import { Icon } from "../icons/OsIcon.jsx";
 
 // ---- Clock ----------------------------------------------------------------
 
@@ -77,9 +78,10 @@ function saveShellPref(key, value) {
 	} catch {}
 }
 
-function QuickSettings({ wallpaper, onChangeWallpaper, onClose }) {
+function QuickSettings({ wallpaper, onChangeWallpaper, onClose, autoHide, onAutoHideChange }) {
 	const [perfMode, setPM] = usePerfMode();
 	const [volume, setVolume] = useState(() => Number(loadShellPref("volume", 80)));
+	const [brightness, setBrightness] = useState(() => Number(loadShellPref("brightness", 100)));
 	const [theme, setTheme] = useState(() => document.documentElement.getAttribute("data-theme") ?? "dark");
 
 	function changeTheme(t) {
@@ -91,6 +93,13 @@ function QuickSettings({ wallpaper, onChangeWallpaper, onClose }) {
 	function changeVolume(v) {
 		setVolume(v);
 		saveShellPref("volume", v);
+		window.mathlabosVolume = v / 100;
+	}
+
+	function changeBrightness(v) {
+		setBrightness(v);
+		saveShellPref("brightness", v);
+		document.documentElement.style.setProperty("--os-brightness", (v / 100).toFixed(2));
 	}
 
 	function changePerfMode(m) {
@@ -130,6 +139,20 @@ function QuickSettings({ wallpaper, onChangeWallpaper, onClose }) {
 			</div>
 
 			<div className="os-qs-section">
+				<div className="os-qs-label">Brightness</div>
+				<input
+					type="range"
+					className="os-qs-slider"
+					min={50}
+					max={100}
+					value={brightness}
+					onChange={e => changeBrightness(Number(e.target.value))}
+					aria-label="Brightness"
+				/>
+				<span className="os-qs-volume-val">{brightness}%</span>
+			</div>
+
+			<div className="os-qs-section">
 				<div className="os-qs-label">Wallpaper</div>
 				<div className="os-qs-swatches">
 					{GRADIENTS.map((g, i) => (
@@ -158,13 +181,27 @@ function QuickSettings({ wallpaper, onChangeWallpaper, onClose }) {
 					))}
 				</div>
 			</div>
+
+			<div className="os-qs-section">
+				<div className="os-qs-label">Auto-hide shelf</div>
+				<div className="os-qs-row">
+					<button
+						className={"os-qs-chip" + (autoHide ? " active" : "")}
+						onClick={() => onAutoHideChange?.(!autoHide)}
+						aria-label={autoHide ? "Auto-hide shelf on" : "Auto-hide shelf off"}
+						aria-pressed={autoHide}
+					>
+						{autoHide ? "On" : "Off"}
+					</button>
+				</div>
+			</div>
 		</div>
 	);
 }
 
 // ---- Main tray component ---------------------------------------------------
 
-export default function Tray({ wallpaper, onChangeWallpaper }) {
+export default function Tray({ wallpaper, onChangeWallpaper, autoHide, onAutoHideChange }) {
 	const now = useClock();
 	const battery = useBattery();
 	const online = useOnline();
@@ -172,6 +209,14 @@ export default function Tray({ wallpaper, onChangeWallpaper }) {
 	const [notifOpen, setNotifOpen] = useState(false);
 	const [qsOpen, setQsOpen] = useState(false);
 	const trayRef = useRef(null);
+
+	// Apply saved volume and brightness on mount
+	useEffect(() => {
+		const vol = Number(loadShellPref("volume", 80));
+		window.mathlabosVolume = vol / 100;
+		const bright = Number(loadShellPref("brightness", 100));
+		document.documentElement.style.setProperty("--os-brightness", (bright / 100).toFixed(2));
+	}, []);
 
 	// Close panels on outside click
 	useEffect(() => {
@@ -261,6 +306,8 @@ export default function Tray({ wallpaper, onChangeWallpaper }) {
 						wallpaper={wallpaper}
 						onChangeWallpaper={onChangeWallpaper}
 						onClose={() => setQsOpen(false)}
+						autoHide={autoHide}
+						onAutoHideChange={onAutoHideChange}
 					/>
 				</div>
 			)}

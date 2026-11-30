@@ -84,7 +84,7 @@ function cmdLogs() {
 }
 
 export function createAdminTerminal(ctx) {
-	const { sessionFor, isAdminAccount, rateLimited, sendJson, audit } = ctx;
+	const { sessionFor, isAdminAccount, rateLimited, sendJson, audit, setBanned } = ctx;
 
 	// Returns the session if the caller is a signed-in admin; otherwise sends the error and returns null.
 	function requireAdmin(req, res) {
@@ -175,7 +175,7 @@ export function createAdminTerminal(ctx) {
 			const arg = spaceIdx === -1 ? "" : raw.slice(spaceIdx + 1).trim();
 
 			// Validate command name against the fixed table.
-			const ALLOWED_COMMANDS = ["status", "logs", "restart", "run"];
+			const ALLOWED_COMMANDS = ["status", "logs", "restart", "run", "ban", "unban"];
 			if (!ALLOWED_COMMANDS.includes(cmdName)) {
 				sendJson(res, 400, {
 					error: `Unknown command: ${JSON.stringify(cmdName)}. Allowed: ${ALLOWED_COMMANDS.join(", ")}`,
@@ -184,7 +184,7 @@ export function createAdminTerminal(ctx) {
 			}
 
 			// Audit: record admin name and command name only — NOT the output, NOT arguments beyond script name.
-			const auditTarget = cmdName === "run" && arg ? `script=${arg}` : "";
+			const auditTarget = cmdName === "run" && arg ? `script=${arg}` : (cmdName === "ban" || cmdName === "unban") ? `account=${arg.split(" ")[0]}` : "";
 			audit(session.email, `admin-terminal:${cmdName}`, auditTarget);
 
 			// Execute the command.
@@ -229,6 +229,28 @@ export function createAdminTerminal(ctx) {
 				} catch (err) {
 					sendJson(res, 500, { error: `Script error: ${err.message}` });
 				}
+				return true;
+			}
+
+			if (cmdName === "ban" || cmdName === "unban") {
+				// Usage: ban <username> <reason>. The reason is required and goes to the access log and the user.
+				const m = arg.match(/^([A-Za-z0-9_]{3,20})\s+(.+)$/s);
+				if (!m) {
+					sendJson(res, 400, { error: "Usage: " + cmdName + " <username> <reason>" });
+					return true;
+				}
+				const target = m[1].toLowerCase();
+				const reason = m[2].trim().slice(0, 300);
+				if (isAdminAccount(target)) {
+					sendJson(res, 400, { error: "Administrator accounts cannot be banned from the terminal." });
+					return true;
+				}
+				const ok = setBanned(session.email, target, cmdName === "ban", reason);
+				if (!ok) {
+					sendJson(res, 404, { error: "No such user." });
+					return true;
+				}
+				sendJson(res, 200, { output: (cmdName === "ban" ? "Banned " : "Unbanned ") + target + ". Logged, and the user has been told." });
 				return true;
 			}
 
