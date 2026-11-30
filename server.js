@@ -17,13 +17,14 @@ import net from "node:net";
 import { fileURLToPath } from "node:url";
 import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { createChat } from "./chat.js";
+import { openStore } from "./db.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "public");
 const PORT = Number(process.env.PORT) || 8091;
 const HOST = process.env.HOST || "127.0.0.1";
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
-const DB_FILE = path.join(DATA_DIR, "db.json");
+const LEGACY_FILE = path.join(DATA_DIR, "db.json"); // the old JSON store, imported once on first start
 const PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || "").replace(/\/$/, "");
 const SECURE_COOKIES = PUBLIC_ORIGIN.startsWith("https://");
 const ALLOWED_ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`, PUBLIC_ORIGIN].filter(Boolean));
@@ -60,31 +61,38 @@ const TYPES = {
 
 // ---------- storage ----------
 
-function loadDb() {
-	try {
-		const parsed = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-		return {
-			users: parsed.users || {},
-			codes: parsed.codes || {},
-			sessions: parsed.sessions || {},
-			extensions: parsed.extensions || {},
-			reports: parsed.reports || [],
-			audit: parsed.audit || [],
-			signIns: parsed.signIns || [],
-			feedback: parsed.feedback || [],
-			contacts: parsed.contacts || [],
-			config: { ...defaultConfig(), ...(parsed.config || {}) },
-		};
-	} catch {
-		return { users: {}, codes: {}, sessions: {}, extensions: {}, reports: [], audit: [], signIns: [], feedback: [], contacts: [], config: defaultConfig() };
-	}
+// Fills in anything missing, so the rest of the server can rely on every part existing.
+function normalize(parsed) {
+	return {
+		users: parsed.users || {},
+		codes: parsed.codes || {},
+		sessions: parsed.sessions || {},
+		extensions: parsed.extensions || {},
+		reports: parsed.reports || [],
+		audit: parsed.audit || [],
+		signIns: parsed.signIns || [],
+		feedback: parsed.feedback || [],
+		contacts: parsed.contacts || [],
+		chat: parsed.chat,
+		config: { ...defaultConfig(), ...(parsed.config || {}) },
+	};
 }
 
 function defaultConfig() {
 	return { signupMode: "open", invites: [], maintenance: false, announcement: "", limits: { loginPer15Min: 30 } };
 }
 
-let db = loadDb();
+const store = await openStore(process.env.DATABASE_URL);
+let db = normalize(await store.load());
+
+// First start on Postgres: bring in the old db.json, if there is one.
+if (store.empty && fs.existsSync(LEGACY_FILE)) {
+	db = normalize(JSON.parse(fs.readFileSync(LEGACY_FILE, "utf8")));
+	await store.save(db);
+	await store.flush();
+	fs.renameSync(LEGACY_FILE, LEGACY_FILE + ".migrated");
+	console.log("Imported db.json into PostgreSQL. The file is kept as db.json.migrated.");
+}
 
 // Global chat. It receives the database and helpers it needs from here.
 const chat = createChat({
@@ -99,11 +107,9 @@ const chat = createChat({
 	dataDir: DATA_DIR,
 });
 
+// Writes what changed to PostgreSQL. Callers don't wait for it; failures are logged and retried on the next save.
 function saveDb() {
-	fs.mkdirSync(DATA_DIR, { recursive: true });
-	const tmp = DB_FILE + ".tmp";
-	fs.writeFileSync(tmp, JSON.stringify(db));
-	fs.renameSync(tmp, DB_FILE);
+	return store.save(db);
 }
 
 function sha256(text) {
@@ -1031,6 +1037,14 @@ server.on("upgrade", (req, socket, head) => {
 		socket.destroy();
 	}
 });
+
+// Let pending saves finish before the process exits, so a deploy or restart doesn't lose the last change.
+for (const signal of ["SIGTERM", "SIGINT"]) {
+	process.once(signal, async () => {
+		await store.flush();
+		process.exit(0);
+	});
+}
 
 server.listen(PORT, HOST, () => {
 	console.log(`MathLab running at http://${HOST}:${PORT}`);

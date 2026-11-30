@@ -18,6 +18,7 @@
     "@mercuryworkshop/scramjet": "^2.1.0",
     "@mercuryworkshop/scramjet-controller": "^0.1.0",
     "@mercuryworkshop/wisp-js": "^0.4.1",
+    "pg": "^8.23.1",
     "ws": "^8.23.1"
   },
   "devDependencies": {
