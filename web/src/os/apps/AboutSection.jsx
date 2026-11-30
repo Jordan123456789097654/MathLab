@@ -7,7 +7,6 @@ const OS_CODENAME = "Chalkboard";
 
 const CREDITS = [
 	{ name: "Jordan Daniels", role: "Creator and maintainer of MathLab and MathLabOS" },
-	{ name: "Claude (Anthropic)", role: "AI pair programmer for the design and most of the code" },
 ];
 
 const LIBRARIES = [
