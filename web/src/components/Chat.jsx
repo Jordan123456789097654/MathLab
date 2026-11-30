@@ -558,7 +558,7 @@ export default function Chat({ account, onSignIn }) {
 	);
 }
 
-function Attachment({ a }) {
+export function Attachment({ a }) {
 	if (a.kind === "image") return <img className="att-image" src={fileUrl(a)} alt={a.name} loading="lazy" />;
 	if (a.kind === "video") return <video className="att-video" src={fileUrl(a)} controls preload="metadata" />;
 	if (a.kind === "voice") return <audio className="att-voice" src={fileUrl(a)} controls preload="metadata" />;

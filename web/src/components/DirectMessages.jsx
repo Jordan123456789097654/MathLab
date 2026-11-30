@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api, timeAgo } from "../lib/api.js";
-import { renderMarkdown } from "./Chat.jsx";
+import { renderMarkdown, Attachment } from "./Chat.jsx";
 
 const QUICK_EMOJI = ["👍", "❤️", "😂", "😮"];
+const VOICE_SECONDS = 120;
 
 function colorFor(name) {
 	let hash = 0;
@@ -23,8 +24,15 @@ export default function DirectMessages({ account }) {
 	const [editText, setEditText] = useState("");
 	const [reports, setReports] = useState(null);
 	const [error, setError] = useState("");
+	const [pendingFiles, setPendingFiles] = useState([]);
+	const [uploading, setUploading] = useState(false);
+	const [recording, setRecording] = useState(null); // { seconds }
 	const listRef = useRef(null);
 	const wsRef = useRef(null);
+	const openRef = useRef(null);
+	const fileRef = useRef(null);
+	const recorderRef = useRef(null);
+	const recordTimer = useRef(null);
 
 	function loadThreads() {
 		api("GET", "/api/dm")
@@ -42,7 +50,9 @@ export default function DirectMessages({ account }) {
 	useEffect(loadThreads, []);
 
 	useEffect(() => {
+		openRef.current = openId;
 		setConversation(null);
+		setPendingFiles([]);
 		loadConversation(openId);
 	}, [openId]);
 
@@ -70,6 +80,8 @@ export default function DirectMessages({ account }) {
 				if (msg.type === "dm") {
 					loadThreads();
 					setConversation((c) => (c && c.thread.id === msg.threadId && !c.messages.some((m) => m.id === msg.message.id) ? { ...c, messages: [...c.messages, msg.message] } : c));
+					// The open conversation is read as soon as a message arrives in it.
+					if (msg.threadId === openRef.current) api("GET", `/api/dm/${msg.threadId}`).catch(() => {});
 				}
 				if (msg.type === "dm-edit" || msg.type === "dm-hide" || msg.type === "dm-unhide" || msg.type === "dm-delete" || msg.type === "dm-reactions") {
 					setConversation((c) => (c && c.thread.id === msg.threadId ? applyEvent(c, msg) : c));
@@ -117,17 +129,83 @@ export default function DirectMessages({ account }) {
 	async function send(event) {
 		event?.preventDefault();
 		const value = text.trim();
-		if (!value || !openId) return;
+		if ((!value && pendingFiles.length === 0) || !openId) return;
 		setError("");
 		try {
-			const d = await api("POST", `/api/dm/${openId}`, { text: value, replyTo: replyTo?.id ?? null });
+			const d = await api("POST", `/api/dm/${openId}`, {
+				text: value,
+				replyTo: replyTo?.id ?? null,
+				attachments: pendingFiles.map((f) => f.id),
+			});
 			setConversation((c) => (c && !c.messages.some((m) => m.id === d.message.id) ? { ...c, messages: [...c.messages, d.message] } : c));
 			setText("");
 			setReplyTo(null);
+			setPendingFiles([]);
 			loadThreads();
 		} catch (err) {
 			setError(err.message);
 		}
+	}
+
+	// Uploads one file or voice recording through the same upload endpoint as the chat.
+	async function uploadBlob(blob, name) {
+		setUploading(true);
+		setError("");
+		try {
+			const res = await fetch("/api/chat/upload", {
+				method: "POST",
+				credentials: "same-origin",
+				headers: { "Content-Type": blob.type || "application/octet-stream", "X-File-Name": encodeURIComponent(name) },
+				body: blob,
+			});
+			const data = await res.json().catch(() => ({}));
+			if (!res.ok) throw new Error(data.error || "Upload failed.");
+			setPendingFiles((list) => [...list, data.file]);
+		} catch (err) {
+			setError(err.message);
+		} finally {
+			setUploading(false);
+		}
+	}
+
+	function onPickFile(event) {
+		const file = event.target.files[0];
+		event.target.value = "";
+		if (file) uploadBlob(file, file.name);
+	}
+
+	async function startVoice() {
+		if (!navigator.mediaDevices?.getUserMedia) return setError("Voice messages are not supported in this browser.");
+		try {
+			const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+			const chunks = [];
+			const recorder = new MediaRecorder(stream);
+			recorderRef.current = recorder;
+			recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+			recorder.onstop = () => {
+				stream.getTracks().forEach((t) => t.stop());
+				clearInterval(recordTimer.current);
+				setRecording(null);
+				const type = (recorder.mimeType || "audio/webm").split(";")[0];
+				const blob = new Blob(chunks, { type });
+				const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
+				if (blob.size > 0) uploadBlob(blob, "voice-message." + ext);
+			};
+			recorder.start();
+			let seconds = 0;
+			setRecording({ seconds });
+			recordTimer.current = setInterval(() => {
+				seconds += 1;
+				setRecording({ seconds });
+				if (seconds >= VOICE_SECONDS) stopVoice();
+			}, 1000);
+		} catch {
+			setError("Microphone permission is needed for voice messages.");
+		}
+	}
+
+	function stopVoice() {
+		if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
 	}
 
 	async function saveEdit(id) {
@@ -167,12 +245,13 @@ export default function DirectMessages({ account }) {
 				</form>
 				{threads.length === 0 && <p className="muted">No conversations yet.</p>}
 				{threads.map((t) => (
-					<button key={t.id} className={"dm-thread" + (t.id === openId ? " active" : "")} onClick={() => setOpenId(t.id)}>
+					<button key={t.id} className={"dm-thread" + (t.id === openId ? " active" : "") + (t.unread ? " unread" : "")} onClick={() => setOpenId(t.id)}>
 						<span className="avatar-dot" style={{ background: colorFor(t.with) }}>{t.with.charAt(0).toUpperCase()}</span>
 						<span>
 							<strong>{t.with}</strong>
 							<small className="muted">{timeAgo(t.lastMessageAt)}</small>
 						</span>
+						{t.unread && <span className="unread-dot" title="New messages" />}
 					</button>
 				))}
 			</aside>
@@ -257,7 +336,14 @@ export default function DirectMessages({ account }) {
 													/>
 												</div>
 											) : (
-												<div className="msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.text || "") }} />
+												m.text && <div className="msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.text) }} />
+											)}
+											{(m.attachments || []).length > 0 && (
+												<div className="attachments">
+													{m.attachments.map((a) => (
+														<Attachment key={a.id} a={a} />
+													))}
+												</div>
 											)}
 											{Object.keys(m.reactions || {}).length > 0 && (
 												<div className="reactions">
@@ -308,7 +394,21 @@ export default function DirectMessages({ account }) {
 									<button type="button" className="text" onClick={() => setReplyTo(null)}>✕</button>
 								</div>
 							)}
+							{pendingFiles.length > 0 && (
+								<div className="pending-files">
+									{pendingFiles.map((f) => (
+										<span key={f.id} className="pending-chip">
+											{f.kind === "voice" ? "🎙 Voice message" : "📎 " + f.name}
+											<button type="button" className="text" onClick={() => setPendingFiles((l) => l.filter((x) => x.id !== f.id))}>✕</button>
+										</span>
+									))}
+								</div>
+							)}
 							<div className="composer-row">
+								<button type="button" className="icon-btn" title="Attach a file (images, video, PDF)" onClick={() => fileRef.current?.click()} disabled={uploading || !!recording}>
+									📎
+								</button>
+								<input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime,application/pdf" onChange={onPickFile} hidden />
 								<textarea
 									value={text}
 									onChange={(e) => setText(e.target.value)}
@@ -318,11 +418,21 @@ export default function DirectMessages({ account }) {
 											send();
 										}
 									}}
-									placeholder={`Message ${conversation.thread.with}`}
+									placeholder={recording ? `Recording… ${recording.seconds}s / ${VOICE_SECONDS}s` : `Message ${conversation.thread.with}`}
 									rows={1}
 									maxLength={2000}
+									disabled={!!recording}
 								/>
-								<button className="primary" type="submit" disabled={!text.trim()}>Send</button>
+								{recording ? (
+									<button type="button" className="button danger" onClick={stopVoice}>Stop and send</button>
+								) : (
+									<button type="button" className="icon-btn" title="Record a voice message (up to 2 minutes)" onClick={startVoice} disabled={uploading}>
+										🎙
+									</button>
+								)}
+								<button className="primary" type="submit" disabled={(!text.trim() && pendingFiles.length === 0) || uploading}>
+									{uploading ? "Uploading…" : "Send"}
+								</button>
 							</div>
 						</form>
 					</>

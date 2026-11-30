@@ -1786,3 +1786,9 @@ a.button { text-decoration: none; display: inline-flex; align-items: center; }
 	.dm { flex-direction: column; height: auto; }
 	.dm-list { width: auto; max-height: 35%; border-right: 0; border-bottom: 1px solid var(--border); }
 }
+
+/* ---------- Direct message unread markers ---------- */
+.dm-button { position: relative; }
+.dm-badge { position: absolute; top: 0; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #f23f43; color: #fff; font-size: 11px; line-height: 16px; text-align: center; font-weight: 600; }
+.dm-thread.unread strong { color: var(--text); font-weight: 700; }
+.unread-dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: #f23f43; align-self: center; }

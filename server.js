@@ -107,9 +107,10 @@ const chat = createChat({
 	rateLimited,
 	sendJson,
 	dataDir: DATA_DIR,
+	dmMember: (threadId, user) => dm.isMember(threadId, user),
 });
 
-// Direct messages. They reuse the chat's word filter, mutes, bans and live connections.
+// Direct messages. They reuse the chat's word filter, mutes, bans, files and live connections.
 const dm = createDm({
 	getDb: () => db,
 	saveDb,
@@ -119,6 +120,8 @@ const dm = createDm({
 	rateLimited,
 	sendJson,
 	notify: chat.notify,
+	claimDmFiles: chat.claimDmFiles,
+	dropFiles: chat.dropFiles,
 	filterText: chat.filterText,
 	mutedUntil: chat.mutedUntil,
 	isBanned: chat.isBanned,
@@ -420,6 +423,7 @@ function deleteUserData(email) {
 	if (db.dm) {
 		const gone = new Set(Object.values(db.dm.threads).filter((t) => t.members.includes(email)).map((t) => t.id));
 		for (const id of gone) delete db.dm.threads[id];
+		for (const m of db.dm.messages) if (gone.has(m.thread)) chat.dropFiles(m.attachments);
 		db.dm.messages = db.dm.messages.filter((m) => !gone.has(m.thread));
 		db.dm.reports = db.dm.reports.filter((r) => !gone.has(r.thread));
 	}

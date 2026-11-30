@@ -167,6 +167,19 @@ export default function App() {
 		};
 	}, [auth]);
 
+	// Conversations with unread direct messages. Checked every 20 seconds, and again when you open or leave Direct messages.
+	const [dmUnread, setDmUnread] = useState(0);
+	useEffect(() => {
+		if (auth !== "ok") return;
+		const check = () =>
+			api("GET", "/api/dm")
+				.then((d) => setDmUnread(d.threads.filter((t) => t.unread).length))
+				.catch(() => {});
+		check();
+		const timer = setInterval(check, 20000);
+		return () => clearInterval(timer);
+	}, [auth, activeInternal]);
+
 	// Counts chat messages that mention you since the chat was last open. Checked every 20 seconds.
 	const [chatUnread, setChatUnread] = useState(0);
 	useEffect(() => {
@@ -625,8 +638,8 @@ export default function App() {
 				<button className="icon-btn" title="Chat" onClick={() => openInternal("chat")}>
 					<Icon name="chat" />
 				</button>
-				<button className="icon-btn" title="Direct messages" onClick={() => openInternal("messages")}>
-					✉
+				<button className="icon-btn dm-button" title={dmUnread ? `Direct messages (${dmUnread} unread)` : "Direct messages"} onClick={() => openInternal("messages")}>
+					✉{dmUnread > 0 && <span className="dm-badge">{dmUnread > 9 ? "9+" : dmUnread}</span>}
 				</button>
 				<button className="icon-btn" title="Extensions" onClick={() => openInternal("extensions")}>
 					<Icon name="extension" />

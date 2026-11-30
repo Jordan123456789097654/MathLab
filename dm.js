@@ -9,7 +9,7 @@ const REPORTS_TO_HIDE = 5;
 const MESSAGE_LIMIT = 300;
 
 export function createDm(ctx) {
-	const { getDb, saveDb, sessionFor, isModerator, accessOf, rateLimited, sendJson, notify, filterText, mutedUntil, isBanned, audit } = ctx;
+	const { getDb, saveDb, sessionFor, isModerator, accessOf, rateLimited, sendJson, notify, filterText, mutedUntil, isBanned, audit, claimDmFiles, dropFiles } = ctx;
 
 	function data() {
 		const db = getDb();
@@ -22,10 +22,10 @@ export function createDm(ctx) {
 	// What a viewer is allowed to see of a direct message.
 	function publicMessage(m, viewer, mod) {
 		if (m.deleted) {
-			return { id: m.id, thread: m.thread, deleted: true, deletedBy: m.deletedBy, author: m.author, createdAt: m.createdAt, editedAt: null, replyTo: null, reactions: {} };
+			return { id: m.id, thread: m.thread, deleted: true, deletedBy: m.deletedBy, author: m.author, createdAt: m.createdAt, editedAt: null, replyTo: null, reactions: {}, attachments: [] };
 		}
 		if (m.hidden && !mod) {
-			return { id: m.id, thread: m.thread, hidden: true, author: m.author, createdAt: m.createdAt, editedAt: null, replyTo: null, reactions: {} };
+			return { id: m.id, thread: m.thread, hidden: true, author: m.author, createdAt: m.createdAt, editedAt: null, replyTo: null, reactions: {}, attachments: [] };
 		}
 		return {
 			id: m.id,
@@ -36,6 +36,7 @@ export function createDm(ctx) {
 			editedAt: m.editedAt,
 			replyTo: m.replyTo,
 			reactions: m.reactions || {},
+			attachments: m.attachments || [],
 			hidden: !!m.hidden,
 			mine: viewer === m.author,
 		};
@@ -50,6 +51,18 @@ export function createDm(ctx) {
 	function memberThread(id, me) {
 		const thread = data().threads[id];
 		return thread && thread.members.includes(me) ? thread : null;
+	}
+
+	// Used by chat.js to decide whether a direct-message file can be read.
+	function isMember(threadId, user) {
+		const thread = data().threads[threadId];
+		return !!thread && thread.members.includes(user);
+	}
+
+	// A conversation has unread messages for someone if the last message came from the other person
+	// after they last opened it.
+	function isUnread(thread, me) {
+		return !!thread.lastMessageBy && thread.lastMessageBy !== me && (thread.lastMessageAt || 0) > ((thread.readAt || {})[me] || 0);
 	}
 
 	function notifyBoth(thread, payload) {
@@ -69,7 +82,7 @@ export function createDm(ctx) {
 			const threads = Object.values(d.threads)
 				.filter((t) => t.members.includes(me))
 				.sort((a, b) => (b.lastMessageAt || b.createdAt) - (a.lastMessageAt || a.createdAt))
-				.map((t) => ({ id: t.id, with: t.members.find((x) => x !== me), lastMessageAt: t.lastMessageAt || t.createdAt }));
+				.map((t) => ({ id: t.id, with: t.members.find((x) => x !== me), lastMessageAt: t.lastMessageAt || t.createdAt, unread: isUnread(t, me) }));
 			return sendJson(res, 200, { threads });
 		}
 
@@ -81,7 +94,7 @@ export function createDm(ctx) {
 			if (accessOf(other) === "pending") return sendJson(res, 403, { error: "That account is waiting for approval." });
 			let thread = threadWith(me, other);
 			if (!thread) {
-				thread = { id: newId(6), members: [me, other].sort(), createdAt: Date.now(), lastMessageAt: 0 };
+				thread = { id: newId(6), members: [me, other].sort(), createdAt: Date.now(), lastMessageAt: 0, lastMessageBy: null, readAt: {} };
 				d.threads[thread.id] = thread;
 				saveDb();
 			}
@@ -97,6 +110,12 @@ export function createDm(ctx) {
 				.filter((m) => m.thread === thread.id)
 				.slice(-MESSAGE_LIMIT)
 				.map((m) => publicMessage(m, me, mod));
+			// Opening a conversation marks it as read for this account.
+			thread.readAt ||= {};
+			if (isUnread(thread, me)) {
+				thread.readAt[me] = Date.now();
+				saveDb();
+			}
 			return sendJson(res, 200, { thread: { id: thread.id, with: thread.members.find((x) => x !== me) }, messages, me, isMod: mod });
 		}
 
@@ -109,7 +128,8 @@ export function createDm(ctx) {
 			if (until) return sendJson(res, 403, { error: "You are muted until " + new Date(until).toLocaleTimeString() + "." });
 			if (rateLimited("dm:" + me, 5, 10 * 1000)) return sendJson(res, 429, { error: "You are sending messages too quickly." });
 			const raw = typeof body?.text === "string" ? body.text.trim() : "";
-			if (raw.length < 1 || raw.length > TEXT_MAX) return sendJson(res, 400, { error: `Messages must be 1 to ${TEXT_MAX} characters.` });
+			const hasFiles = Array.isArray(body?.attachments) && body.attachments.length > 0;
+			if ((raw.length < 1 && !hasFiles) || raw.length > TEXT_MAX) return sendJson(res, 400, { error: `Messages must be 1 to ${TEXT_MAX} characters, or include a file.` });
 
 			let replyTo = null;
 			if (body?.replyTo) {
@@ -117,9 +137,14 @@ export function createDm(ctx) {
 				if (target) replyTo = { id: target.id, author: target.author, text: (target.text || "").slice(0, 120) };
 			}
 			const now = Date.now();
-			const message = { id: newId(6), thread: thread.id, author: me, text: filterText(raw), createdAt: now, editedAt: null, replyTo, reactions: {}, deleted: false, hidden: false };
+			const id = newId(6);
+			const attachments = claimDmFiles(body?.attachments, me, thread.id, id);
+			const message = { id, thread: thread.id, author: me, text: raw ? filterText(raw) : "", createdAt: now, editedAt: null, replyTo, reactions: {}, attachments, deleted: false, hidden: false };
 			d.messages.push(message);
 			thread.lastMessageAt = now;
+			thread.lastMessageBy = me;
+			thread.readAt ||= {};
+			thread.readAt[me] = now;
 			saveDb();
 			notifyBoth(thread, { type: "dm", threadId: thread.id, message: publicMessage(message, null, false) });
 			return sendJson(res, 201, { message: publicMessage(message, me, false) });
@@ -151,6 +176,8 @@ export function createDm(ctx) {
 				message.deleted = true;
 				message.deletedBy = "author";
 				message.text = "";
+				dropFiles(message.attachments);
+				message.attachments = [];
 				saveDb();
 				notifyBoth(thread, { type: "dm-delete", threadId: thread.id, id: message.id, deletedBy: "author" });
 				return sendJson(res, 200, { ok: true });
@@ -216,6 +243,8 @@ export function createDm(ctx) {
 					message.deletedBy = "moderator";
 					message.text = "";
 					message.hidden = false;
+					dropFiles(message.attachments);
+					message.attachments = [];
 					const thread = d.threads[message.thread];
 					if (thread) notifyBoth(thread, { type: "dm-delete", threadId: thread.id, id: message.id, deletedBy: "moderator" });
 				} else {
@@ -232,5 +261,5 @@ export function createDm(ctx) {
 		return sendJson(res, 404, { error: "Not found." });
 	}
 
-	return { handle };
+	return { handle, isMember };
 }

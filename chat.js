@@ -31,7 +31,7 @@ const TIME_ZONE_OFFSET_MS = 4 * 60 * 60 * 1000; // Georgia (UTC+4, no daylight s
 const PRESENCE = ["online", "idle", "dnd", "offline"];
 
 export function createChat(ctx) {
-	const { getDb, saveDb, sessionFor, isModerator, isAdminAccount, audit, rateLimited, sendJson, dataDir } = ctx;
+	const { getDb, saveDb, sessionFor, isModerator, isAdminAccount, audit, rateLimited, sendJson, dataDir, dmMember } = ctx;
 	const clients = new Set(); // { ws, user, status }
 	const statusOf = new Map(); // user -> chosen presence (kept while the server runs)
 	const wss = new WebSocketServer({ noServer: true });
@@ -228,6 +228,8 @@ export function createChat(ctx) {
 		if (req.method === "GET" && pathname.startsWith("/api/chat/files/")) {
 			const file = data().files.find((f) => f.id === pathname.split("/").pop());
 			if (!me || !file || (file.owner !== me && !file.messageId)) return sendJson(res, 404, { error: "That file is not available." });
+			// A file sent in a direct message is only readable by the two people in that conversation.
+			if (file.dmThread && !dmMember(file.dmThread, me)) return sendJson(res, 404, { error: "That file is not available." });
 			let bytes;
 			try {
 				bytes = fs.readFileSync(path.join(dataDir, "uploads", file.id));
@@ -531,6 +533,31 @@ export function createChat(ctx) {
 		return out;
 	}
 
+	// Attaches uploads the sender owns to a direct message. The file is tied to that conversation.
+	function claimDmFiles(ids, owner, threadId, messageId) {
+		if (!Array.isArray(ids)) return [];
+		const out = [];
+		for (const id of ids.slice(0, 4)) {
+			const f = data().files.find((x) => x.id === id && x.owner === owner && !x.messageId);
+			if (!f) continue;
+			f.messageId = messageId;
+			f.dmThread = threadId;
+			out.push(publicFile(f));
+		}
+		return out;
+	}
+
+	// Deletes files from disk and from the file list. Used by direct messages.
+	function dropFiles(list) {
+		const c = data();
+		for (const att of list || []) {
+			c.files = c.files.filter((f) => f.id !== att.id);
+			try {
+				fs.unlinkSync(path.join(dataDir, "uploads", att.id));
+			} catch {}
+		}
+	}
+
 	// Deletes a message's files from disk and from the file list.
 	function removeFilesOf(message) {
 		const c = data();
@@ -578,6 +605,8 @@ export function createChat(ctx) {
 		wss,
 		purge: (by, note) => purge(by, note),
 		notify,
+		claimDmFiles,
+		dropFiles,
 		filterText: applyWordFilter,
 		mutedUntil: chatMuted,
 		isBanned,
