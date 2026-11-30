@@ -1,0 +1,165 @@
+import { useState } from "react";
+import { Icon } from "./Icons.jsx";
+
+// Reads a bookmarks file exported by a browser (the standard "Bookmarks" HTML format).
+export function parseBookmarksHtml(text) {
+	const doc = new DOMParser().parseFromString(text, "text/html");
+	const found = [];
+	const seen = new Set();
+
+	function walk(list, folder) {
+		for (const child of Array.from(list.children)) {
+			if (child.tagName === "DT") {
+				const heading = child.querySelector(":scope > h3");
+				const anchor = child.querySelector(":scope > a");
+				if (heading) {
+					const sub = child.querySelector(":scope > dl");
+					if (sub) walk(sub, heading.textContent.trim() || folder);
+				} else if (anchor && /^https?:/i.test(anchor.getAttribute("href") || "")) {
+					const url = anchor.getAttribute("href");
+					if (!seen.has(url)) {
+						seen.add(url);
+						found.push({ title: anchor.textContent.trim() || url, url, folder });
+					}
+				}
+			} else if (child.tagName === "DL") {
+				walk(child, folder);
+			}
+		}
+	}
+
+	const root = doc.querySelector("dl");
+	if (root) walk(root, "");
+	return found;
+}
+
+// Bookmark manager: folders, drag to reorder, and import.
+export function BookmarkManager({ state, onChange, setStatus }) {
+	const [dragIndex, setDragIndex] = useState(null);
+	const [newFolder, setNewFolder] = useState("");
+	const folders = [...new Set(state.bookmarks.map((b) => b.folder || "").filter(Boolean))].sort();
+
+	function move(from, to) {
+		if (from === null || from === to) return;
+		onChange((draft) => {
+			const [item] = draft.bookmarks.splice(from, 1);
+			draft.bookmarks.splice(to, 0, item);
+		});
+	}
+
+	function importFile(event) {
+		const file = event.target.files[0];
+		if (!file) return;
+		file.text().then((text) => {
+			const found = parseBookmarksHtml(text);
+			if (found.length === 0) {
+				setStatus("No bookmarks found in that file.");
+				return;
+			}
+			onChange((draft) => {
+				const known = new Set(draft.bookmarks.map((b) => b.url));
+				for (const item of found) if (!known.has(item.url)) draft.bookmarks.push(item);
+			});
+			setStatus(`Imported ${found.length} bookmarks.`);
+		});
+	}
+
+	return (
+		<div>
+			<div className="bookmark-tools">
+				<input className="search-field" type="text" placeholder="New folder name" value={newFolder} onChange={(e) => setNewFolder(e.target.value)} />
+				<label className="button file-button">
+					Import bookmarks (.html)
+					<input type="file" accept=".html,.htm,text/html" onChange={importFile} hidden />
+				</label>
+			</div>
+
+			{state.bookmarks.length === 0 && <p className="empty-note">No bookmarks yet. Click the star in the address bar, or import a file.</p>}
+
+			{state.bookmarks.map((b, index) => (
+				<div
+					key={b.url + index}
+					className={"list-row bookmark-row" + (dragIndex === index ? " dragging" : "")}
+					draggable
+					onDragStart={() => setDragIndex(index)}
+					onDragOver={(e) => e.preventDefault()}
+					onDrop={(e) => {
+						e.preventDefault();
+						move(dragIndex, index);
+						setDragIndex(null);
+					}}
+					onDragEnd={() => setDragIndex(null)}
+				>
+					<span className="drag-handle" title="Drag to reorder">⋮⋮</span>
+					<span className="what">
+						<span>{b.title || b.url}</span>
+						<small>{b.url}</small>
+					</span>
+					<span className="row-actions">
+						<select
+							value={b.folder || ""}
+							onChange={(e) => onChange((draft) => (draft.bookmarks[index].folder = e.target.value))}
+							aria-label="Folder"
+						>
+							<option value="">No folder</option>
+							{[...folders, ...(newFolder.trim() && !folders.includes(newFolder.trim()) ? [newFolder.trim()] : [])].map((f) => (
+								<option key={f} value={f}>
+									{f}
+								</option>
+							))}
+						</select>
+						<button className="icon-btn" title="Remove bookmark" onClick={() => onChange((draft) => draft.bookmarks.splice(index, 1))}>
+							<Icon name="trash" size={16} />
+						</button>
+					</span>
+				</div>
+			))}
+		</div>
+	);
+}
+
+// The bar under the address bar: bookmarks (when shown), and the chat button, always.
+export function BookmarkBar({ bookmarks, showBookmarks, onOpen, chatUnread, chatActive, onChat }) {
+	const [openFolder, setOpenFolder] = useState(null);
+	const loose = bookmarks.filter((b) => !b.folder);
+	const folders = [...new Set(bookmarks.map((b) => b.folder).filter(Boolean))];
+
+	return (
+		<div id="bookmarks">
+			{showBookmarks && loose.map((b) => (
+				<button key={b.url} className="bookmark" title={b.url} onClick={() => onOpen(b.url)}>
+					{b.title || b.url}
+				</button>
+			))}
+			{showBookmarks && folders.map((folder) => (
+				<div key={folder} className="bookmark-folder">
+					<button className="bookmark" onClick={() => setOpenFolder(openFolder === folder ? null : folder)}>
+						📁 {folder}
+					</button>
+					{openFolder === folder && (
+						<div className="bookmark-menu" onMouseLeave={() => setOpenFolder(null)}>
+							{bookmarks
+								.filter((b) => b.folder === folder)
+								.map((b) => (
+									<button
+										key={b.url}
+										onClick={() => {
+											setOpenFolder(null);
+											onOpen(b.url);
+										}}
+									>
+										{b.title || b.url}
+									</button>
+								))}
+						</div>
+					)}
+				</div>
+			))}
+			<button className={"bookmark-chat" + (chatActive ? " active" : "")} title="Global chat" onClick={onChat}>
+				<Icon name="chat" size={16} />
+				<span>Chat</span>
+				{chatUnread > 0 && <span className="chat-badge">{chatUnread > 99 ? "99+" : chatUnread}</span>}
+			</button>
+		</div>
+	);
+}

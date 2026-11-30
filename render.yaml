@@ -1,0 +1,25 @@
+# Render blueprint. Connect the repo in Render: New > Blueprint.
+# Persistent disks need a paid instance type, which is what keeps accounts and saved data across deploys.
+services:
+  - type: web
+    name: mathlab
+    runtime: node
+    plan: starter
+    buildCommand: npm install && npm --prefix web install && npm --prefix web run build
+    startCommand: npm start
+    healthCheckPath: /
+    disk:
+      name: mathlab-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATA_DIR
+        value: /var/data
+      - key: PUBLIC_ORIGIN
+        sync: false   # the https address Render gives you, e.g. https://mathlab-xxxx.onrender.com
+      - key: ADMIN_USERNAMES
+        sync: false   # comma-separated usernames that get admin rights

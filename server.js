@@ -1,0 +1,1038 @@
+// MathLab server.
+//  - serves ./public
+//  - Wisp endpoint at /wisp/ (the proxy's network path)
+//  - accounts: username and password, sessions you can review and revoke
+//  - community extensions: anyone signed in can publish; users install them per account
+//  - site icons, fetched by the server so the browser never contacts the site
+//  - admin panel for ADMIN_EMAILS (default: jordanedanield13@gmail.com)
+//
+// Local:  npm start            (127.0.0.1:8091, codes print in this terminal)
+// Render: see render.yaml      (RESEND_API_KEY, RESEND_FROM, PUBLIC_ORIGIN, DATA_DIR, ADMIN_EMAILS)
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import dns from "node:dns";
+import net from "node:net";
+import { fileURLToPath } from "node:url";
+import { server as wisp } from "@mercuryworkshop/wisp-js/server";
+import { createChat } from "./chat.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(__dirname, "public");
+const PORT = Number(process.env.PORT) || 8091;
+const HOST = process.env.HOST || "127.0.0.1";
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const DB_FILE = path.join(DATA_DIR, "db.json");
+const PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || "").replace(/\/$/, "");
+const SECURE_COOKIES = PUBLIC_ORIGIN.startsWith("https://");
+const ALLOWED_ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`, PUBLIC_ORIGIN].filter(Boolean));
+const ADMIN_EMAILS = (process.env.ADMIN_USERNAMES || "jordanedanield13@gmail.com")
+	.split(",")
+	.map((s) => s.trim().toLowerCase())
+	.filter(Boolean);
+
+const CODE_TTL_MS = 10 * 60 * 1000;
+const CODE_COOLDOWN_MS = 30 * 1000;
+const MAX_CODE_ATTEMPTS = 5;
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_TOUCH_MS = 10 * 60 * 1000;
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_CODE_BYTES = 100 * 1024;
+const MAX_ICON_BYTES = 100 * 1024;
+const SESSION_COOKIE = "sj_session";
+const ALLOWED_PERMISSIONS = ["run-script", "inject-css", "storage"];
+const HOST_RE = /^(\*|[a-z0-9-]+(\.[a-z0-9-]+)+)$/i;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const TYPES = {
+	".html": "text/html; charset=utf-8",
+	".js": "application/javascript; charset=utf-8",
+	".mjs": "application/javascript; charset=utf-8",
+	".wasm": "application/wasm",
+	".css": "text/css; charset=utf-8",
+	".json": "application/json",
+	".map": "application/json",
+	".png": "image/png",
+	".svg": "image/svg+xml",
+	".ico": "image/x-icon",
+};
+
+// ---------- storage ----------
+
+function loadDb() {
+	try {
+		const parsed = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
+		return {
+			users: parsed.users || {},
+			codes: parsed.codes || {},
+			sessions: parsed.sessions || {},
+			extensions: parsed.extensions || {},
+			reports: parsed.reports || [],
+			audit: parsed.audit || [],
+			signIns: parsed.signIns || [],
+			feedback: parsed.feedback || [],
+			contacts: parsed.contacts || [],
+			config: { ...defaultConfig(), ...(parsed.config || {}) },
+		};
+	} catch {
+		return { users: {}, codes: {}, sessions: {}, extensions: {}, reports: [], audit: [], signIns: [], feedback: [], contacts: [], config: defaultConfig() };
+	}
+}
+
+function defaultConfig() {
+	return { signupMode: "open", invites: [], maintenance: false, announcement: "", limits: { loginPer15Min: 30 } };
+}
+
+let db = loadDb();
+
+// Global chat. It receives the database and helpers it needs from here.
+const chat = createChat({
+	getDb: () => db,
+	saveDb,
+	sessionFor,
+	isModerator: (name) => isAdminAccount(name) || db.users[name]?.role === "mod",
+	isAdminAccount,
+	audit,
+	rateLimited,
+	sendJson,
+	dataDir: DATA_DIR,
+});
+
+function saveDb() {
+	fs.mkdirSync(DATA_DIR, { recursive: true });
+	const tmp = DB_FILE + ".tmp";
+	fs.writeFileSync(tmp, JSON.stringify(db));
+	fs.renameSync(tmp, DB_FILE);
+}
+
+function sha256(text) {
+	return crypto.createHash("sha256").update(text).digest("hex");
+}
+
+function safeEqual(a, b) {
+	const x = Buffer.from(a);
+	const y = Buffer.from(b);
+	return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+function pruneExpired() {
+	const now = Date.now();
+	for (const [key, session] of Object.entries(db.sessions)) {
+		if (session.expires < now) delete db.sessions[key];
+	}
+	for (const [key, code] of Object.entries(db.codes)) {
+		if (code.expires < now) delete db.codes[key];
+	}
+	db.signIns = db.signIns.filter((t) => now - t < 30 * 24 * 60 * 60 * 1000);
+}
+
+function audit(actor, action, target = "") {
+	db.audit.unshift({ at: Date.now(), actor, action, target });
+	if (db.audit.length > 500) db.audit.length = 500;
+}
+
+// ---------- rate limiting (in memory) ----------
+
+const windows = new Map();
+
+function rateLimited(key, max, windowMs) {
+	const now = Date.now();
+	let entry = windows.get(key);
+	if (!entry || entry.reset < now) {
+		entry = { count: 0, reset: now + windowMs };
+		windows.set(key, entry);
+	}
+	entry.count++;
+	if (windows.size > 10000) windows.clear();
+	return entry.count > max;
+}
+
+function clientIp(req) {
+	const forwarded = req.headers["x-forwarded-for"];
+	if (typeof forwarded === "string" && forwarded.length) return forwarded.split(",")[0].trim();
+	return req.socket.remoteAddress || "unknown";
+}
+
+// ---------- email (Resend) ----------
+
+
+
+// ---------- HTTP helpers ----------
+
+function sendJson(res, status, body, headers = {}) {
+	res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers });
+	res.end(JSON.stringify(body));
+}
+
+function readBody(req, limit = MAX_BODY_BYTES) {
+	return new Promise((resolve, reject) => {
+		let size = 0;
+		const chunks = [];
+		req.on("data", (chunk) => {
+			size += chunk.length;
+			if (size > limit) {
+				reject(new Error("Request body is too large."));
+				req.destroy();
+				return;
+			}
+			chunks.push(chunk);
+		});
+		req.on("end", () => {
+			if (chunks.length === 0) return resolve(null);
+			try {
+				resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+			} catch {
+				reject(new Error("Invalid JSON."));
+			}
+		});
+		req.on("error", reject);
+	});
+}
+
+function parseCookies(header) {
+	const out = {};
+	for (const part of (header || "").split(";")) {
+		const index = part.indexOf("=");
+		if (index === -1) continue;
+		out[part.slice(0, index).trim()] = decodeURIComponent(part.slice(index + 1).trim());
+	}
+	return out;
+}
+
+function isSuspended(email) {
+	return !!db.users[email]?.suspended;
+}
+
+// Returns the signed-in session for this request, with its key, or null.
+function sessionFor(req) {
+	const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
+	if (!token) return null;
+	const key = sha256(token);
+	const session = db.sessions[key];
+	if (!session || session.expires < Date.now() || isSuspended(session.email)) return null;
+	if (Date.now() - (session.lastSeen || 0) > SESSION_TOUCH_MS) {
+		session.lastSeen = Date.now();
+		saveDb();
+	}
+	return { key, ...session, isAdmin: isAdminAccount(session.email), status: accessOf(session.email) };
+}
+
+function cookieFlags() {
+	return `HttpOnly; SameSite=Strict; Path=/${SECURE_COOKIES ? "; Secure" : ""}`;
+}
+
+// Rejects cross-site writes. Our own pages always send a matching Origin header.
+function isAllowedWrite(req) {
+	const origin = req.headers.origin;
+	if (!origin) return true;
+	return ALLOWED_ORIGINS.has(origin);
+}
+
+
+function normalizeUsername(value) {
+	if (typeof value !== "string") return null;
+	const name = value.trim().toLowerCase();
+	return /^[a-z0-9_]{3,20}$/.test(name) ? name : null;
+}
+
+// Passwords are stored as salted scrypt hashes, never in plain text.
+function hashPassword(password) {
+	const salt = crypto.randomBytes(16).toString("hex");
+	return { salt, hash: crypto.scryptSync(password, salt, 64).toString("hex") };
+}
+
+function checkPassword(password, record) {
+	if (!record || !record.salt || !record.hash) return false;
+	const hash = crypto.scryptSync(password, record.salt, 64).toString("hex");
+	return safeEqual(hash, record.hash);
+}
+
+function randomPassword() {
+	return crypto.randomBytes(9).toString("base64url");
+}
+
+function isAdminAccount(name) {
+	return db.users[name]?.role === "admin" || ADMIN_EMAILS.includes(name);
+}
+
+// Accounts are "approved" unless an admin has not yet accepted them. Admins are always approved.
+function accessOf(name) {
+	if (isAdminAccount(name)) return "approved";
+	return db.users[name]?.status === "pending" ? "pending" : "approved";
+}
+
+// Creates a session for this device and returns the cookie to send back.
+function startSession(name, req) {
+	const token = crypto.randomBytes(32).toString("base64url");
+	const now = Date.now();
+	db.sessions[sha256(token)] = {
+		email: name,
+		createdAt: now,
+		lastSeen: now,
+		expires: now + SESSION_TTL_MS,
+		device: describeDevice(req.headers["user-agent"]),
+		ip: clientIp(req),
+	};
+	return `${SESSION_COOKIE}=${token}; ${cookieFlags()}; Max-Age=${SESSION_TTL_MS / 1000}`;
+}
+
+// A short, readable description of a browser, for the session list.
+function describeDevice(ua = "") {
+	const browser = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
+	const os = /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "Unknown OS";
+	return `${browser} on ${os}`;
+}
+
+// ---------- site icons ----------
+
+// Icon cache: host -> { value, expires }.
+const faviconCache = new Map();
+const FAVICON_TTL_MS = 24 * 60 * 60 * 1000;
+
+function isPrivateAddress(ip) {
+	return (
+		/^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(ip) ||
+		ip === "::1" ||
+		/^(fc|fd|fe80)/i.test(ip)
+	);
+}
+
+async function getFavicon(host) {
+	const cached = faviconCache.get(host);
+	if (cached && cached.expires > Date.now()) return cached.value;
+
+	let value = null;
+	try {
+		const { address } = await dns.promises.lookup(host);
+		if (!isPrivateAddress(address)) {
+			const res = await fetch(`https://${host}/favicon.ico`, { redirect: "follow", signal: AbortSignal.timeout(5000) });
+			const type = res.headers.get("content-type") || "";
+			if (res.ok && type.startsWith("image/")) {
+				const body = Buffer.from(await res.arrayBuffer());
+				if (body.length > 0 && body.length <= MAX_ICON_BYTES) value = { type, body };
+			}
+		}
+	} catch {}
+
+	if (faviconCache.size > 500) faviconCache.clear();
+	faviconCache.set(host, { value, expires: Date.now() + FAVICON_TTL_MS });
+	return value;
+}
+
+// ---------- extensions ----------
+
+// Validates a submitted extension. Returns { error } or { value }.
+function validateExtension(input) {
+	if (!input || typeof input !== "object") return { error: "Send an extension object." };
+
+	const name = typeof input.name === "string" ? input.name.trim() : "";
+	if (name.length < 1 || name.length > 60) return { error: "Name must be 1 to 60 characters." };
+
+	const description = typeof input.description === "string" ? input.description.trim() : "";
+	if (description.length > 300) return { error: "Description must be 300 characters or fewer." };
+
+	const version = typeof input.version === "string" ? input.version.trim() : "";
+	if (!/^\d+(\.\d+){0,2}$/.test(version)) return { error: "Version must look like 1.0 or 1.2.3." };
+
+	const changelog = typeof input.changelog === "string" ? input.changelog.trim().slice(0, 1000) : "";
+
+	const matches = Array.isArray(input.matches) ? input.matches.map((m) => String(m).trim().toLowerCase()) : [];
+	if (matches.length < 1 || matches.length > 20) return { error: "Add between 1 and 20 sites to match." };
+	for (const host of matches) {
+		if (!HOST_RE.test(host)) return { error: `"${host}" is not a valid site. Use a domain like youtube.com, or * for all sites.` };
+	}
+
+	const permissions = Array.isArray(input.permissions) ? input.permissions : [];
+	for (const permission of permissions) {
+		if (!ALLOWED_PERMISSIONS.includes(permission)) return { error: `Unknown permission "${permission}".` };
+	}
+
+	const js = typeof input.js === "string" ? input.js : "";
+	const css = typeof input.css === "string" ? input.css : "";
+	if (Buffer.byteLength(js) + Buffer.byteLength(css) > MAX_CODE_BYTES) return { error: "Code is too large (100 KB limit)." };
+	if (js && !permissions.includes("run-script")) return { error: "Scripts need the run-script permission." };
+	if (css && !permissions.includes("inject-css")) return { error: "Styles need the inject-css permission." };
+	if (!js && !css) return { error: "Add some JavaScript or CSS." };
+
+	return {
+		value: {
+			name,
+			description,
+			version,
+			changelog,
+			matches: [...new Set(matches)],
+			permissions: [...new Set(permissions)],
+			js,
+			css,
+		},
+	};
+}
+
+function publicExtension(ext) {
+	return {
+		id: ext.id,
+		name: ext.name,
+		description: ext.description,
+		version: ext.version,
+		changelog: ext.changelog || "",
+		author: ext.author,
+		matches: ext.matches,
+		permissions: ext.permissions,
+		updatedAt: ext.updatedAt,
+	};
+}
+
+function deleteUserData(email) {
+	delete db.users[email];
+	delete db.codes[email];
+	for (const [key, value] of Object.entries(db.sessions)) {
+		if (value.email === email) delete db.sessions[key];
+	}
+	for (const [id, ext] of Object.entries(db.extensions)) {
+		if (ext.author === email) delete db.extensions[id];
+	}
+}
+
+// ---------- API ----------
+
+async function handleApi(req, res, pathname) {
+	if (req.method !== "GET" && !isAllowedWrite(req)) {
+		return sendJson(res, 403, { error: "Cross-origin request blocked." });
+	}
+
+	if (req.method === "POST" && pathname === "/api/chat/upload") {
+		return chat.handleUpload(req, res);
+	}
+
+	let body = null;
+	if (req.method === "POST" || req.method === "PUT") {
+		try {
+			body = await readBody(req, MAX_CODE_BYTES + 64 * 1024);
+		} catch (err) {
+			return sendJson(res, 400, { error: err.message });
+		}
+	}
+
+	pruneExpired();
+	const OPEN_ROUTES = ["/api/config", "/api/auth/login", "/api/auth/signup", "/api/contact"];
+	const PENDING_ROUTES = [/^\/api\/contact(\/.*)?$/, /^\/api\/me$/, /^\/api\/auth\/logout$/, /^\/api\/auth\/password$/, /^\/api\/sessions(\/.*)?$/, /^\/api\/account$/];
+	if (!OPEN_ROUTES.includes(pathname)) {
+		const gate = sessionFor(req);
+		if (!gate) return sendJson(res, 401, { error: "Sign in to use MathLab." });
+		if (gate.status === "pending" && !PENDING_ROUTES.some((r) => r.test(pathname))) {
+			return sendJson(res, 403, { error: "Your account is waiting for approval.", status: "pending" });
+		}
+	}
+
+	const ip = clientIp(req);
+	const url = new URL(req.url, "http://x");
+
+	if (pathname.startsWith("/api/chat")) {
+		const handled = await chat.handle(req, res, pathname, body);
+		if (handled !== false) return;
+	}
+
+	// ----- site icons (public, so signed-out users see real icons too) -----
+
+	if (req.method === "GET" && pathname === "/api/favicon") {
+		if (rateLimited("favicon:" + ip, 300, 60 * 1000)) return sendJson(res, 429, { error: "Slow down." });
+		const host = (url.searchParams.get("host") || "").toLowerCase();
+		if (!HOST_RE.test(host) || host === "*" || net.isIP(host)) return sendJson(res, 400, { error: "Bad host." });
+		const icon = await getFavicon(host);
+		if (!icon) return sendJson(res, 404, { error: "No icon." });
+		res.writeHead(200, { "Content-Type": icon.type, "Cache-Control": "public, max-age=86400" });
+		return res.end(icon.body);
+	}
+
+	if (req.method === "GET" && pathname === "/api/config") {
+		return sendJson(res, 200, { announcement: db.config.announcement, maintenance: db.config.maintenance });
+	}
+
+	if (req.method === "POST" && pathname === "/api/feedback") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Sign in to send feedback." });
+		const message = typeof body?.message === "string" ? body.message.trim() : "";
+		if (message.length < 3 || message.length > 1000) return sendJson(res, 400, { error: "Feedback must be 3 to 1000 characters." });
+		db.feedback.push({ id: crypto.randomBytes(4).toString("hex"), from: session.email, message, createdAt: Date.now() });
+		if (db.feedback.length > 1000) db.feedback.splice(0, db.feedback.length - 1000);
+		saveDb();
+		return sendJson(res, 201, { ok: true });
+	}
+
+// ----- accounts: username and password -----
+
+	if (req.method === "POST" && pathname === "/api/auth/signup") {
+		if (rateLimited("signup:" + ip, 5, 60 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many sign-ups from this network. Try again later." });
+		}
+		if (db.config.maintenance) return sendJson(res, 503, { error: "MathLab is down for maintenance. Try again later." });
+		const name = normalizeUsername(body?.username);
+		if (!name) return sendJson(res, 400, { error: "Usernames are 3 to 20 characters: letters, numbers and underscores." });
+		const password = typeof body?.password === "string" ? body.password : "";
+		if (password.length < 8 || password.length > 128) return sendJson(res, 400, { error: "Passwords must be 8 to 128 characters." });
+		if (db.users[name]) return sendJson(res, 409, { error: "That username is already taken." });
+
+		let invite = null;
+		if (db.config.signupMode === "invite") {
+			const code = typeof body?.inviteCode === "string" ? body.inviteCode.trim().toLowerCase() : "";
+			invite = db.config.invites.find((i) => i.code === code && !i.usedBy);
+			if (!invite) return sendJson(res, 403, { error: "Sign-ups need a valid invite code." });
+		}
+
+		const now = Date.now();
+		db.users[name] = { email: name, createdAt: now, lastSignInAt: now, state: null, password: hashPassword(password), status: isAdminAccount(name) ? "approved" : "pending" };
+		if (invite) invite.usedBy = name;
+		db.signIns.push(now);
+		audit(name, "account-created", ip);
+		saveDb();
+		return sendJson(res, 201, { email: name, username: name, isAdmin: isAdminAccount(name), status: accessOf(name) }, { "Set-Cookie": startSession(name, req) });
+	}
+
+	if (req.method === "POST" && pathname === "/api/auth/login") {
+		if (rateLimited("login:" + ip, db.config.limits?.loginPer15Min ?? 30, 15 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many attempts from this network. Try again in 15 minutes." });
+		}
+		const name = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
+		const password = typeof body?.password === "string" ? body.password : "";
+		if (!name || !password) return sendJson(res, 400, { error: "Enter your username and password." });
+		if (rateLimited("login-user:" + name, 10, 15 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many attempts for this account. Try again in 15 minutes." });
+		}
+		const user = db.users[name];
+		if (!user || !checkPassword(password, user.password)) {
+			return sendJson(res, 401, { error: "Wrong username or password." });
+		}
+		if (user.suspended) return sendJson(res, 403, { error: "This account has been suspended." });
+		const admin = isAdminAccount(name);
+		if (db.config.maintenance && !admin) return sendJson(res, 503, { error: "MathLab is down for maintenance. Try again later." });
+
+		const now = Date.now();
+		user.lastSignInAt = now;
+		db.signIns.push(now);
+		audit(name, "sign-in", ip);
+		saveDb();
+		return sendJson(res, 200, { email: name, username: name, isAdmin: admin, status: accessOf(name) }, { "Set-Cookie": startSession(name, req) });
+	}
+
+	if (req.method === "POST" && pathname === "/api/auth/logout") {
+		const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
+		if (token) {
+			delete db.sessions[sha256(token)];
+			saveDb();
+		}
+		return sendJson(res, 200, { ok: true }, { "Set-Cookie": `${SESSION_COOKIE}=; ${cookieFlags()}; Max-Age=0` });
+	}
+
+	if (req.method === "POST" && pathname === "/api/auth/password") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const user = db.users[session.email];
+		if (!checkPassword(typeof body?.current === "string" ? body.current : "", user.password)) {
+			return sendJson(res, 401, { error: "Your current password is wrong." });
+		}
+		const next = typeof body?.next === "string" ? body.next : "";
+		if (next.length < 8 || next.length > 128) return sendJson(res, 400, { error: "New passwords must be 8 to 128 characters." });
+		user.password = hashPassword(next);
+		for (const [key, s] of Object.entries(db.sessions)) {
+			if (s.email === session.email && key !== session.key) delete db.sessions[key];
+		}
+		audit(session.email, "password-changed", "");
+		saveDb();
+		return sendJson(res, 200, { ok: true });
+	}
+
+	// ----- contact threads: a user writes in, admins reply, the user can answer back -----
+
+	if (req.method === "POST" && pathname === "/api/contact") {
+		if (rateLimited("contact:" + ip, 10, 60 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "You have sent several messages recently. Please try again later." });
+		}
+		const text = typeof body?.message === "string" ? body.message.trim() : "";
+		if (text.length < 10 || text.length > 2000) return sendJson(res, 400, { error: "Messages must be 10 to 2000 characters." });
+		const session = sessionFor(req);
+		const name = session ? session.email : typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
+		if (!name || !db.users[name]) return sendJson(res, 400, { error: "Enter the username of your account." });
+		const now = Date.now();
+		const thread = {
+			id: crypto.randomBytes(5).toString("hex"),
+			user: name,
+			subject: typeof body?.subject === "string" ? body.subject.trim().slice(0, 120) : "",
+			status: "open",
+			createdAt: now,
+			updatedAt: now,
+			unreadForUser: false,
+			unreadForAdmin: true,
+			messages: [{ from: "user", author: name, text, at: now }],
+		};
+		db.contacts.unshift(thread);
+		audit(name, "contact-opened", thread.id);
+		saveDb();
+		return sendJson(res, 201, { ok: true, id: thread.id });
+	}
+
+	if (req.method === "GET" && pathname === "/api/contact") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Sign in to see your messages." });
+		const threads = db.contacts.filter((t) => t.user === session.email);
+		for (const t of threads) t.unreadForUser = false;
+		saveDb();
+		return sendJson(res, 200, { threads });
+	}
+
+	const userReplyMatch = pathname.match(/^\/api\/contact\/([a-f0-9]{10})\/reply$/);
+	if (req.method === "POST" && userReplyMatch) {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Sign in first." });
+		const thread = db.contacts.find((t) => t.id === userReplyMatch[1] && t.user === session.email);
+		if (!thread) return sendJson(res, 404, { error: "That conversation no longer exists." });
+		const text = typeof body?.text === "string" ? body.text.trim() : "";
+		if (text.length < 1 || text.length > 2000) return sendJson(res, 400, { error: "Replies must be 1 to 2000 characters." });
+		const now = Date.now();
+		thread.messages.push({ from: "user", author: session.email, text, at: now });
+		thread.unreadForAdmin = true;
+		thread.status = "open";
+		thread.updatedAt = now;
+		saveDb();
+		return sendJson(res, 201, { ok: true });
+	}
+
+	// ----- sessions -----
+
+	if (req.method === "GET" && pathname === "/api/sessions") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const list = Object.entries(db.sessions)
+			.filter(([, s]) => s.email === session.email)
+			.map(([key, s]) => ({
+				id: key.slice(0, 16),
+				current: key === session.key,
+				device: s.device || "Unknown device",
+				createdAt: s.createdAt || 0,
+				lastSeen: s.lastSeen || 0,
+			}))
+			.sort((a, b) => b.lastSeen - a.lastSeen);
+		return sendJson(res, 200, { sessions: list });
+	}
+
+	if (req.method === "POST" && pathname === "/api/sessions/revoke-others") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		for (const [key, s] of Object.entries(db.sessions)) {
+			if (s.email === session.email && key !== session.key) delete db.sessions[key];
+		}
+		saveDb();
+		return sendJson(res, 200, { ok: true });
+	}
+
+	const sessionMatch = pathname.match(/^\/api\/sessions\/([a-f0-9]{16})$/);
+	if (req.method === "DELETE" && sessionMatch) {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const key = Object.keys(db.sessions).find((k) => k.startsWith(sessionMatch[1]) && db.sessions[k].email === session.email);
+		if (!key) return sendJson(res, 404, { error: "That session no longer exists." });
+		delete db.sessions[key];
+		saveDb();
+		return sendJson(res, 200, { ok: true });
+	}
+
+	// ----- saved state -----
+
+	if (pathname === "/api/state") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const user = db.users[session.email];
+
+		if (req.method === "GET") return sendJson(res, 200, { state: user.state });
+		if (req.method === "PUT") {
+			if (!body || typeof body.state !== "object" || Array.isArray(body.state)) {
+				return sendJson(res, 400, { error: "Expected a state object." });
+			}
+			user.state = body.state;
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+	}
+
+	// ----- account deletion -----
+
+	if (req.method === "DELETE" && pathname === "/api/account") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		deleteUserData(session.email);
+		audit(session.email, "account-deleted-by-user", session.email);
+		saveDb();
+		return sendJson(res, 200, { ok: true }, { "Set-Cookie": `${SESSION_COOKIE}=; ${cookieFlags()}; Max-Age=0` });
+	}
+
+	// ----- community extensions -----
+
+	if (req.method === "GET" && pathname === "/api/extensions") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Sign in to browse extensions." });
+		const list = Object.values(db.extensions)
+			.filter((ext) => !db.users[ext.author]?.suspended)
+			.sort((a, b) => b.updatedAt - a.updatedAt)
+			.map(publicExtension);
+		return sendJson(res, 200, { extensions: list });
+	}
+
+	if (req.method === "POST" && pathname === "/api/extensions") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Sign in to publish extensions." });
+		const result = validateExtension(body);
+		if (result.error) return sendJson(res, 400, { error: result.error });
+
+		const id = crypto.randomBytes(6).toString("hex");
+		const now = Date.now();
+		db.extensions[id] = { id, author: session.email, createdAt: now, updatedAt: now, ...result.value };
+		saveDb();
+		return sendJson(res, 201, { extension: db.extensions[id] });
+	}
+
+	const extMatch = pathname.match(/^\/api\/extensions\/([a-f0-9]{12})$/);
+	if (extMatch) {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Sign in first." });
+		const id = extMatch[1];
+		const ext = db.extensions[id];
+		if (!ext) return sendJson(res, 404, { error: "That extension no longer exists." });
+
+		if (req.method === "GET") return sendJson(res, 200, { extension: ext });
+		if (req.method === "PUT" || req.method === "DELETE") {
+			if (ext.author !== session.email && !session.isAdmin) {
+				return sendJson(res, 403, { error: "Only the author can change this extension." });
+			}
+			if (req.method === "DELETE") {
+				delete db.extensions[id];
+				audit(session.email, "extension-deleted", ext.name);
+				saveDb();
+				return sendJson(res, 200, { ok: true });
+			}
+			const result = validateExtension(body);
+			if (result.error) return sendJson(res, 400, { error: result.error });
+			Object.assign(ext, result.value, { updatedAt: Date.now() });
+			saveDb();
+			return sendJson(res, 200, { extension: ext });
+		}
+	}
+
+	const reportMatch = pathname.match(/^\/api\/extensions\/([a-f0-9]{12})\/report$/);
+	if (req.method === "POST" && reportMatch) {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Sign in to report." });
+		const id = reportMatch[1];
+		if (!db.extensions[id]) return sendJson(res, 404, { error: "That extension no longer exists." });
+		const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+		if (!reason) return sendJson(res, 400, { error: "Give a short reason." });
+		db.reports.push({ id: crypto.randomBytes(4).toString("hex"), extensionId: id, reporter: session.email, reason, createdAt: Date.now(), status: "open" });
+		saveDb();
+		return sendJson(res, 201, { ok: true });
+	}
+
+	// ----- admin (every request is checked on the server) -----
+
+	if (pathname.startsWith("/api/admin/")) {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		if (!session.isAdmin) return sendJson(res, 403, { error: "Admins only." });
+		const actor = session.email;
+
+		if (req.method === "GET" && pathname === "/api/admin/config") {
+			return sendJson(res, 200, { config: db.config });
+		}
+
+		if (req.method === "PUT" && pathname === "/api/admin/config") {
+			const cfg = db.config;
+			if (body?.signupMode !== undefined) {
+				if (!["open", "invite"].includes(body.signupMode)) return sendJson(res, 400, { error: "Sign-up mode must be open or invite." });
+				cfg.signupMode = body.signupMode;
+			}
+			if (Array.isArray(body?.invited)) {
+				// Invite codes are managed by their own endpoints.
+			}
+			if (body?.limits && typeof body.limits === "object") {
+				const n = Number(body.limits.loginPer15Min);
+				if (Number.isFinite(n) && n >= 5 && n <= 1000) cfg.limits = { ...(cfg.limits || {}), loginPer15Min: Math.round(n) };
+			}
+			if (typeof body?.maintenance === "boolean") cfg.maintenance = body.maintenance;
+			if (typeof body?.announcement === "string") cfg.announcement = body.announcement.trim().slice(0, 300);
+			audit(actor, "settings-changed", `signup=${cfg.signupMode}, maintenance=${cfg.maintenance}, invites=${(cfg.invites || []).length}`);
+			saveDb();
+			return sendJson(res, 200, { config: cfg });
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/feedback") {
+			return sendJson(res, 200, { feedback: [...db.feedback].sort((a, b) => b.createdAt - a.createdAt) });
+		}
+
+		const feedbackMatch = pathname.match(/^\/api\/admin\/feedback\/([a-f0-9]{8})$/);
+		if (req.method === "DELETE" && feedbackMatch) {
+			db.feedback = db.feedback.filter((f) => f.id !== feedbackMatch[1]);
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+
+		const resetMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/reset-password$/);
+		if (req.method === "POST" && resetMatch) {
+			const target = decodeURIComponent(resetMatch[1]).toLowerCase();
+			if (!db.users[target]) return sendJson(res, 404, { error: "No such user." });
+			const temporary = randomPassword();
+			db.users[target].password = hashPassword(temporary);
+			for (const [key, s] of Object.entries(db.sessions)) if (s.email === target) delete db.sessions[key];
+			audit(actor, "password-reset", target);
+			saveDb();
+			return sendJson(res, 200, { temporaryPassword: temporary });
+		}
+
+		if (req.method === "POST" && pathname === "/api/admin/invites") {
+			const code = crypto.randomBytes(5).toString("hex");
+			db.config.invites.push({ code, createdAt: Date.now(), usedBy: null });
+			audit(actor, "invite-created", code);
+			saveDb();
+			return sendJson(res, 201, { code });
+		}
+
+		const inviteMatch = pathname.match(/^\/api\/admin\/invites\/([a-f0-9]{10})$/);
+		if (req.method === "DELETE" && inviteMatch) {
+			db.config.invites = db.config.invites.filter((i) => i.code !== inviteMatch[1]);
+			audit(actor, "invite-deleted", inviteMatch[1]);
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/contacts") {
+			const threads = [...db.contacts].sort((a, b) => b.updatedAt - a.updatedAt);
+			return sendJson(res, 200, { contacts: threads });
+		}
+
+		const adminContactMatch = pathname.match(/^\/api\/admin\/contacts\/([a-f0-9]{10})\/(reply|read|close)$/);
+		if (req.method === "POST" && adminContactMatch) {
+			const thread = db.contacts.find((t) => t.id === adminContactMatch[1]);
+			if (!thread) return sendJson(res, 404, { error: "No such conversation." });
+			const action = adminContactMatch[2];
+			if (action === "read") {
+				thread.unreadForAdmin = false;
+			} else if (action === "close") {
+				thread.status = "closed";
+				audit(actor, "contact-closed", thread.id);
+			} else {
+				const text = typeof body?.text === "string" ? body.text.trim() : "";
+				if (text.length < 1 || text.length > 2000) return sendJson(res, 400, { error: "Replies must be 1 to 2000 characters." });
+				const now = Date.now();
+				thread.messages.push({ from: "admin", author: actor, text, at: now });
+				thread.unreadForUser = true;
+				thread.unreadForAdmin = false;
+				thread.updatedAt = now;
+				audit(actor, "contact-replied", thread.id);
+			}
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/pending") {
+			const pending = Object.values(db.users)
+				.filter((u) => accessOf(u.email) === "pending")
+				.map((u) => ({ email: u.email, createdAt: u.createdAt }))
+				.sort((a, b) => a.createdAt - b.createdAt);
+			return sendJson(res, 200, { pending });
+		}
+
+		const decisionMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/(approve|reject)$/);
+		if (req.method === "POST" && decisionMatch) {
+			const target = decodeURIComponent(decisionMatch[1]).toLowerCase();
+			if (!db.users[target]) return sendJson(res, 404, { error: "No such user." });
+			if (decisionMatch[2] === "approve") {
+				db.users[target].status = "approved";
+				audit(actor, "account-approved", target);
+			} else {
+				deleteUserData(target);
+				audit(actor, "account-rejected", target);
+			}
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/health") {
+			return sendJson(res, 200, {
+				uptimeSeconds: Math.round(process.uptime()),
+				memoryMb: Math.round(process.memoryUsage().rss / 1048576),
+				requests: requestCount,
+				errorCount: errorLog.length,
+				sessions: Object.keys(db.sessions).length,
+			});
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/errors") {
+			return sendJson(res, 200, { errors: errorLog });
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/overview") {
+			const now = Date.now();
+			return sendJson(res, 200, {
+				users: Object.keys(db.users).length,
+				suspended: Object.values(db.users).filter((u) => u.suspended).length,
+				extensions: Object.keys(db.extensions).length,
+				openReports: db.reports.filter((r) => r.status === "open").length,
+				activeSessions: Object.values(db.sessions).filter((s) => s.expires > now).length,
+				signInsToday: db.signIns.filter((t) => now - t < 24 * 60 * 60 * 1000).length,
+				signInsWeek: Array.from({ length: 7 }, (_, i) => {
+					const day = 24 * 60 * 60 * 1000;
+					const hi = now - (6 - i) * day;
+					return db.signIns.filter((t) => t >= hi - day && t < hi).length;
+				}),
+			});
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/users") {
+			const users = Object.values(db.users).map((u) => ({
+				email: u.email,
+				createdAt: u.createdAt,
+				lastSignInAt: u.lastSignInAt || null,
+				suspended: !!u.suspended,
+				status: accessOf(u.email),
+				sessions: Object.values(db.sessions).filter((s) => s.email === u.email).length,
+				extensions: Object.values(db.extensions).filter((e) => e.author === u.email).length,
+				isAdmin: isAdminAccount(u.email),
+			}));
+			users.sort((a, b) => (b.lastSignInAt || 0) - (a.lastSignInAt || 0));
+			return sendJson(res, 200, { users });
+		}
+
+		const userMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)(\/suspend|\/sign-out)?$/);
+		if (userMatch) {
+			const email = decodeURIComponent(userMatch[1]).toLowerCase();
+			const action = userMatch[2] || "";
+			if (!db.users[email]) return sendJson(res, 404, { error: "No such user." });
+			if (isAdminAccount(email) && email !== actor) return sendJson(res, 400, { error: "You cannot change another admin." });
+
+			if (req.method === "POST" && action === "/suspend") {
+				const suspended = !!body?.suspended;
+				db.users[email].suspended = suspended;
+				if (suspended) for (const [key, s] of Object.entries(db.sessions)) if (s.email === email) delete db.sessions[key];
+				audit(actor, suspended ? "user-suspended" : "user-unsuspended", email);
+				saveDb();
+				return sendJson(res, 200, { ok: true });
+			}
+			if (req.method === "POST" && action === "/sign-out") {
+				for (const [key, s] of Object.entries(db.sessions)) if (s.email === email) delete db.sessions[key];
+				audit(actor, "user-signed-out-everywhere", email);
+				saveDb();
+				return sendJson(res, 200, { ok: true });
+			}
+			if (req.method === "DELETE" && action === "") {
+				if (email === actor) return sendJson(res, 400, { error: "Use Delete account in Settings to remove yourself." });
+				deleteUserData(email);
+				audit(actor, "user-deleted", email);
+				saveDb();
+				return sendJson(res, 200, { ok: true });
+			}
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/extensions") {
+			const list = Object.values(db.extensions).map((ext) => ({
+				...publicExtension(ext),
+				openReports: db.reports.filter((r) => r.extensionId === ext.id && r.status === "open").length,
+			}));
+			return sendJson(res, 200, { extensions: list.sort((a, b) => b.updatedAt - a.updatedAt) });
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/reports") {
+			const list = db.reports
+				.map((r) => ({ ...r, extensionName: db.extensions[r.extensionId]?.name || "(deleted extension)" }))
+				.sort((a, b) => b.createdAt - a.createdAt);
+			return sendJson(res, 200, { reports: list });
+		}
+
+		const reportAdminMatch = pathname.match(/^\/api\/admin\/reports\/([a-f0-9]{8})\/(dismiss|remove)$/);
+		if (req.method === "POST" && reportAdminMatch) {
+			const report = db.reports.find((r) => r.id === reportAdminMatch[1]);
+			if (!report) return sendJson(res, 404, { error: "No such report." });
+			if (reportAdminMatch[2] === "remove") {
+				const ext = db.extensions[report.extensionId];
+				if (ext) {
+					delete db.extensions[report.extensionId];
+					audit(actor, "extension-removed-after-report", ext.name);
+				}
+				for (const r of db.reports) if (r.extensionId === report.extensionId) r.status = "actioned";
+			} else {
+				report.status = "dismissed";
+				audit(actor, "report-dismissed", report.id);
+			}
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/audit") {
+			return sendJson(res, 200, { entries: db.audit.slice(0, 200) });
+		}
+
+		return sendJson(res, 404, { error: "Not found." });
+	}
+
+	return sendJson(res, 404, { error: "Not found." });
+}
+
+// ---------- static files ----------
+
+function serveStatic(req, res, pathname) {
+	let rel = pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(1));
+	if (rel.endsWith("/")) rel += "index.html";
+	const file = path.join(PUBLIC, rel);
+	if (!file.startsWith(PUBLIC)) {
+		res.writeHead(403).end();
+		return;
+	}
+	fs.readFile(file, (err, data) => {
+		if (err) {
+			res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
+			return;
+		}
+		res.writeHead(200, {
+			"Content-Type": TYPES[path.extname(file)] || "application/octet-stream",
+			"Cache-Control": "no-cache",
+		});
+		res.end(data);
+	});
+}
+
+// ---------- server ----------
+
+let requestCount = 0;
+const errorLog = [];
+
+function logError(err, where) {
+	console.error(err);
+	errorLog.unshift({ at: Date.now(), where, message: String(err && err.message ? err.message : err) });
+	if (errorLog.length > 200) errorLog.length = 200;
+}
+
+const server = http.createServer((req, res) => {
+	requestCount++;
+	const { pathname } = new URL(req.url, "http://x");
+	if (pathname.startsWith("/api/")) {
+		handleApi(req, res, pathname).catch((err) => {
+			logError(err, pathname);
+			sendJson(res, 500, { error: "Server error." });
+		});
+		return;
+	}
+	serveStatic(req, res, pathname);
+});
+
+server.on("upgrade", (req, socket, head) => {
+	if (req.url.startsWith("/chat-ws")) {
+		chat.wss.handleUpgrade(req, socket, head, (ws) => chat.wss.emit("connection", ws, req));
+		return;
+	}
+	if (req.url.startsWith("/wisp/")) {
+		wisp.routeRequest(req, socket, head);
+	} else {
+		socket.destroy();
+	}
+});
+
+server.listen(PORT, HOST, () => {
+	console.log(`MathLab running at http://${HOST}:${PORT}`);
+	console.log(`Admin accounts: ${ADMIN_EMAILS.join(", ")}`);
+});

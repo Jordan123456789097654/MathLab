@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>New Tab</title>
+	<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+	<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+	<div id="browser">
+		<div id="tabstrip">
+			<button id="tab-search" class="icon-btn" title="Search tabs" type="button">
+				<svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>
+			</button>
+			<div id="tabs" role="tablist"></div>
+			<button id="new-tab" class="icon-btn" title="New tab (Ctrl+T)" type="button" disabled>
+				<svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+			</button>
+		</div>
+
+		<div id="toolbar">
+			<button id="back" class="icon-btn" title="Back (Alt+Left)" type="button" disabled>
+				<svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+			</button>
+			<button id="forward" class="icon-btn" title="Forward (Alt+Right)" type="button" disabled>
+				<svg viewBox="0 0 24 24"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
+			</button>
+			<button id="reload" class="icon-btn" title="Reload (Ctrl+R)" type="button" disabled>
+				<svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+			</button>
+			<button id="home" class="icon-btn" title="Home (Alt+Home)" type="button" disabled>
+				<svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+			</button>
+
+			<form id="omnibox-form" autocomplete="off">
+				<div id="omnibox">
+					<span id="site-icon" title="Site information">
+						<svg viewBox="0 0 24 24"><path d="M11 17h2v-6h-2v6zm1-15C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zM11 9h2V7h-2v2z"/></svg>
+					</span>
+					<span id="incognito-chip" class="chip" hidden title="You are in an incognito tab">Incognito</span>
+					<input id="address" type="text" placeholder="Search or type a URL" spellcheck="false" />
+					<button id="zoom-chip" class="chip" type="button" hidden title="Reset zoom">100%</button>
+					<button id="star" class="icon-btn" title="Bookmark this page (Ctrl+D)" type="button">
+						<svg viewBox="0 0 24 24"><path d="M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z"/></svg>
+					</button>
+				</div>
+				<div id="suggest" hidden></div>
+			</form>
+
+			<button id="extensions" class="icon-btn" title="Extensions" type="button">
+				<svg viewBox="0 0 24 24"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5a2.5 2.5 0 0 0-5 0V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5a2.5 2.5 0 0 0 0-5z"/></svg>
+			</button>
+			<button id="avatar" class="avatar" title="Not signed in" type="button">
+				<svg viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+			</button>
+			<button id="menu-btn" class="icon-btn" title="Customize and control" type="button">
+				<svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+			</button>
+			<div id="menu" hidden>
+				<button type="button" data-action="new-tab">New tab <span>Ctrl+T</span></button>
+				<button type="button" data-action="new-incognito">New incognito tab <span>Ctrl+Shift+N</span></button>
+				<button type="button" data-action="reopen">Reopen closed tab <span>Ctrl+Shift+T</span></button>
+				<hr />
+				<button type="button" data-action="find">Find in page <span>Ctrl+F</span></button>
+				<div class="menu-row">
+					<span>Zoom</span>
+					<span class="zoom-controls">
+						<button type="button" data-action="zoom-out" class="icon-btn" title="Zoom out (Ctrl+-)">&minus;</button>
+						<button type="button" data-action="zoom-reset" class="text-btn" title="Reset zoom (Ctrl+0)">100%</button>
+						<button type="button" data-action="zoom-in" class="icon-btn" title="Zoom in (Ctrl+=)">+</button>
+					</span>
+				</div>
+				<hr />
+				<button type="button" data-action="history">History <span>Ctrl+H</span></button>
+				<button type="button" data-action="bookmarks">Bookmarks <span>Ctrl+Shift+O</span></button>
+				<button type="button" data-action="extensions">Extensions</button>
+				<button type="button" data-action="reload">Reload <span>Ctrl+R</span></button>
+				<button type="button" data-action="devtools">Developer tools <span>F12</span></button>
+				<hr />
+				<button type="button" data-action="settings">Settings <span>Ctrl+,</span></button>
+				<button type="button" data-action="admin" id="menu-admin" hidden>Admin panel</button>
+				<button type="button" data-action="account" id="menu-account">Sign in</button>
+			</div>
+		</div>
+
+		<div id="bookmarks"></div>
+
+		<div id="announce" hidden></div>
+		<main id="views">
+			<div id="findbar" hidden>
+				<input id="find-input" type="text" placeholder="Find in page" spellcheck="false" />
+				<button id="find-prev" class="icon-btn" title="Previous (Shift+Enter)" type="button">&#8593;</button>
+				<button id="find-next" class="icon-btn" title="Next (Enter)" type="button">&#8595;</button>
+				<button id="find-close" class="icon-btn" title="Close (Esc)" type="button">&#10005;</button>
+			</div>
+		</main>
+
+		<section id="devtools" hidden>
+			<div id="resize" title="Drag to resize"></div>
+			<div id="dev-toolbar">
+				<div id="dev-tabs">
+					<button type="button" class="dev-tab active">Console</button>
+				</div>
+				<span class="spacer"></span>
+				<button id="close-dev" class="icon-btn" title="Close (F12)" type="button">
+					<svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+				</button>
+			</div>
+			<div id="console-toolbar">
+				<button id="clear-logs" class="icon-btn" title="Clear console" type="button">
+					<svg viewBox="0 0 24 24"><path d="M15 16h4v2h-4zm0-8h7v2h-7zm0 4h6v2h-6zM3 18c0 1.1.9 2 2 2h6c1.1 0 2-.9 2-2V8H3v10zM14 5h-3l-1-1H6L5 5H2v2h12z"/></svg>
+				</button>
+				<select id="levels" title="Log levels">
+					<option value="all">All levels</option>
+					<option value="log">Verbose</option>
+					<option value="warn">Warnings</option>
+					<option value="error">Errors</option>
+				</select>
+				<input id="filter" type="text" placeholder="Filter" spellcheck="false" />
+			</div>
+			<div id="logs"></div>
+			<form id="eval-form" autocomplete="off">
+				<span class="prompt">&gt;</span>
+				<input id="eval-input" type="text" placeholder="Run JavaScript in the page" spellcheck="false" />
+			</form>
+		</section>
+	</div>
+
+	<div id="account-modal" hidden>
+		<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="account-title">
+			<button id="account-close" class="icon-btn modal-close" title="Close (Esc)" type="button">
+				<svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+			</button>
+
+			<div id="acct-signed-out">
+				<h2 id="account-title">Sign in to MathLab</h2>
+				<p class="muted">No password needed. We email you a 6-digit code each time you sign in.</p>
+
+				<form id="acct-email-form" class="stack" autocomplete="on">
+					<div id="step-email">
+						<label for="acct-email-input">Email</label>
+						<input id="acct-email-input" type="email" placeholder="you@example.com" autocomplete="email" required />
+						<div class="row">
+							<span></span>
+							<button type="submit" class="primary" id="acct-continue">Send code</button>
+						</div>
+					</div>
+				</form>
+
+				<div id="step-code" class="stack" hidden>
+					<p class="muted">Enter the code we sent to <strong id="code-sent"></strong>.</p>
+					<div id="code-box">
+						<input id="acct-code" type="text" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" aria-label="6-digit code" />
+					</div>
+					<p id="code-timer" class="muted"></p>
+					<div class="row">
+						<button type="button" class="text" id="acct-back">Use a different email</button>
+						<button type="button" class="button" id="acct-resend" disabled>Resend code</button>
+					</div>
+				</div>
+
+				<p id="acct-error" class="error" role="alert"></p>
+				<p id="acct-hint" class="muted"></p>
+				<p class="legal-note muted">By signing in you agree to the <a href="/terms.html" target="_blank">Terms</a>, the <a href="/privacy.html" target="_blank">Privacy Policy</a>, and the <a href="/acceptable-use.html" target="_blank">Acceptable Use Policy</a>.</p>
+			</div>
+
+			<div id="acct-signed-in" hidden>
+				<div class="account-head">
+					<div class="avatar big" id="acct-initial"></div>
+					<div>
+						<strong id="acct-email"></strong>
+						<span class="pill" id="acct-badge" hidden>Admin</span>
+					</div>
+				</div>
+
+				<h3 class="section-label">Where you're signed in</h3>
+				<div id="acct-sessions" class="session-list"></div>
+				<p id="acct-signed-in-error" class="error" role="alert"></p>
+
+				<div class="row wrap">
+					<button type="button" class="button" id="acct-revoke-others">Sign out other devices</button>
+					<button type="button" class="button" id="acct-admin" hidden>Open admin panel</button>
+					<button type="button" class="primary" id="sign-out">Sign out</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div id="status-bar"></div>
+
+	<script src="/scramjet/scramjet.js"></script>
+	<script src="/controller/controller.api.js"></script>
+	<script type="module" src="/app.js"></script>
+</body>
+</html>

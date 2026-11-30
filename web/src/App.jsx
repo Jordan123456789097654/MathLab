@@ -1,0 +1,881 @@
+import { useEffect, useReducer, useRef, useState } from "react";
+import { Icon } from "./components/Icons.jsx";
+import { api } from "./lib/api.js";
+import { ACCENTS, applyTheme, loadState, mergeState, saveState, setSyncAccount, toUrl, hostOf } from "./lib/state.js";
+import { startController, realUrl } from "./lib/proxy.js";
+import { runExtensions } from "./lib/extensions.js";
+import { actionFor, comboFrom } from "./lib/shortcuts.js";
+import Account from "./components/Account.jsx";
+import Settings from "./components/Settings.jsx";
+import History from "./components/History.jsx";
+import Admin from "./components/Admin.jsx";
+import Extensions from "./components/Extensions.jsx";
+import { BookmarkBar } from "./components/Bookmarks.jsx";
+import Chat from "./components/Chat.jsx";
+import Pending from "./components/Pending.jsx";
+
+const NEW_TAB = "New Tab";
+const INTERNAL = { settings: "Settings", history: "History", admin: "Admin", extensions: "Extensions", chat: "Chat" };
+const GROUP_COLORS = ["#8ab4f8", "#81c995", "#fdd663", "#f28b82", "#c58af9", "#78d9ec"];
+
+const GLOBE = (
+	<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+		<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.93 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26zm.81 2h2.95a15.65 15.65 0 0 0 1.38 3.56A8.03 8.03 0 0 1 5.07 16zM8 8H5.07a8.03 8.03 0 0 1 4.33-3.56A15.65 15.65 0 0 0 8 8zm4 11.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66a14.8 14.8 0 0 1 0-4h4.68a14.8 14.8 0 0 1 0 4zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4h-3.38z" />
+	</svg>
+);
+
+function makeTab(id, url = "", incognito = false) {
+	return { id, url, title: url || NEW_TAB, loading: false, pinned: false, incognito, favicon: "", group: null };
+}
+
+function tabsReducer(state, action) {
+	const index = (id) => state.tabs.findIndex((t) => t.id === id);
+	switch (action.type) {
+		case "open": {
+			const tab = makeTab(state.nextId, action.url, action.incognito);
+			return { tabs: [...state.tabs, tab], activeId: tab.id, nextId: state.nextId + 1 };
+		}
+		case "close": {
+			const i = index(action.id);
+			if (i === -1) return state;
+			const tabs = state.tabs.filter((t) => t.id !== action.id);
+			if (tabs.length === 0) return { tabs: [makeTab(state.nextId)], activeId: state.nextId, nextId: state.nextId + 1 };
+			const activeId = state.activeId === action.id ? tabs[Math.min(i, tabs.length - 1)].id : state.activeId;
+			return { ...state, tabs, activeId };
+		}
+		case "activate":
+			return { ...state, activeId: action.id };
+		case "navigate":
+			return {
+				...state,
+				tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, url: action.url, title: action.title || action.url || NEW_TAB, loading: !!action.url, favicon: "" } : t)),
+			};
+		case "loaded":
+			return {
+				...state,
+				tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, url: action.url, title: action.title, favicon: action.favicon, loading: false } : t)),
+			};
+		case "pin": {
+			const tabs = state.tabs.map((t) => (t.id === action.id ? { ...t, pinned: !t.pinned } : t));
+			tabs.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+			return { ...state, tabs };
+		}
+		case "group":
+			return { ...state, tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, group: action.group } : t)) };
+		default:
+			return state;
+	}
+}
+
+function initialTabs(saved) {
+	const entries = saved.filter((e) => e && typeof e === "object");
+	if (entries.length === 0) return { tabs: [makeTab(1)], activeId: 1, nextId: 2 };
+	const tabs = entries.map((e, i) => ({ ...makeTab(i + 1, e.url || ""), title: e.title || e.url || NEW_TAB, pinned: !!e.pinned, group: e.group ?? null }));
+	const active = entries.findIndex((e) => e.active);
+	return { tabs, activeId: tabs[active === -1 ? tabs.length - 1 : active].id, nextId: tabs.length + 1 };
+}
+
+function shortcutsFor(state) {
+	if (state.bookmarks.length > 0) return state.bookmarks.slice(0, 8);
+	const counts = new Map();
+	for (const item of state.history) {
+		const entry = counts.get(item.url) ?? { title: item.title || item.url, url: item.url, count: 0 };
+		entry.count++;
+		counts.set(item.url, entry);
+	}
+	return [...counts.values()].sort((a, b) => b.count - a.count).slice(0, 8);
+}
+
+// "mathlab://settings", "chrome://history", or just "settings" all open an internal page.
+function internalPageFor(input) {
+	const match = input.trim().toLowerCase().match(/^(?:mathlab|scramjet|chrome):\/\/(\w+)\/?$/);
+	const name = match ? match[1] : input.trim().toLowerCase();
+	return INTERNAL[name] ? name : null;
+}
+
+export default function App() {
+	const stateRef = useRef(null);
+	if (stateRef.current === null) stateRef.current = loadState();
+	const state = stateRef.current;
+
+	const [, bump] = useReducer((n) => n + 1, 0);
+	const [tabs, dispatch] = useReducer(tabsReducer, state.settings.onStartup === "session" ? state.session : [], initialTabs);
+	const [controller, setController] = useState(null);
+	const [status, setStatus] = useState("Starting…");
+	const frames = useRef(new Map());
+	const closedRef = useRef([]);
+	const addressRef = useRef(null);
+	const [address, setAddress] = useState("");
+	const [account, setAccount] = useState(null);
+	const [auth, setAuth] = useState("checking");
+	const [isAdmin, setIsAdmin] = useState(false);
+	const [accountOpen, setAccountOpen] = useState(false);
+	const [menu, setMenu] = useState(null);
+	const [find, setFind] = useState({ open: false, query: "", count: 0, index: 0 });
+
+	const activeTab = tabs.tabs.find((t) => t.id === tabs.activeId) ?? null;
+	const activeInternal = activeTab && activeTab.url.startsWith("mathlab://") ? activeTab.url.slice("mathlab://".length) : null;
+	const activeKind = !activeTab || !activeTab.url ? "newtab" : activeInternal ? "internal" : "web";
+
+	// Save state and tabs whenever tabs change.
+	useEffect(() => {
+		const s = stateRef.current;
+		s.session = tabs.tabs
+			.filter((t) => !t.incognito && s.settings.rememberTabs)
+			.map((t) => ({ url: t.url, title: t.title, pinned: t.pinned, group: t.group, active: t.id === tabs.activeId }));
+		saveState(s);
+	}, [tabs]);
+
+	// Keep the address bar in step with the active tab, unless the user is typing in it.
+	useEffect(() => {
+		if (document.activeElement !== addressRef.current) setAddress(activeTab?.url ?? "");
+	}, [activeTab?.url, tabs.activeId]);
+
+	useEffect(() => {
+		document.title = activeTab && activeTab.url ? `${activeTab.title} - MathLab` : `${NEW_TAB} - MathLab`;
+	}, [activeTab?.title, activeTab?.url]);
+
+	useEffect(() => applyTheme(stateRef.current.settings.theme), []);
+
+	// Counts chat messages that mention you since the chat was last open. Checked every 20 seconds.
+	const [chatUnread, setChatUnread] = useState(0);
+	useEffect(() => {
+		if (auth !== "ok" || !account) return;
+		let alive = true;
+		async function check() {
+			try {
+				const d = await api("GET", "/api/chat");
+				if (!alive) return;
+				const seen = Number(localStorage.getItem("chat-last-seen") || 0);
+				const me = account.toLowerCase();
+				setChatUnread(d.messages.filter((m) => !m.deleted && m.author !== me && (m.mentions || []).includes(me) && m.createdAt > seen).length);
+			} catch {}
+		}
+		check();
+		const timer = setInterval(check, 20000);
+		return () => {
+			alive = false;
+			clearInterval(timer);
+		};
+	}, [auth, account]);
+	useEffect(() => {
+		if (activeInternal === "chat") {
+			localStorage.setItem("chat-last-seen", String(Date.now()));
+			setChatUnread(0);
+		}
+	}, [activeInternal]);
+
+	// Start the proxy, then restore any signed-in account.
+	useEffect(() => {
+		startController()
+			.then((c) => {
+				setController(c);
+				setStatus("");
+			})
+			.catch((err) => setStatus("Browsing is unavailable: " + err.message));
+		api("GET", "/api/me")
+			.then((me) => adoptAccount(me.email, me.isAdmin, me.status))
+			.catch(() => setAuth("out"));
+	}, []);
+
+	// Replaces local state with the account's saved state, or uploads local state on first sign-in.
+	async function adoptAccount(email, admin, status = "approved") {
+		setAccount(email);
+		setIsAdmin(!!admin);
+		if (status === "pending") {
+			setAuth("pending");
+			return;
+		}
+		setAuth("ok");
+		setSyncAccount(email);
+		try {
+			const { state: remote } = await api("GET", "/api/state");
+			if (remote && Object.keys(remote).length > 0) {
+				replaceState(mergeState(remote));
+			} else {
+				await api("PUT", "/api/state", { state: stateRef.current });
+			}
+		} catch (err) {
+			setStatus("Could not load your account data: " + err.message);
+		}
+	}
+
+	async function signOut() {
+		setAuth("out");
+		try {
+			await api("POST", "/api/auth/logout");
+		} catch {}
+		setAccount(null);
+		setIsAdmin(false);
+		setSyncAccount(null);
+	}
+
+	async function deleteAccount() {
+		if (!confirm(`Delete the account ${account}? Your saved history, bookmarks, settings and published extensions will be removed from the server. This cannot be undone.`)) return;
+		try {
+			await api("DELETE", "/api/account");
+		} catch (err) {
+			alert(err.message);
+			return;
+		}
+		setAccount(null);
+		setIsAdmin(false);
+		setSyncAccount(null);
+	}
+
+	// Applies a change to the saved state, stores it, and redraws.
+	function change(mutate) {
+		mutate(stateRef.current);
+		applyTheme(stateRef.current.settings.theme);
+		saveState(stateRef.current);
+		bump();
+	}
+
+	function replaceState(next) {
+		stateRef.current = next;
+		saveState(next);
+		document.documentElement.style.setProperty("--accent", (ACCENTS[next.settings.accent] ?? ACCENTS.blue).accent);
+		document.documentElement.style.setProperty("--primary", (ACCENTS[next.settings.accent] ?? ACCENTS.blue).primary);
+		bump();
+	}
+
+	function go(id, input) {
+		const value = input.trim();
+		if (!value) return;
+		const page = internalPageFor(value);
+		if (page) {
+			dispatch({ type: "navigate", id, url: "mathlab://" + page, title: INTERNAL[page] });
+			return;
+		}
+		dispatch({ type: "navigate", id, url: toUrl(value, stateRef.current.settings.searchEngine) });
+	}
+
+	function openInternal(page) {
+		if (activeTab) dispatch({ type: "navigate", id: activeTab.id, url: "mathlab://" + page, title: INTERNAL[page] });
+		else dispatch({ type: "open", url: "mathlab://" + page });
+	}
+
+	function closeTab(tab) {
+		if (tab.url && !tab.incognito) {
+			closedRef.current.unshift({ url: tab.url, title: tab.title });
+			if (closedRef.current.length > 25) closedRef.current.length = 25;
+		}
+		dispatch({ type: "close", id: tab.id });
+	}
+
+	function reopenClosed() {
+		const entry = closedRef.current.shift();
+		if (entry) dispatch({ type: "open", url: entry.url });
+	}
+
+	function recordHistory(tab, url, title) {
+		const s = stateRef.current;
+		if (tab?.incognito || !s.settings.saveHistory) return;
+		if (s.history[0]?.url === url) return;
+		s.history.unshift({ title: title || url, url, time: Date.now() });
+		if (s.history.length > 2000) s.history.length = 2000;
+		saveState(s);
+	}
+
+	function onLoaded(id, url, title, favicon) {
+		recordHistory(tabs.tabs.find((t) => t.id === id), url, title);
+		dispatch({ type: "loaded", id, url, title, favicon });
+	}
+
+	function toggleBookmark() {
+		if (!activeTab || activeKind !== "web") return;
+		change((s) => {
+			const i = s.bookmarks.findIndex((b) => b.url === activeTab.url);
+			if (i === -1) s.bookmarks.push({ title: activeTab.title, url: activeTab.url, folder: "" });
+			else s.bookmarks.splice(i, 1);
+		});
+	}
+
+	const frameOf = () => (activeTab ? frames.current.get(activeTab.id) : null);
+	const bookmarked = activeKind === "web" && state.bookmarks.some((b) => b.url === activeTab?.url);
+
+	// ----- find in page -----
+
+	function countMatches(query) {
+		const frame = frameOf();
+		try {
+			const text = frame.element.contentDocument.body.innerText.toLowerCase();
+			const needle = query.toLowerCase();
+			if (!needle) return 0;
+			return text.split(needle).length - 1;
+		} catch {
+			return 0;
+		}
+	}
+
+	function openFind() {
+		setFind((f) => ({ ...f, open: true }));
+		setTimeout(() => document.getElementById("find-input")?.focus(), 0);
+	}
+
+	function runFind(query, backwards) {
+		const frame = frameOf();
+		if (!frame || !query) {
+			setFind((f) => ({ ...f, count: 0, index: 0 }));
+			return;
+		}
+		try {
+			frame.element.contentWindow.find(query, false, backwards, true);
+		} catch {}
+		const count = countMatches(query);
+		setFind((f) => {
+			const step = backwards ? -1 : 1;
+			const index = count === 0 ? 0 : ((f.index - 1 + step + count) % count) + 1;
+			return { ...f, query, count, index: query !== f.query ? (count ? 1 : 0) : index };
+		});
+	}
+
+	function closeFind() {
+		setFind({ open: false, query: "", count: 0, index: 0 });
+		frameOf()?.element?.contentWindow?.getSelection?.()?.removeAllRanges?.();
+	}
+
+	// ----- keyboard shortcuts (the user can change these in Settings) -----
+
+	useEffect(() => {
+		function onKey(event) {
+			if (event.key === "Escape") {
+				if (accountOpen) setAccountOpen(false);
+				else if (find.open) closeFind();
+				setMenu(null);
+				return;
+			}
+			const action = actionFor(comboFrom(event), stateRef.current.settings.shortcuts);
+			if (!action) return;
+			event.preventDefault();
+			switch (action) {
+				case "newTab":
+					dispatch({ type: "open" });
+					break;
+				case "newIncognito":
+					dispatch({ type: "open", incognito: true });
+					break;
+				case "reopenClosed":
+					reopenClosed();
+					break;
+				case "closeTab":
+					if (activeTab) closeTab(activeTab);
+					break;
+				case "nextTab": {
+					const i = tabs.tabs.findIndex((t) => t.id === tabs.activeId);
+					dispatch({ type: "activate", id: tabs.tabs[(i + 1) % tabs.tabs.length].id });
+					break;
+				}
+				case "focusAddress":
+					addressRef.current?.focus();
+					addressRef.current?.select();
+					break;
+				case "find":
+					if (activeKind === "web") openFind();
+					break;
+				case "reload":
+					if (activeKind === "web") frameOf()?.reload();
+					break;
+				case "back":
+					if (activeKind === "web") frameOf()?.back();
+					break;
+				case "forward":
+					if (activeKind === "web") frameOf()?.forward();
+					break;
+				case "history":
+					openInternal("history");
+					break;
+				case "settings":
+					openInternal("settings");
+					break;
+				case "bookmark":
+					toggleBookmark();
+					break;
+				default:
+					break;
+			}
+		}
+		document.addEventListener("keydown", onKey);
+		return () => document.removeEventListener("keydown", onKey);
+	});
+
+	// ----- tab groups and the tab menu -----
+
+	function groupsInUse() {
+		const seen = new Map();
+		for (const t of tabs.tabs) if (t.group) seen.set(t.group.name, t.group);
+		return [...seen.values()];
+	}
+
+	function newGroupFor(tabId) {
+		const name = prompt("Name for the new group");
+		if (!name || !name.trim()) return;
+		const color = GROUP_COLORS[groupsInUse().length % GROUP_COLORS.length];
+		dispatch({ type: "group", id: tabId, group: { name: name.trim(), color } });
+	}
+
+	function tabMenuItems(tab) {
+		const items = [
+			{ label: tab.pinned ? "Unpin" : "Pin", run: () => dispatch({ type: "pin", id: tab.id }) },
+			{ label: "Duplicate", disabled: !tab.url, run: () => dispatch({ type: "open", url: tab.url }) },
+			{ label: "Reload", disabled: pageKindOf(tab) !== "web", run: () => frames.current.get(tab.id)?.reload() },
+			"-",
+			{ label: "Add to new group…", run: () => newGroupFor(tab.id) },
+		];
+		for (const g of groupsInUse()) {
+			if (tab.group?.name === g.name) continue;
+			items.push({ label: "Add to group: " + g.name, run: () => dispatch({ type: "group", id: tab.id, group: g }) });
+		}
+		if (tab.group) items.push({ label: "Remove from group", run: () => dispatch({ type: "group", id: tab.id, group: null }) });
+		items.push(
+			"-",
+			{ label: "Close", run: () => closeTab(tab) },
+			{ label: "Close other tabs", disabled: tabs.tabs.length < 2, run: () => tabs.tabs.filter((t) => t.id !== tab.id).forEach(closeTab) }
+		);
+		return items;
+	}
+
+	function pageKindOf(tab) {
+		if (!tab.url) return "newtab";
+		return tab.url.startsWith("mathlab://") ? "internal" : "web";
+	}
+
+	const avatarLabel = account ? account.charAt(0).toUpperCase() : "";
+
+	// Nobody sees the browser until they are signed in and approved.
+	async function recheck() {
+		try {
+			const me = await api("GET", "/api/me");
+			adoptAccount(me.email, me.isAdmin, me.status);
+		} catch {
+			setAuth("out");
+		}
+	}
+	if (auth === "checking") return <div className="gate-screen"><div className="gate-msg">Loading MathLab…</div></div>;
+	if (auth === "pending") return <Pending email={account} onRecheck={recheck} onSignOut={signOut} />;
+	if (!account) {
+		return (
+			<Account
+				gate
+				open
+				account={null}
+				isAdmin={false}
+				onClose={() => {}}
+				onSignedIn={(email, admin, status) => adoptAccount(email, admin, status)}
+				onSignedOut={() => {}}
+				onOpenAdmin={() => {}}
+			/>
+		);
+	}
+
+	return (
+		<div id="browser" onClick={() => setMenu(null)}>
+			<div id="tabstrip">
+				<div id="tabs" role="tablist">
+					{tabs.tabs.map((tab, index) => {
+						const prev = tabs.tabs[index - 1];
+						const startsGroup = tab.group && (!prev?.group || prev.group.name !== tab.group.name);
+						return (
+							<span key={tab.id} className="tab-slot">
+								{startsGroup && (
+									<span className="group-chip" style={{ background: tab.group.color }} title="Tab group">
+										{tab.group.name}
+									</span>
+								)}
+								<div
+									className={
+										"tab" +
+										(tab.id === tabs.activeId ? " active" : "") +
+										(tab.pinned ? " pinned" : "") +
+										(tab.incognito ? " incognito" : "") +
+										(tab.group ? " grouped" : "")
+									}
+									style={tab.group ? { "--group": tab.group.color } : undefined}
+									role="tab"
+									title={tab.title}
+									onClick={() => dispatch({ type: "activate", id: tab.id })}
+									onContextMenu={(e) => {
+										e.preventDefault();
+										setMenu({ x: e.clientX, y: e.clientY, items: tabMenuItems(tab) });
+									}}
+									onMouseDown={(e) => {
+										if (e.button === 1) closeTab(tab);
+									}}
+								>
+									<span className="favicon">
+										{tab.loading ? <span className="spinner" /> : tab.favicon ? <img src={tab.favicon} alt="" width="16" height="16" /> : GLOBE}
+									</span>
+									{!tab.pinned && <span className="title">{tab.title}</span>}
+									{!tab.pinned && (
+										<button
+											className="close"
+											title="Close tab (Ctrl+W)"
+											onClick={(e) => {
+												e.stopPropagation();
+												closeTab(tab);
+											}}
+										>
+											<Icon name="close" size={14} />
+										</button>
+									)}
+								</div>
+							</span>
+						);
+					})}
+				</div>
+				<button id="new-tab" className="icon-btn" title="New tab (Ctrl+T)" onClick={() => dispatch({ type: "open" })}>
+					<Icon name="add" />
+				</button>
+			</div>
+
+			<div id="toolbar">
+				<button id="back" className="icon-btn" title="Back" disabled={activeKind !== "web"} onClick={() => frameOf()?.back()}>
+					<Icon name="back" />
+				</button>
+				<button id="forward" className="icon-btn" title="Forward" disabled={activeKind !== "web"} onClick={() => frameOf()?.forward()}>
+					<Icon name="forward" />
+				</button>
+				<button id="reload" className="icon-btn" title="Reload (Ctrl+R)" disabled={activeKind !== "web"} onClick={() => frameOf()?.reload()}>
+					<Icon name="reload" />
+				</button>
+				<button
+					id="home"
+					className="icon-btn"
+					title="Home"
+					hidden={!state.settings.showHomeButton}
+					onClick={() => {
+						if (!activeTab) return;
+						const homepage = stateRef.current.settings.homepage.trim();
+						if (homepage) go(activeTab.id, homepage);
+						else dispatch({ type: "navigate", id: activeTab.id, url: "" });
+					}}
+				>
+					<Icon name="home" />
+				</button>
+
+				<form
+					id="omnibox-form"
+					autoComplete="off"
+					onSubmit={(e) => {
+						e.preventDefault();
+						if (activeTab) go(activeTab.id, address);
+						addressRef.current?.blur();
+					}}
+				>
+					<div id="omnibox">
+						<span id="site-icon" title={hostOf(activeTab?.url ?? "")}>
+							<Icon name="info" size={16} />
+						</span>
+						<input
+							id="address"
+							ref={addressRef}
+							type="text"
+							placeholder="Search or type a URL"
+							spellCheck={false}
+							value={address}
+							onChange={(e) => setAddress(e.target.value)}
+							onFocus={(e) => e.target.select()}
+							onKeyDown={(e) => {
+								if (e.key === "Escape") {
+									setAddress(activeTab?.url ?? "");
+									e.target.blur();
+								}
+							}}
+						/>
+						<button id="star" type="button" className={"icon-btn" + (bookmarked ? " on" : "")} title="Bookmark (Ctrl+D)" disabled={activeKind !== "web"} onClick={toggleBookmark}>
+							<Icon name={bookmarked ? "starFilled" : "starOutline"} size={18} />
+						</button>
+					</div>
+				</form>
+
+				<button className="icon-btn" title="Chat" onClick={() => openInternal("chat")}>
+					<Icon name="chat" />
+				</button>
+				<button className="icon-btn" title="Extensions" onClick={() => openInternal("extensions")}>
+					<Icon name="extension" />
+				</button>
+				<button className="icon-btn" title="History (Ctrl+H)" onClick={() => openInternal("history")}>
+					<Icon name="history" />
+				</button>
+				<button className="icon-btn" title="Settings (Ctrl+,)" onClick={() => openInternal("settings")}>
+					<Icon name="settings" />
+				</button>
+				<button id="avatar" className={"avatar" + (account ? " signed-in" : "")} title={account ?? "Not signed in"} onClick={() => setAccountOpen(true)}>
+					{account ? avatarLabel : <Icon name="person" size={18} />}
+				</button>
+			</div>
+
+			{status && <div id="announce">{status}</div>}
+
+			<BookmarkBar
+				bookmarks={state.bookmarks}
+				showBookmarks={state.settings.showBookmarksBar}
+				onOpen={(url) => activeTab && go(activeTab.id, url)}
+				chatUnread={chatUnread}
+				chatActive={activeInternal === "chat"}
+				onChat={() => openInternal("chat")}
+			/>
+
+			<main id="views">
+				<div id="findbar" hidden={!find.open}>
+					<input
+						id="find-input"
+						type="text"
+						placeholder="Find in page"
+						spellCheck={false}
+						value={find.query}
+						onChange={(e) => runFind(e.target.value, false)}
+						onKeyDown={(e) => {
+							if (e.key === "Enter") runFind(find.query, e.shiftKey);
+							if (e.key === "Escape") closeFind();
+						}}
+					/>
+					<span className="find-count">{find.query ? (find.count ? `${find.index} of ${find.count}` : "No matches") : ""}</span>
+					<button className="icon-btn" title="Previous (Shift+Enter)" onClick={() => runFind(find.query, true)}>
+						<Icon name="back" size={16} />
+					</button>
+					<button className="icon-btn" title="Next (Enter)" onClick={() => runFind(find.query, false)}>
+						<Icon name="forward" size={16} />
+					</button>
+					<button className="icon-btn" title="Close (Esc)" onClick={closeFind}>
+						<Icon name="close" size={14} />
+					</button>
+				</div>
+
+				{tabs.tabs.map((tab) => (
+					<TabPage
+						key={tab.id}
+						tab={tab}
+						active={tab.id === tabs.activeId}
+						controller={controller}
+						state={state}
+						onFrame={(frame) => frames.current.set(tab.id, frame)}
+						onLoaded={onLoaded}
+						onNavigate={(url) => go(tab.id, url)}
+						onOpenInternal={openInternal}
+						shortcuts={shortcutsFor(state)}
+						change={change}
+						onReplaceState={replaceState}
+						account={account}
+						isAdmin={isAdmin}
+						onSignIn={() => setAccountOpen(true)}
+						onSignOut={signOut}
+						onDeleteAccount={deleteAccount}
+						onOpenAdmin={() => openInternal("admin")}
+						onOpenHistoryUrl={(url) => go(tab.id, url)}
+					/>
+				))}
+			</main>
+
+			{menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+
+			<Account
+				open={accountOpen}
+				account={account}
+				isAdmin={isAdmin}
+				onClose={() => setAccountOpen(false)}
+				onSignedIn={(email, admin) => {
+					setAccountOpen(false);
+					adoptAccount(email, admin);
+				}}
+				onSignedOut={signOut}
+				onOpenAdmin={() => {
+					setAccountOpen(false);
+					openInternal("admin");
+				}}
+			/>
+		</div>
+	);
+}
+
+// A small menu at the mouse position. Closes on any click outside it.
+function ContextMenu({ x, y, items, onClose }) {
+	return (
+		<div className="ctx-menu" style={{ left: x, top: y }} onClick={(e) => e.stopPropagation()}>
+			{items.map((item, i) =>
+				item === "-" ? (
+					<hr key={i} />
+				) : (
+					<button
+						key={i}
+						disabled={item.disabled}
+						onClick={() => {
+							onClose();
+							item.run();
+						}}
+					>
+						{item.label}
+					</button>
+				)
+			)}
+		</div>
+	);
+}
+
+// One page per tab. Web pages keep their iframe mounted so each tab keeps its place.
+function TabPage({
+	tab,
+	active,
+	controller,
+	state,
+	onFrame,
+	onLoaded,
+	onNavigate,
+	onOpenInternal,
+	shortcuts,
+	change,
+	onReplaceState,
+	account,
+	isAdmin,
+	onSignIn,
+	onSignOut,
+	onDeleteAccount,
+	onOpenAdmin,
+	onOpenHistoryUrl,
+}) {
+	const iframeRef = useRef(null);
+	const [frame, setFrame] = useState(null);
+	const lastUrl = useRef("");
+	const [query, setQuery] = useState("");
+	const isInternal = tab.url.startsWith("mathlab://");
+	const page = isInternal ? tab.url.slice("mathlab://".length) : null;
+
+	// Create the Scramjet frame once the proxy is ready.
+	useEffect(() => {
+		if (!controller || !iframeRef.current) return;
+		const created = controller.createFrame(iframeRef.current);
+		onFrame(created);
+		setFrame(created);
+	}, [controller]);
+
+	// Load the tab's web address whenever it changes.
+	useEffect(() => {
+		if (!frame || !tab.url || isInternal || lastUrl.current === tab.url) return;
+		lastUrl.current = tab.url;
+		frame.go(tab.url);
+	}, [frame, tab.url]);
+
+	function handleLoad() {
+		if (!frame || isInternal) return;
+		let href = "";
+		try {
+			href = iframeRef.current.contentWindow.location.href;
+		} catch {
+			return;
+		}
+		if (!href || href === "about:blank") return;
+		let url;
+		try {
+			url = realUrl(href, frame);
+		} catch {
+			url = href;
+		}
+		lastUrl.current = url;
+		let title = url;
+		let favicon = "";
+		try {
+			const doc = iframeRef.current.contentDocument;
+			title = doc.title || url;
+			favicon = doc.querySelector('link[rel~="icon"]')?.href ?? "";
+		} catch {}
+		onLoaded(tab.id, url, title, favicon);
+		runExtensions({ iframe: iframeRef.current, url, state, onError: (msg) => console.error(msg) });
+	}
+
+	const showWeb = active && !!tab.url && !isInternal;
+	const showNewTab = active && !tab.url;
+	const showInternal = active && isInternal;
+
+	return (
+		<>
+			<iframe ref={iframeRef} title="Page" onLoad={handleLoad} className={showWeb ? "active" : ""} />
+			{showNewTab && (
+				<div className="landing active">
+					<div className="landing-hero">
+						<div className="landing-logo" role="img" aria-label="MathLab">
+							<svg xmlns="http://www.w3.org/2000/svg" width="300" height="68" viewBox="0 0 300 68">
+								<text x="150" y="50" textAnchor="middle" fontFamily="Segoe UI, system-ui, sans-serif" fontSize="48" fontWeight="600" letterSpacing="-0.5">
+									<tspan fill="#e8eaed">Math</tspan>
+									<tspan fill="#8ab4f8">Lab</tspan>
+								</text>
+							</svg>
+						</div>
+
+						<form
+							className="landing-search"
+							autoComplete="off"
+							onSubmit={(e) => {
+								e.preventDefault();
+								if (query.trim()) onNavigate(query);
+							}}
+						>
+							<Icon name="search" size={20} />
+							<input type="text" placeholder="Search or enter an address" spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search or enter an address" />
+							<button type="submit" className="landing-go" aria-label="Go">
+								<Icon name="forward" size={18} />
+							</button>
+						</form>
+
+						{shortcuts.length > 0 && (
+							<div className="landing-links">
+								{shortcuts.map((site) => (
+									<SiteLink key={site.url} site={site} onOpen={() => onNavigate(site.url)} />
+								))}
+							</div>
+						)}
+					</div>
+
+					<button className="landing-customize" onClick={() => onOpenInternal("settings")}>
+						<Icon name="settings" size={16} />
+						<span>Customize</span>
+					</button>
+				</div>
+			)}
+			{showInternal && (
+				<div className="internal active">
+					{page !== "chat" && (
+						<div className="internal-header">
+							<h1>{INTERNAL[page]}</h1>
+						</div>
+					)}
+					{page === "settings" && (
+						<Settings
+							state={state}
+							account={account}
+							isAdmin={isAdmin}
+							onChange={change}
+							onReplaceState={onReplaceState}
+							onSignIn={onSignIn}
+							onSignOut={onSignOut}
+							onDeleteAccount={onDeleteAccount}
+							onOpenAdmin={onOpenAdmin}
+						/>
+					)}
+					{page === "history" && <History state={state} onChange={change} onOpen={onOpenHistoryUrl} />}
+					{page === "admin" && <Admin isAdmin={isAdmin} />}
+					{page === "extensions" && <Extensions state={state} account={account} change={change} onSignIn={onSignIn} />}
+					{page === "chat" && <Chat account={account} onSignIn={onSignIn} />}
+				</div>
+			)}
+		</>
+	);
+}
+
+// A quick-link tile: the site's real icon, or its first letter if the site has none.
+function SiteLink({ site, onOpen }) {
+	const [failed, setFailed] = useState(false);
+	const host = hostOf(site.url);
+	const letter = (site.title || host || "?").charAt(0).toUpperCase();
+	return (
+		<button type="button" className="landing-link" onClick={onOpen} title={site.url}>
+			<span className="landing-link-icon">
+				{failed || !host ? (
+					<span className="landing-letter">{letter}</span>
+				) : (
+					<img src={"/api/favicon?host=" + encodeURIComponent(host)} alt="" width="28" height="28" onError={() => setFailed(true)} />
+				)}
+			</span>
+			<span className="landing-link-label">{site.title || host}</span>
+		</button>
+	);
+}
