@@ -1,3 +1,4 @@
+import AboutSection from "./AboutSection.jsx";
 import { useState, useEffect } from "react";
 import { getPerfMode, setPerfMode } from "../perf.js";
 
@@ -224,13 +225,7 @@ export default function SettingsApp({ windowId, props }) {
 					</div>
 				)}
 
-				{section === "About" && (
-					<div>
-						<h2 style={{ marginTop: 0 }}>About MathLabOS</h2>
-						<p><strong>Version:</strong> 0.1</p>
-						<p>MathLabOS is a browser-based desktop for fun. It is not a real operating system.</p>
-					</div>
-				)}
+				{section === "About" && <AboutSection />}
 			</div>
 		</div>
 	);

@@ -113,7 +113,17 @@
 }
 
 /* Colour names the apps use that the theme did not define. Mapped onto the theme's own colours. */
-:root {
+.os-root {
+	--os-bg: #202124;
+	--os-surface: #2d2f34;
+	--os-surface2: #35373c;
+	--os-border: rgba(255, 255, 255, 0.10);
+	--os-text: #e8eaed;
+	--os-text-muted: #9aa0a6;
+	--os-accent: #8ab4f8;
+	--os-accent-bg: rgba(138, 180, 248, 0.15);
+	--os-danger: #f28b82;
+	--os-glass: rgba(32, 33, 36, 0.80);
 	--os-fg: var(--os-text);
 	--os-fg-muted: var(--os-text-muted);
 	--os-muted: var(--os-text-muted);
@@ -156,7 +166,7 @@
 	--os-editor-bg: #1e1f22;
 }
 
-[data-theme="light"] {
+.os-root[data-theme="light"] {
 	--os-hover: rgba(0, 0, 0, 0.06);
 	--os-muted-bg: rgba(0, 0, 0, 0.04);
 	--os-surface-alt: #f1f3f4;
@@ -223,3 +233,19 @@
 .os-launcher-panel {
 	animation: none;
 }
+
+/* About page */
+.os-about { line-height: 1.5; }
+.os-about-hero { display: flex; gap: 16px; align-items: center; margin-bottom: 12px; }
+.os-about-logo { font-size: 26px; font-weight: 600; padding: 10px 14px; border-radius: 14px; background: #16181d; color: #8ab4f8; }
+.os-about-logo span { color: #c58af9; }
+.os-about h2 { margin: 0; }
+.os-about h3 { margin: 18px 0 6px; font-size: 15px; }
+.os-about-version, .os-about-muted { color: #9aa0a6; font-size: 13px; }
+.os-about-release { margin-bottom: 10px; }
+.os-about-release ul, .os-about-list { margin: 4px 0 0 18px; padding: 0; }
+.os-about-info { display: grid; gap: 4px; margin: 0; }
+.os-about-info-row { display: grid; grid-template-columns: 120px 1fr; gap: 8px; font-size: 13px; }
+.os-about-info-row dt { color: #9aa0a6; }
+.os-about-info-row dd { margin: 0; word-break: break-word; }
+.os-about a { color: #8ab4f8; }
