@@ -38,6 +38,12 @@ import SynthApp from "./library/fun/synth.jsx";
 import DiceApp from "./library/fun/dice.jsx";
 import EightBallApp from "./library/fun/eightball.jsx";
 import PuzzleApp from "./library/fun/puzzle.jsx";
+import GraphingApp from "./library/math/graphing.jsx";
+import TimesTableApp from "./library/math/times.jsx";
+import FractionsApp from "./library/math/fractions.jsx";
+import MentalApp from "./library/math/mental.jsx";
+import EquationsApp from "./library/math/equations.jsx";
+import PeriodicApp from "./library/math/periodic.jsx";
 
 export const APPS = [
 	{ id: "browser", title: "Browser", icon: "globe", component: BrowserApp, pinned: true, launcher: true },
@@ -77,6 +83,12 @@ export const APPS = [
 	{ id: "dice", title: "Dice Roller", icon: "🎲", component: DiceApp, pinned: false, launcher: true },
 	{ id: "eightball", title: "Magic 8-Ball", icon: "🎱", component: EightBallApp, pinned: false, launcher: true },
 	{ id: "puzzle", title: "Sliding Puzzle", icon: "🧩", component: PuzzleApp, pinned: false, launcher: true },
+	{ id: "graphing", title: "Graphing Calculator", icon: "📈", component: GraphingApp, pinned: false, launcher: true },
+	{ id: "times", title: "Times Tables", icon: "✖️", component: TimesTableApp, pinned: false, launcher: true },
+	{ id: "fractions", title: "Fractions", icon: "🔢", component: FractionsApp, pinned: false, launcher: true },
+	{ id: "mental", title: "Mental Maths", icon: "🧠", component: MentalApp, pinned: false, launcher: true },
+	{ id: "equations", title: "Equations", icon: "⚖️", component: EquationsApp, pinned: false, launcher: true },
+	{ id: "periodic", title: "Periodic Table", icon: "⚗️", component: PeriodicApp, pinned: false, launcher: true },
 ];
 
 // Viewer state set by OSRoot. The server enforces admin and safe-mode rules on every request;
