@@ -191,7 +191,7 @@ export default function App() {
 	}, [activeTab?.url, tabs.activeId]);
 
 	useEffect(() => {
-		document.title = activeTab && activeTab.url ? `${activeTab.title} - MathLab` : `${NEW_TAB} - MathLab`;
+		document.title = activeTab && activeTab.url ? `${activeTab.title} - MathLabOS` : `${NEW_TAB} - MathLabOS`;
 	}, [activeTab?.title, activeTab?.url]);
 
 	useEffect(() => applyTheme(stateRef.current.settings.theme), []);
@@ -575,12 +575,14 @@ export default function App() {
 	if (auth === "ok" && site?.maintenance && !isAdmin) return <Maintenance site={site} onRecheck={() => window.location.reload()} />;
 	// The MathLabOS desktop, at /os.
 	// The desktop is the landing page: "/" and "/os" open MathLabOS. The classic browser is at "/browser".
-	const onDesktopPath = window.location.pathname === "/" || window.location.pathname === "/os";
+	// The browser runs inside the Browser app as a frame: ?embed=browser. Everything else at "/" or "/os" is the desktop.
+	const embedded = new URLSearchParams(window.location.search).get("embed") === "browser";
+	const onDesktopPath = !embedded && (window.location.pathname === "/" || window.location.pathname === "/os");
 	if (!account) {
 		return <SignInScreen onSignedIn={(email, admin, status) => adoptAccount(email, admin, status)} />;
 	}
 	if (auth === "ok" && onDesktopPath) {
-		return <OSRoot account={account} isAdmin={isAdmin} onExit={() => { window.location.href = "/browser"; }} />;
+		return <OSRoot account={account} isAdmin={isAdmin} onExit={signOut} />;
 	}
 
 	return (
@@ -803,9 +805,6 @@ export default function App() {
 
 				<button className="icon-btn" title="Chat" onClick={() => openInternal("chat")}>
 					<Icon name="chat" />
-				</button>
-				<button className="icon-btn" title="Open MathLabOS desktop" onClick={() => { window.location.href = "/os"; }}>
-					⊞
 				</button>
 				<button className="icon-btn dm-button" title={dmUnread ? `Direct messages (${dmUnread} unread)` : "Direct messages"} onClick={() => openInternal("messages")}>
 					✉{dmUnread > 0 && <span className="dm-badge">{dmUnread > 9 ? "9+" : dmUnread}</span>}

@@ -19,7 +19,7 @@ export default function Maintenance({ site, onRecheck }) {
 		<div className="os-maintenance">
 			<div className="os-maintenance-card">
 				<div className="os-maintenance-icon" aria-hidden="true">🔧</div>
-				<h1 className="os-maintenance-title">MathLab is under maintenance</h1>
+				<h1 className="os-maintenance-title">MathLabOS is under maintenance</h1>
 				{site?.announcement && (
 					<p className="os-maintenance-announcement">{site.announcement}</p>
 				)}

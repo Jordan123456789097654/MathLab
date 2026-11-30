@@ -122,7 +122,7 @@ export default function SignInScreen({ onSignedIn }) {
 				</div>
 			</div>
 
-			<div className="signin-managed">MathLab · sign-ups need an admin's approval</div>
+			<div className="signin-managed">MathLabOS · sign-ups need an admin's approval</div>
 
 			{addingPerson && (
 				<Account
