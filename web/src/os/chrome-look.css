@@ -209,3 +209,17 @@
 	color: #202124;
 	cursor: pointer;
 }
+
+/* Centre the shelf with margins, not a transform: a transform would make the launcher position itself relative to the shelf. */
+.os-shelf {
+	left: 0;
+	right: 0;
+	margin: 0 auto;
+	width: max-content;
+	transform: none;
+}
+
+/* The open animation moved the panel by -50% of its width. The launcher opens without that move. */
+.os-launcher-panel {
+	animation: none;
+}
