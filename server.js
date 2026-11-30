@@ -329,7 +329,8 @@ function accessOf() {
 }
 
 // Creates a session for this device and returns the cookie to send back.
-function startSession(name, req) {
+// remember: true keeps the sign-in on this device for 30 days; false keeps it until the browser is closed.
+function startSession(name, req, remember = true) {
 	const token = crypto.randomBytes(32).toString("base64url");
 	const now = Date.now();
 	db.sessions[sha256(token)] = {
@@ -340,7 +341,8 @@ function startSession(name, req) {
 		device: describeDevice(req.headers["user-agent"]),
 		ip: clientIp(req),
 	};
-	return `${SESSION_COOKIE}=${token}; ${cookieFlags()}; Max-Age=${SESSION_TTL_MS / 1000}`;
+	const maxAge = remember ? `; Max-Age=${SESSION_TTL_MS / 1000}` : "";
+	return `${SESSION_COOKIE}=${token}; ${cookieFlags()}${maxAge}`;
 }
 
 // A short, readable description of a browser, for the session list.
@@ -615,7 +617,7 @@ async function handleApi(req, res, pathname) {
 		db.signIns.push(now);
 		audit(name, "sign-in", ip);
 		saveDb();
-		return sendJson(res, 200, { email: name, username: name, isAdmin: admin, status: accessOf(name) }, { "Set-Cookie": startSession(name, req) });
+		return sendJson(res, 200, { email: name, username: name, isAdmin: admin, status: accessOf(name) }, { "Set-Cookie": startSession(name, req, body?.remember !== false) });
 	}
 
 	if (req.method === "POST" && pathname === "/api/auth/logout") {

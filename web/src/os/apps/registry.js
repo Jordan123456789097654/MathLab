@@ -30,7 +30,7 @@ export const APPS = [
 	{ id: "taskmanager", title: "Task Manager", icon: "activity", component: TaskManagerApp, pinned: false, launcher: true },
 	{ id: "terminal", title: "Terminal", icon: "terminal", component: TerminalApp, pinned: false, launcher: true },
 	{ id: "vsstudio", title: "VS Studio", icon: "code", component: VsStudioApp, pinned: false, launcher: true },
-	{ id: "store", title: "Store", icon: "store", component: StoreApp, pinned: false, launcher: true },
+	{ id: "store", title: "Store", icon: "store", component: StoreApp, pinned: true, launcher: true },
 	{ id: "devdocs", title: "Developer Docs", icon: "book", component: DevDocsApp, pinned: false, launcher: true },
 	{ id: "forum", title: "Forum", icon: "people", component: ForumApp, pinned: false, launcher: true },
 	{ id: "adminOs", title: "Admin", icon: "shield", component: AdminOsApp, pinned: false, launcher: true, adminOnly: true },

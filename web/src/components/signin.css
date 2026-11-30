@@ -182,3 +182,18 @@
 		padding: 28px 20px 22px;
 	}
 }
+
+.signin-remember {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 14px;
+	color: #bdc1c6;
+	cursor: pointer;
+}
+
+.signin-remember input {
+	width: 16px;
+	height: 16px;
+	accent-color: #8ab4f8;
+}

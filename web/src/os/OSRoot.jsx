@@ -149,6 +149,23 @@ export default function OSRoot({ account, isAdmin, onExit }) {
 	const [phase, setPhase] = useState(() => (safeNeeded ? "safe" : "boot")); // "safe" | "boot" | "lock" | "desktop"
 	const [perfMode] = usePerfMode();
 
+	// The account record the apps read (Settings, Chat, Messages). Removed when the desktop closes.
+	useEffect(() => {
+		try {
+			localStorage.setItem("mathlabos-account-v1", JSON.stringify({ username: account, isAdmin: isAdmin === true }));
+		} catch {}
+		function onSignOut() {
+			onExit();
+		}
+		window.addEventListener("mathlabos-signout", onSignOut);
+		return () => {
+			window.removeEventListener("mathlabos-signout", onSignOut);
+			try {
+				localStorage.removeItem("mathlabos-account-v1");
+			} catch {}
+		};
+	}, [account, isAdmin, onExit]);
+
 	// The registry hides admin apps from everyone who isn't an admin, and safe mode hides the store.
 	setViewerIsAdmin(isAdmin === true);
 

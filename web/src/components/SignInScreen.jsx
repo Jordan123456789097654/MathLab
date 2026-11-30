@@ -20,7 +20,15 @@ function initialFor(name) {
 }
 
 export default function SignInScreen({ onSignedIn }) {
-	const [username, setUsername] = useState("");
+	// The last username used on this device is filled in; the password is never stored.
+	const [username, setUsername] = useState(() => {
+		try {
+			return localStorage.getItem("mathlabos-last-user") ?? "";
+		} catch {
+			return "";
+		}
+	});
+	const [remember, setRemember] = useState(true);
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -43,8 +51,12 @@ export default function SignInScreen({ onSignedIn }) {
 		setBusy(true);
 		setError("");
 		try {
-			const data = await api("POST", "/api/auth/login", { username: name, password });
+			const data = await api("POST", "/api/auth/login", { username: name, password, remember });
 			setPassword("");
+			try {
+				if (remember) localStorage.setItem("mathlabos-last-user", name);
+				else localStorage.removeItem("mathlabos-last-user");
+			} catch {}
 			onSignedIn(data.username ?? data.email, data.isAdmin, data.status);
 		} catch (err) {
 			setPassword("");
@@ -118,6 +130,10 @@ export default function SignInScreen({ onSignedIn }) {
 					</form>
 				)}
 
+				<label className="signin-remember">
+					<input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+					Keep me signed in on this device
+				</label>
 				{chosen && (
 					<button className="signin-link" type="button" onClick={changeName}>
 						Not you? Use another username

@@ -133,15 +133,14 @@ export default function SettingsApp({ windowId, props }) {
 						{account ? (
 							<>
 								<p>Signed in as <strong>{account.username ?? account.name ?? "unknown"}</strong></p>
+								{account.isAdmin && <p style={{ marginTop: 0 }}>Administrator</p>}
+								<p style={{ marginTop: 8, fontSize: "0.85em", opacity: 0.7 }}>Your sign-in is kept on this device when "Keep me signed in" was ticked.</p>
 								<button
-									onClick={() => {}}
-									style={{ padding: "6px 16px", cursor: "pointer" }}
+									onClick={() => window.dispatchEvent(new Event("mathlabos-signout"))}
+									style={{ padding: "6px 16px", marginTop: 8, cursor: "pointer" }}
 								>
 									Sign out
 								</button>
-								<p style={{ marginTop: 8, fontSize: "0.85em", opacity: 0.7 }}>
-									Sign-out will be wired up in a later stage. To sign out now, clear your session cookie from the browser.
-								</p>
 							</>
 						) : (
 							<p>No account signed in.</p>
