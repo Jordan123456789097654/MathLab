@@ -157,6 +157,7 @@ const osContext = {
 		return temporary;
 	},
 	deleteAccount: (name) => deleteUserData(name),
+	purgeChat: (by) => chat.purge(by, "by an administrator"),
 	// Bans or unbans an account. A ban ends the account's sessions and blocks sign-in.
 	// Written to the access log and sent to the user as a notice.
 	setBanned: (admin, target, banned, reason) => {

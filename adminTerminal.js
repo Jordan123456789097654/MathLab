@@ -1,3 +1,4 @@
+import { createAdminCommands, COMMAND_NAMES } from "./adminCommands.js";
 // Admin server terminal module.
 // Routes: /api/admin/terminal/*
 //
@@ -84,7 +85,8 @@ function cmdLogs() {
 }
 
 export function createAdminTerminal(ctx) {
-	const { sessionFor, isAdminAccount, rateLimited, sendJson, audit, setBanned } = ctx;
+	const { sessionFor, isAdminAccount, rateLimited, sendJson, audit, setBanned, getDb, saveDb, purgeChat } = ctx;
+	const commands = createAdminCommands({ getDb, saveDb, isAdminAccount, audit, purgeChat });
 
 	// Returns the session if the caller is a signed-in admin; otherwise sends the error and returns null.
 	function requireAdmin(req, res) {
@@ -175,7 +177,7 @@ export function createAdminTerminal(ctx) {
 			const arg = spaceIdx === -1 ? "" : raw.slice(spaceIdx + 1).trim();
 
 			// Validate command name against the fixed table.
-			const ALLOWED_COMMANDS = ["status", "logs", "restart", "run", "ban", "unban"];
+			const ALLOWED_COMMANDS = ["status", "logs", "restart", "run", "ban", "unban", ...COMMAND_NAMES];
 			if (!ALLOWED_COMMANDS.includes(cmdName)) {
 				sendJson(res, 400, {
 					error: `Unknown command: ${JSON.stringify(cmdName)}. Allowed: ${ALLOWED_COMMANDS.join(", ")}`,
@@ -228,6 +230,15 @@ export function createAdminTerminal(ctx) {
 					sendJson(res, 200, { output: String(result) });
 				} catch (err) {
 					sendJson(res, 500, { error: `Script error: ${err.message}` });
+				}
+				return true;
+			}
+
+			if (COMMAND_NAMES.includes(cmdName)) {
+				try {
+					sendJson(res, 200, { output: commands.run(cmdName, arg, session.email) });
+				} catch (err) {
+					sendJson(res, 400, { error: err.message });
 				}
 				return true;
 			}
