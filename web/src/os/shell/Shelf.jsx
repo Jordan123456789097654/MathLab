@@ -2,7 +2,7 @@
 // Setting: autoHide stored in mathlabos-shell-v1.
 
 import { useEffect, useState } from "react";
-import { APPS } from "../apps/registry.js";
+import { APPS, visibleApps } from "../apps/registry.js";
 import { Icon } from "../../components/Icons.jsx";
 import { useWindows } from "../windows/WindowManager.jsx";
 import Tray from "./Tray.jsx";
@@ -74,9 +74,9 @@ export default function Shelf({
 		document.documentElement.setAttribute("data-theme", saved);
 	}, []);
 
-	const pinnedApps = APPS.filter(a => a.pinned);
+	const pinnedApps = visibleApps().filter(a => a.pinned);
 	// Open apps that are not pinned
-	const openUnpinned = windows.filter(w => !APPS.find(a => a.id === w.appId && a.pinned));
+	const openUnpinned = windows.filter(w => !visibleApps().find(a => a.id === w.appId && a.pinned));
 
 	function handleShelfAppClick(app) {
 		const openWins = windows.filter(w => w.appId === app.id);
@@ -139,7 +139,7 @@ export default function Shelf({
 
 			{/* Open unpinned windows */}
 			{openUnpinned.map(win => {
-				const app = APPS.find(a => a.id === win.appId);
+				const app = visibleApps().find(a => a.id === win.appId);
 				if (!app) return null;
 				return (
 					<button

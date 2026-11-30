@@ -1119,7 +1119,8 @@ const server = http.createServer((req, res) => {
 		});
 		return;
 	}
-	serveStatic(req, res, pathname);
+	// /os is the MathLabOS desktop. It is served by the same app page, which opens the desktop itself.
+	serveStatic(req, res, pathname === "/os" ? "/" : pathname);
 });
 
 server.on("upgrade", (req, socket, head) => {

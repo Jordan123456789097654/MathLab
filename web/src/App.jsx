@@ -14,6 +14,8 @@ import { BookmarkBar } from "./components/Bookmarks.jsx";
 import Chat from "./components/Chat.jsx";
 import DirectMessages from "./components/DirectMessages.jsx";
 import Pending from "./components/Pending.jsx";
+import OSRoot from "./os/OSRoot.jsx";
+import Maintenance from "./os/shell/Maintenance.jsx";
 
 const NEW_TAB = "New Tab";
 const INTERNAL = { settings: "Settings", history: "History", admin: "Admin", extensions: "Extensions", chat: "Chat", messages: "Direct messages" };
@@ -219,6 +221,18 @@ export default function App() {
 			window.removeEventListener("focus", pull);
 		};
 	}, [auth]);
+
+	// Site status (maintenance and announcement). Checked every 30 seconds, so a maintenance switch reaches open pages.
+	const [site, setSite] = useState(null);
+	useEffect(() => {
+		const check = () =>
+			api("GET", "/api/config")
+				.then(setSite)
+				.catch(() => {});
+		check();
+		const timer = setInterval(check, 30000);
+		return () => clearInterval(timer);
+	}, []);
 
 	// Conversations with unread direct messages. Checked every 20 seconds, and again when you open or leave Direct messages.
 	const [dmUnread, setDmUnread] = useState(0);
@@ -556,6 +570,12 @@ export default function App() {
 	}
 	if (auth === "checking") return <div className="gate-screen"><div className="gate-msg">Loading MathLab…</div></div>;
 	if (auth === "pending") return <Pending email={account} onRecheck={recheck} onSignOut={signOut} />;
+	// Maintenance: signed-in people other than admins see the maintenance screen.
+	if (auth === "ok" && site?.maintenance && !isAdmin) return <Maintenance site={site} onRecheck={() => window.location.reload()} />;
+	// The MathLabOS desktop, at /os.
+	if (auth === "ok" && window.location.pathname === "/os") {
+		return <OSRoot account={account} isAdmin={isAdmin} onExit={() => { window.location.href = "/"; }} />;
+	}
 	if (!account) {
 		return (
 			<Account
@@ -791,6 +811,9 @@ export default function App() {
 
 				<button className="icon-btn" title="Chat" onClick={() => openInternal("chat")}>
 					<Icon name="chat" />
+				</button>
+				<button className="icon-btn" title="Open MathLabOS desktop" onClick={() => { window.location.href = "/os"; }}>
+					⊞
 				</button>
 				<button className="icon-btn dm-button" title={dmUnread ? `Direct messages (${dmUnread} unread)` : "Direct messages"} onClick={() => openInternal("messages")}>
 					✉{dmUnread > 0 && <span className="dm-badge">{dmUnread > 9 ? "9+" : dmUnread}</span>}

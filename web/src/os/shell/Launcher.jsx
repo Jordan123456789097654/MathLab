@@ -1,7 +1,7 @@
 // App launcher: search, recently used row, and 5-per-row app grid.
 
 import { useEffect, useRef, useState } from "react";
-import { APPS } from "../apps/registry.js";
+import { APPS, visibleApps } from "../apps/registry.js";
 import { Icon } from "../../components/Icons.jsx";
 
 const RECENT_KEY = "mathlabos-recent-apps";
@@ -57,14 +57,14 @@ export default function Launcher({ openApp, onClose }) {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onClose]);
 
-	const launcherApps = APPS.filter(a => a.launcher);
+	const launcherApps = visibleApps().filter(a => a.launcher);
 	const q = query.trim().toLowerCase();
 	const filtered = q
 		? launcherApps.filter(a => a.title.toLowerCase().includes(q))
 		: launcherApps;
 
 	const recentApps = recent
-		.map(id => APPS.find(a => a.id === id))
+		.map(id => visibleApps().find(a => a.id === id))
 		.filter(Boolean);
 
 	function handleOpen(id) {

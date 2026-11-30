@@ -2,16 +2,40 @@
 
 import { useEffect, useState } from "react";
 import { WindowManagerProvider, useWindows, useWindowShortcuts } from "./windows/WindowManager.jsx";
-import { WindowFrame } from "./windows/WindowFrame.jsx";
-import { Overview } from "./windows/Overview.jsx";
+import WindowFrame from "./windows/WindowFrame.jsx";
+import Overview from "./windows/Overview.jsx";
 import { NotificationsProvider } from "./shell/Notifications.jsx";
 import { usePerfMode } from "./perf.js";
+import { setViewerIsAdmin, setSafeMode } from "./apps/registry.js";
 import Boot from "./shell/Boot.jsx";
 import Lock from "./shell/Lock.jsx";
 import Desktop from "./shell/Desktop.jsx";
 import Shelf from "./shell/Shelf.jsx";
 import Launcher from "./shell/Launcher.jsx";
+import SafeMode from "./shell/SafeMode.jsx";
+import Tour from "./shell/Tour.jsx";
+import FeedbackButton from "./shell/FeedbackButton.jsx";
 import "./os.css";
+
+// Safe mode starts on request (?safe=1) or after three crashes in a row.
+const CRASH_LIMIT = 3;
+
+function crashCount() {
+	try {
+		return JSON.parse(localStorage.getItem("mathlabos-crashes-v1") ?? "[]").length;
+	} catch {
+		return 0;
+	}
+}
+
+// The welcome tour is shown once per account.
+function tourSeen(account) {
+	try {
+		return JSON.parse(localStorage.getItem("mathlabos-tour-v1") ?? "{}")[account] === true;
+	} catch {
+		return false;
+	}
+}
 
 // ---------------------------------------------------------------------------
 // Wallpaper helpers — gradient index persisted, image URL kept in memory only
@@ -36,11 +60,12 @@ function saveWallpaperIndex(index) {
 // Desktop layer — must live inside WindowManagerProvider to use useWindows()
 // ---------------------------------------------------------------------------
 
-function DesktopLayer({ onExit }) {
+function DesktopLayer({ onExit, account }) {
 	const { windows, openApp } = useWindows();
 	useWindowShortcuts(); // wires Alt+Tab → cycleFocus
 
 	const [launcherOpen, setLauncherOpen] = useState(false);
+	const [tourOpen, setTourOpen] = useState(() => !tourSeen(account));
 	const [overviewOpen, setOverviewOpen] = useState(false);
 	const [wallpaper, setWallpaper] = useState(loadWallpaper);
 
@@ -103,6 +128,10 @@ function DesktopLayer({ onExit }) {
 				<Overview onClose={() => setOverviewOpen(false)} />
 			)}
 
+			<FeedbackButton account={account} />
+
+			{tourOpen && <Tour account={account} onDone={() => setTourOpen(false)} />}
+
 			<button className="os-exit-btn" onClick={onExit} title="Exit MathLabOS">
 				Exit MathLabOS
 			</button>
@@ -115,14 +144,26 @@ function DesktopLayer({ onExit }) {
 // ---------------------------------------------------------------------------
 
 export default function OSRoot({ account, isAdmin, onExit }) {
-	const [phase, setPhase] = useState("boot"); // "boot" | "lock" | "desktop"
+	const [safeNeeded] = useState(() => new URLSearchParams(window.location.search).get("safe") === "1" || crashCount() >= CRASH_LIMIT);
+	const [phase, setPhase] = useState(() => (safeNeeded ? "safe" : "boot")); // "safe" | "boot" | "lock" | "desktop"
 	const [perfMode] = usePerfMode();
 
+	// The registry hides admin apps from everyone who isn't an admin, and safe mode hides the store.
+	setViewerIsAdmin(isAdmin === true);
+
 	const rootClass = ["os-root", perfMode === "low" ? "os-low-perf" : ""].filter(Boolean).join(" ");
+
+	function startWithMode(mode) {
+		setSafeMode(mode === "safe");
+		setPhase("boot");
+	}
 
 	return (
 		<div className={rootClass} data-theme="dark">
 			<WindowManagerProvider>
+				{phase === "safe" && (
+					<SafeMode onStart={startWithMode} />
+				)}
 				{phase === "boot" && (
 					<Boot onDone={() => setPhase("lock")} />
 				)}
@@ -134,7 +175,7 @@ export default function OSRoot({ account, isAdmin, onExit }) {
 					/>
 				)}
 				{phase === "desktop" && (
-					<DesktopLayer onExit={onExit} />
+					<DesktopLayer onExit={onExit} account={account} />
 				)}
 			</WindowManagerProvider>
 		</div>

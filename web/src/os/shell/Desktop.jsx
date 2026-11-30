@@ -1,16 +1,8 @@
 // Desktop surface: wallpaper, icons for pinned launcher apps, and right-click menu.
 
 import { useRef, useState } from "react";
-import { APPS } from "../apps/registry.js";
+import { APPS, visibleApps } from "../apps/registry.js";
 import { Icon } from "../../components/Icons.jsx";
-
-// Known icon names in Icons.jsx — anything else is treated as emoji/text
-const ICON_NAMES = new Set([
-	"back", "forward", "reload", "home", "info", "starOutline", "starFilled",
-	"close", "add", "search", "trash", "person", "history", "settings",
-	"chat", "extension", "more", "chevronDown", "globe", "incognito", "pin",
-	"camera", "folder", "edit", "calc", "clock",
-]);
 
 function AppIcon({ icon, size = 36 }) {
 	if (!icon) return null;
@@ -49,7 +41,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const [sortAsc, setSortAsc] = useState(() => loadShellPref("sortIcons", false));
 
-	const desktopApps = APPS.filter(a => a.launcher && a.pinned);
+	const desktopApps = visibleApps().filter(a => a.launcher && a.pinned);
 	const sortedApps = sortAsc
 		? [...desktopApps].sort((a, b) => a.title.localeCompare(b.title))
 		: desktopApps;

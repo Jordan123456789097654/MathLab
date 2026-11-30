@@ -37,6 +37,26 @@ export const APPS = [
 	{ id: "adminTerminal", title: "Admin Terminal", icon: "code", component: AdminTerminalApp, pinned: false, launcher: false, adminOnly: true },
 ];
 
+// Viewer state set by OSRoot. The server enforces admin and safe-mode rules on every request;
+// these client checks only decide what is shown and opened.
+let viewerIsAdmin = false;
+let safeMode = false;
+
+export function setViewerIsAdmin(value) {
+	viewerIsAdmin = value === true;
+}
+
+export function setSafeMode(value) {
+	safeMode = value === true;
+}
+
+// Apps the current viewer may see and open. Safe mode leaves out the store.
+export function visibleApps() {
+	return APPS.filter((a) => (!a.adminOnly || viewerIsAdmin) && !(safeMode && a.id === "store"));
+}
+
 export function appById(id) {
-	return APPS.find((a) => a.id === id) ?? null;
+	const app = APPS.find((a) => a.id === id) ?? null;
+	if (!app || (app.adminOnly && !viewerIsAdmin) || (safeMode && app.id === "store")) return null;
+	return app;
 }

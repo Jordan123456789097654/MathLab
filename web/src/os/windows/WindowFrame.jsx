@@ -1,6 +1,7 @@
 import { useRef, useState, useCallback } from "react";
 import { useWindows } from "./WindowManager.jsx";
 import { appById } from "../apps/registry.js";
+import CrashBoundary from "../shell/CrashBoundary.jsx";
 import { snapZoneFor, snapRect } from "./snap.js";
 import "./windows.css";
 
@@ -169,7 +170,9 @@ export default function WindowFrame({ window: win }) {
 
 				{/* ── App content ── */}
 				<div className="os-window-content">
-					<AppComponent windowId={win.id} props={win.props} />
+					<CrashBoundary appId={win.appId} onClose={() => closeWindow(win.id)}>
+						<AppComponent windowId={win.id} props={win.props} />
+					</CrashBoundary>
 				</div>
 
 				{/* ── Resize handle — hidden when maximised/snapped ── */}
