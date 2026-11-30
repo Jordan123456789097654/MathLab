@@ -43,9 +43,9 @@ export default function WindowFrame({ window: win }) {
 	const resizeDragRef = useRef(null);
 	const [snapPreview, setSnapPreview] = useState(null);
 
+	// All hooks run before any early return. A return above a hook changes the hook count and crashes the desktop.
 	const app = appById(win.appId);
-	if (!app || win.minimized) return null;
-	const AppComponent = app.component;
+	const AppComponent = app ? app.component : null;
 
 	// Focused = highest z-index among all visible windows.
 	const maxZ = windows.reduce((m, w) => Math.max(m, w.z), -Infinity);
@@ -125,6 +125,7 @@ export default function WindowFrame({ window: win }) {
 
 	const onResizeUp = useCallback(() => { resizeDragRef.current = null; }, []);
 
+	if (!app || win.minimized || !AppComponent) return null;
 	return (
 		<>
 			<SnapPreview zone={snapPreview} />

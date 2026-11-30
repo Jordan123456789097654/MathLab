@@ -120,7 +120,8 @@ export function createStore(ctx) {
 			if (!session) return sendJson(res, 401, { error: "Sign in required." });
 			const store = data(getDb);
 			const app = store.apps[matchPkg[1]];
-			if (!app || app.status !== "approved") return sendJson(res, 404, { error: "App not found." });
+			const viewerIsAdmin = isAdminAccount(session.email);
+			if (!app || (app.status !== "approved" && !viewerIsAdmin)) return sendJson(res, 404, { error: "App not found." });
 			const version = matchPkg[2];
 			const hasVer = app.versions && app.versions.some((v) => v.version === version);
 			if (!hasVer) return sendJson(res, 404, { error: "Version not found." });

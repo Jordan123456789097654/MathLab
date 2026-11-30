@@ -357,3 +357,10 @@
 	.os-adminOs-split { flex-direction: column; }
 	.os-adminOs-detail { width: 100%; }
 }
+
+/* Admin store review */
+.os-adminStore { display: flex; flex-direction: column; gap: 12px; }
+.os-adminStore-card { padding: 14px; border-radius: 12px; background: var(--os-surface2); display: flex; flex-direction: column; gap: 8px; }
+.os-adminStore-card h3 { margin: 0; }
+.os-adminStore-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.os-adminStore-code { max-height: 260px; overflow: auto; padding: 10px; border-radius: 8px; background: var(--os-surface); font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
