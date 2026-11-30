@@ -199,7 +199,10 @@ function rateLimited(key, max, windowMs) {
 		windows.set(key, entry);
 	}
 	entry.count++;
-	if (windows.size > 10000) windows.clear();
+	// Over the size cap, drop only expired entries. Clearing everything would reset every active limit.
+	if (windows.size > 10000) {
+		for (const [k, v] of windows) if (v.reset < now) windows.delete(k);
+	}
 	return entry.count > max;
 }
 
@@ -1120,7 +1123,7 @@ const server = http.createServer((req, res) => {
 		return;
 	}
 	// /os is the MathLabOS desktop. It is served by the same app page, which opens the desktop itself.
-	serveStatic(req, res, pathname === "/os" ? "/" : pathname);
+	serveStatic(req, res, pathname === "/os" || pathname === "/browser" ? "/" : pathname);
 });
 
 server.on("upgrade", (req, socket, head) => {

@@ -15,6 +15,7 @@ import Chat from "./components/Chat.jsx";
 import DirectMessages from "./components/DirectMessages.jsx";
 import Pending from "./components/Pending.jsx";
 import OSRoot from "./os/OSRoot.jsx";
+import SignInScreen from "./components/SignInScreen.jsx";
 import Maintenance from "./os/shell/Maintenance.jsx";
 
 const NEW_TAB = "New Tab";
@@ -573,22 +574,13 @@ export default function App() {
 	// Maintenance: signed-in people other than admins see the maintenance screen.
 	if (auth === "ok" && site?.maintenance && !isAdmin) return <Maintenance site={site} onRecheck={() => window.location.reload()} />;
 	// The MathLabOS desktop, at /os.
-	if (auth === "ok" && window.location.pathname === "/os") {
-		return <OSRoot account={account} isAdmin={isAdmin} onExit={() => { window.location.href = "/"; }} />;
-	}
+	// The desktop is the landing page: "/" and "/os" open MathLabOS. The classic browser is at "/browser".
+	const onDesktopPath = window.location.pathname === "/" || window.location.pathname === "/os";
 	if (!account) {
-		return (
-			<Account
-				gate
-				open
-				account={null}
-				isAdmin={false}
-				onClose={() => {}}
-				onSignedIn={(email, admin, status) => adoptAccount(email, admin, status)}
-				onSignedOut={() => {}}
-				onOpenAdmin={() => {}}
-			/>
-		);
+		return <SignInScreen onSignedIn={(email, admin, status) => adoptAccount(email, admin, status)} />;
+	}
+	if (auth === "ok" && onDesktopPath) {
+		return <OSRoot account={account} isAdmin={isAdmin} onExit={() => { window.location.href = "/browser"; }} />;
 	}
 
 	return (

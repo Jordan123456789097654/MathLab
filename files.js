@@ -27,7 +27,7 @@ function validName(name) {
 }
 
 export function createFiles(ctx) {
-	const { getDb, saveDb, sessionFor, sendJson, audit, dataDir } = ctx;
+	const { getDb, saveDb, sessionFor, sendJson, audit, dataDir, rateLimited } = ctx;
 
 	function blobsDir() {
 		const d = path.join(dataDir, "os-files");
@@ -121,11 +121,16 @@ export function createFiles(ctx) {
 	}
 
 	// Stream raw request body into memory chunks, enforcing the pool limit on the fly.
-	async function readBody(req) {
+	// Reads the body but never more than the whole pool, so a client cannot exhaust memory by streaming.
+	async function readBody(req, limit = FILES_POOL_BYTES) {
 		const chunks = [];
 		let size = 0;
 		for await (const chunk of req) {
 			size += chunk.length;
+			if (size > limit) {
+				req.destroy();
+				throw new Error("Upload is larger than the storage pool.");
+			}
 			chunks.push(chunk);
 		}
 		return { buf: Buffer.concat(chunks), size };
@@ -136,6 +141,11 @@ export function createFiles(ctx) {
 
 		const session = sessionFor(req);
 		const me = session ? session.email : null;
+
+		// Writes are rate-limited per account, so one account cannot flood the file store.
+		if (req.method !== "GET" && me && rateLimited("files-write:" + me, 120, 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many file operations. Try again in a minute." });
+		}
 
 		// ── GET /api/files/link/:token ──────────────────────────────────────────
 		// Requires sign-in; no other account checks (the link IS the access grant).
@@ -467,7 +477,8 @@ export function createFiles(ctx) {
 			// POST /api/files/item/:id/link  →  create an expiring share link
 			if (req.method === "POST" && sub === "/link") {
 				if (!item) return sendJson(res, 404, { error: "Item not found." });
-				if (!canAccess(item, me)) return sendJson(res, 403, { error: "Access denied." });
+				// Only the owner can create share links, so access is never handed on without the owner's say.
+				if (item.owner !== me) return sendJson(res, 403, { error: "Only the owner can create a share link." });
 				if (item.trashedAt != null) return sendJson(res, 400, { error: "Restore the item from trash before creating a link." });
 				if (item.type !== "file") return sendJson(res, 400, { error: "Only files can have share links." });
 				const token = crypto.randomBytes(24).toString("hex");

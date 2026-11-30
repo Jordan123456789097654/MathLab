@@ -52,8 +52,12 @@ function checkPackageContent(text) {
 	return { ok: true };
 }
 
+// Versions become file names, so only plain names are allowed: no slashes, no path tricks.
+const VALID_VERSION = /^[A-Za-z0-9._-]{1,40}$/;
+
 // Save a package to disk and return its packageId
 function savePackage(dataDir, appId, version, content) {
+	if (!VALID_VERSION.test(version)) throw new Error("Invalid version.");
 	const dir = path.join(dataDir, "store", appId);
 	fs.mkdirSync(dir, { recursive: true });
 	const file = path.join(dir, version + ".json");
@@ -62,6 +66,7 @@ function savePackage(dataDir, appId, version, content) {
 }
 
 function readPackage(dataDir, appId, version) {
+	if (!VALID_VERSION.test(version)) return null;
 	const file = path.join(dataDir, "store", appId, version + ".json");
 	if (!fs.existsSync(file)) return null;
 	return fs.readFileSync(file, "utf8");
@@ -137,7 +142,7 @@ export function createStore(ctx) {
 			// Validate name
 			if (!name || typeof name !== "string" || name.length < 1 || name.length > 100) return sendJson(res, 400, { error: "Name must be 1–100 characters." });
 			if (BAD_NAME_RE.test(name)) return sendJson(res, 400, { error: "Name contains invalid characters." });
-			if (!version || typeof version !== "string" || version.length > 40) return sendJson(res, 400, { error: "Version required (max 40 chars)." });
+			if (!version || typeof version !== "string" || !VALID_VERSION.test(version)) return sendJson(res, 400, { error: "Version required: letters, numbers, dots, dashes or underscores (max 40 chars)." });
 			if (!category || !VALID_CATEGORIES.includes(category)) return sendJson(res, 400, { error: `Category must be one of: ${VALID_CATEGORIES.join(", ")}.` });
 			if (!summary || typeof summary !== "string" || summary.length > 200) return sendJson(res, 400, { error: "Summary required (max 200 chars)." });
 			if (!description || typeof description !== "string" || description.length > 4000) return sendJson(res, 400, { error: "Description required (max 4000 chars)." });
@@ -214,7 +219,7 @@ export function createStore(ctx) {
 			if (app.submittedBy !== session.email && !isAdminAccount(session.email)) return sendJson(res, 403, { error: "Not your app." });
 
 			const { version, changelog, packageContent } = body;
-			if (!version || typeof version !== "string" || version.length > 40) return sendJson(res, 400, { error: "Version required (max 40 chars)." });
+			if (!version || typeof version !== "string" || !VALID_VERSION.test(version)) return sendJson(res, 400, { error: "Version required: letters, numbers, dots, dashes or underscores (max 40 chars)." });
 			if (!packageContent || typeof packageContent !== "string") return sendJson(res, 400, { error: "packageContent required." });
 			const pkgBytes = Buffer.byteLength(packageContent, "utf8");
 			if (pkgBytes > PKG_MAX) return sendJson(res, 413, { error: `Package exceeds ${PKG_MAX / 1024} KB.` });

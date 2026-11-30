@@ -165,7 +165,7 @@ export default function OSRoot({ account, isAdmin, onExit }) {
 					<SafeMode onStart={startWithMode} />
 				)}
 				{phase === "boot" && (
-					<Boot onDone={() => setPhase("lock")} />
+					<Boot onDone={() => setPhase("desktop")} />
 				)}
 				{phase === "lock" && (
 					<Lock
