@@ -1,16 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import "../library-productivity.css";
+import { Icon } from "../../../icons/OsIcon.jsx";
+import "../app-css/stickies.css";
 
 const STORAGE_KEY = "mathlabos-stickies-v1";
 const MAX_NOTES = 30;
+
 const COLORS = [
-	"#fef08a",
-	"#bbf7d0",
-	"#bfdbfe",
-	"#fecaca",
-	"#e9d5ff",
-	"#fed7aa",
-	"#f0fdf4",
+	{ bg: "#fef08a", name: "Yellow" },
+	{ bg: "#bbf7d0", name: "Green" },
+	{ bg: "#bfdbfe", name: "Blue" },
+	{ bg: "#fecaca", name: "Pink" },
+	{ bg: "#e9d5ff", name: "Purple" },
+	{ bg: "#fed7aa", name: "Orange" },
+	{ bg: "#f9fafb", name: "White" },
 ];
 
 function load() {
@@ -25,22 +27,156 @@ function uid() {
 	return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
+// Pin icon SVG (inline, no dependency on OsIcon registration)
+function PinIcon({ size = 12, filled = false }) {
+	return (
+		<svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"}
+			stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
+			aria-hidden="true">
+			<line x1="12" y1="17" x2="12" y2="22" />
+			<path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
+		</svg>
+	);
+}
+
+function CloseIcon({ size = 11 }) {
+	return (
+		<svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+			stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"
+			aria-hidden="true">
+			<line x1="18" y1="6" x2="6" y2="18" />
+			<line x1="6" y1="6" x2="18" y2="18" />
+		</svg>
+	);
+}
+
+// ── StickyNote component ──────────────────────────────────────────────────────
+
+function StickyNote({ note, zIndex, autoFocus, onUpdate, onDelete, onBringToFront, onMouseDown }) {
+	const textareaRef = useRef(null);
+
+	// Focus textarea when this note was just created
+	useEffect(() => {
+		if (autoFocus && textareaRef.current) {
+			textareaRef.current.focus();
+		}
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
+
+	const handleDelete = useCallback((e) => {
+		e.stopPropagation();
+		onDelete(note.id);
+	}, [note.id, onDelete]);
+
+	const handlePin = useCallback((e) => {
+		e.stopPropagation();
+		onUpdate(note.id, { pinned: !note.pinned });
+	}, [note.id, note.pinned, onUpdate]);
+
+	const handleColorPick = useCallback((e, color) => {
+		e.stopPropagation();
+		onUpdate(note.id, { color });
+	}, [note.id, onUpdate]);
+
+	const remaining = 500 - note.text.length;
+
+	return (
+		<div
+			className={`sticky-note${note.pinned ? " sticky-note-pinned" : ""}`}
+			style={{ left: note.x, top: note.y, zIndex, "--note-bg": note.color }}
+			onMouseDown={e => onMouseDown(e, note.id)}
+			onFocus={() => onBringToFront(note.id)}
+			tabIndex={0}
+			role="article"
+			aria-label="Sticky note"
+		>
+			<div className="sticky-note-header">
+				<span className="sticky-drag-dots" />
+
+				<div className="sticky-swatches" role="group" aria-label="Note colour">
+					{COLORS.map(c => (
+						<button
+							key={c.bg}
+							className={`sticky-swatch${note.color === c.bg ? " sticky-swatch-active" : ""}`}
+							style={{ "--sc": c.bg }}
+							onClick={e => handleColorPick(e, c.bg)}
+							aria-label={c.name}
+							aria-pressed={note.color === c.bg}
+						/>
+					))}
+				</div>
+
+				<button
+					className={`sticky-pin-btn${note.pinned ? " sticky-pin-on" : ""}`}
+					onClick={handlePin}
+					aria-label={note.pinned ? "Unpin note" : "Pin note"}
+					aria-pressed={!!note.pinned}
+					title={note.pinned ? "Pinned — click to unpin" : "Pin note"}
+				>
+					<PinIcon size={12} filled={!!note.pinned} />
+				</button>
+
+				<button
+					className="sticky-del-btn"
+					onClick={handleDelete}
+					aria-label="Delete note"
+					title="Delete"
+				>
+					<CloseIcon size={11} />
+				</button>
+			</div>
+
+			<textarea
+				ref={textareaRef}
+				className="sticky-note-textarea"
+				value={note.text}
+				maxLength={500}
+				onChange={e => onUpdate(note.id, { text: e.target.value })}
+				placeholder="Type here…"
+				aria-label="Sticky note text"
+				onMouseDown={e => e.stopPropagation()}
+			/>
+
+			{remaining <= 50 && (
+				<div className="sticky-note-remaining" aria-live="polite">
+					{remaining} left
+				</div>
+			)}
+		</div>
+	);
+}
+
+// ── StickiesApp — default export ──────────────────────────────────────────────
+
 export default function StickiesApp({ windowId, props }) {
 	const [notes, setNotes] = useState(load);
+	const [lastAddedId, setLastAddedId] = useState(null);
 	const dragRef = useRef(null);
 	const boardRef = useRef(null);
+	const notesRef = useRef(notes);
 
-	const persist = (next) => { setNotes(next); save(next); };
+	// Keep notesRef in sync for drag handler
+	useEffect(() => { notesRef.current = notes; }, [notes]);
 
-	const addNote = () => {
-		if (notes.length >= MAX_NOTES) return;
-		const color = COLORS[notes.length % COLORS.length];
-		const offset = (notes.length * 22) % 120;
-		persist([
-			...notes,
-			{ id: uid(), text: "", color, x: 20 + offset, y: 20 + offset },
-		]);
-	};
+	const addNote = useCallback(() => {
+		setNotes(prev => {
+			if (prev.length >= MAX_NOTES) return prev;
+			const colorIdx = prev.length % COLORS.length;
+			const offset = (prev.length * 24) % 100;
+			const newNote = {
+				id: uid(),
+				text: "",
+				color: COLORS[colorIdx].bg,
+				x: 20 + offset,
+				y: 20 + offset,
+				pinned: false,
+			};
+			const next = [...prev, newNote];
+			save(next);
+			setLastAddedId(newNote.id);
+			return next;
+		});
+	}, []);
 
 	const updateNote = useCallback((id, patch) => {
 		setNotes(prev => {
@@ -50,16 +186,42 @@ export default function StickiesApp({ windowId, props }) {
 		});
 	}, []);
 
-	const deleteNote = (id) => persist(notes.filter(n => n.id !== id));
+	const deleteNote = useCallback((id) => {
+		setNotes(prev => {
+			const next = prev.filter(n => n.id !== id);
+			save(next);
+			return next;
+		});
+		setLastAddedId(cur => cur === id ? null : cur);
+	}, []);
 
-	const onHeaderMouseDown = (e, noteId) => {
+	const bringToFront = useCallback((id) => {
+		setNotes(prev => {
+			const idx = prev.findIndex(n => n.id === id);
+			if (idx < 0 || idx === prev.length - 1) return prev;
+			const note = prev[idx];
+			const next = [...prev.filter(n => n.id !== id), note];
+			save(next);
+			return next;
+		});
+	}, []);
+
+	const onNoteMouseDown = useCallback((e, noteId) => {
 		const tag = e.target.tagName;
-		if (tag === "TEXTAREA" || tag === "BUTTON") return;
+		if (tag === "TEXTAREA" || tag === "BUTTON" || tag === "INPUT") return;
 		e.preventDefault();
-		const note = notes.find(n => n.id === noteId);
-		if (!note) return;
-		dragRef.current = { noteId, startX: e.clientX, startY: e.clientY, origX: note.x, origY: note.y };
-	};
+		bringToFront(noteId);
+		const note = notesRef.current.find(n => n.id === noteId);
+		if (note) {
+			dragRef.current = {
+				noteId,
+				startX: e.clientX,
+				startY: e.clientY,
+				origX: note.x,
+				origY: note.y,
+			};
+		}
+	}, [bringToFront]);
 
 	useEffect(() => {
 		const onMouseMove = (e) => {
@@ -82,61 +244,46 @@ export default function StickiesApp({ windowId, props }) {
 	}, [updateNote]);
 
 	return (
-		<div className="os-prod-stickies-wrap">
-			<div className="os-prod-stickies-toolbar">
-				<button
-					className="os-prod-btn os-prod-btn-primary"
-					onClick={addNote}
-					disabled={notes.length >= MAX_NOTES}
-				>
-					+ Note
-				</button>
-				<span className="os-prod-muted">{notes.length}/{MAX_NOTES}</span>
+		<div className="sticky-root">
+			<div className="sticky-toolbar">
+				<div className="sticky-toolbar-brand">
+					<Icon name="stickies" size={16} />
+					<span className="sticky-toolbar-title">Stickies</span>
+				</div>
+				<div className="sticky-toolbar-end">
+					<span className="sticky-toolbar-count">{notes.length}/{MAX_NOTES}</span>
+					<button
+						className="sticky-add-btn"
+						onClick={addNote}
+						disabled={notes.length >= MAX_NOTES}
+						aria-label="Add new sticky note"
+					>
+						<span className="sticky-add-btn-icon" aria-hidden="true">+</span>
+						New Note
+					</button>
+				</div>
 			</div>
-			<div className="os-prod-stickies-board" ref={boardRef}>
+
+			<div className="sticky-board" ref={boardRef}>
 				{notes.length === 0 && (
-					<div className="os-prod-stickies-empty">
-						Click "+ Note" to add a sticky note
+					<div className="sticky-empty" aria-label="No notes yet">
+						<span className="sticky-empty-icon"><Icon name="stickies" size={38} /></span>
+						<span className="sticky-empty-title">No sticky notes yet</span>
+						<span className="sticky-empty-hint">Click "New Note" to get started</span>
 					</div>
 				)}
-				{notes.map(note => (
-					<div
+
+				{notes.map((note, idx) => (
+					<StickyNote
 						key={note.id}
-						className="os-prod-sticky"
-						style={{ left: note.x, top: note.y, background: note.color }}
-						onMouseDown={e => onHeaderMouseDown(e, note.id)}
-					>
-						<div className="os-prod-sticky-header">
-							<div className="os-prod-sticky-swatches" role="group" aria-label="Note colour">
-								{COLORS.map(c => (
-									<button
-										key={c}
-										className={"os-prod-sticky-swatch" + (note.color === c ? " os-prod-active" : "")}
-										style={{ background: c }}
-										onClick={() => updateNote(note.id, { color: c })}
-										aria-label={"Set colour " + c}
-										aria-pressed={note.color === c}
-									/>
-								))}
-							</div>
-							<button
-								className="os-prod-btn-icon"
-								style={{ color: "rgba(0,0,0,0.5)" }}
-								onClick={() => deleteNote(note.id)}
-								aria-label="Delete note"
-							>
-								&#10005;
-							</button>
-						</div>
-						<textarea
-							className="os-prod-sticky-text"
-							value={note.text}
-							maxLength={500}
-							onChange={e => updateNote(note.id, { text: e.target.value })}
-							placeholder="Type here…"
-							aria-label="Sticky note text"
-						/>
-					</div>
+						note={note}
+						zIndex={idx + 1}
+						autoFocus={note.id === lastAddedId}
+						onUpdate={updateNote}
+						onDelete={deleteNote}
+						onBringToFront={bringToFront}
+						onMouseDown={onNoteMouseDown}
+					/>
 				))}
 			</div>
 		</div>

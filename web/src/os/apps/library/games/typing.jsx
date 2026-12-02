@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import "../../library-games.css";
+import { Icon } from "../../../icons/OsIcon.jsx";
+import "../app-css/typing.css";
 
-const LS_KEY = "mathlabos-game-typing-v1";
+const LS_KEY = "mathlabos-typing-best-v1";
 
 function loadBest() {
 	try { return parseInt(localStorage.getItem(LS_KEY)) || 0; } catch { return 0; }
@@ -16,17 +17,20 @@ const PASSAGES = [
 	"How vexingly quick daft zebras jump over the new high brick wall near the old park.",
 	"Bright blue birds sing in the tall pine trees while the cool breeze blows through the valley.",
 	"Science is the systematic study of the natural world through careful observation and experiment.",
+	"A journey of a thousand miles begins with a single step, and the courage to keep moving forward.",
+	"The stars above remind us how vast the universe is, and how precious each moment truly can be.",
+	"Great software is built not just with logic, but with empathy for the people who use it every day.",
 ];
 
 function pickPassage(last) {
 	let idx;
-	do { idx = Math.floor(Math.random()*PASSAGES.length); }
+	do { idx = Math.floor(Math.random() * PASSAGES.length); }
 	while (idx === last && PASSAGES.length > 1);
 	return idx;
 }
 
 export default function TypingGame({ windowId, props }) {
-	const [passageIdx, setPassageIdx] = useState(() => Math.floor(Math.random()*PASSAGES.length));
+	const [passageIdx, setPassageIdx] = useState(() => Math.floor(Math.random() * PASSAGES.length));
 	const [input,      setInput]      = useState("");
 	const [status,     setStatus]     = useState("idle"); // idle | typing | done
 	const [startTime,  setStartTime]  = useState(null);
@@ -35,6 +39,7 @@ export default function TypingGame({ windowId, props }) {
 	const [accuracy,   setAccuracy]   = useState(100);
 	const [best,       setBest]       = useState(loadBest);
 	const [errors,     setErrors]     = useState(0);
+	const [finalTime,  setFinalTime]  = useState(0);
 	const intervalRef  = useRef(null);
 	const inputRef     = useRef(null);
 
@@ -46,9 +51,11 @@ export default function TypingGame({ windowId, props }) {
 
 	useEffect(() => () => stopTimer(), [stopTimer]);
 
-	const restart = useCallback(() => {
+	const restart = useCallback((newPassage = false) => {
 		stopTimer();
-		setPassageIdx(pickPassage(passageIdx));
+		if (newPassage) {
+			setPassageIdx(prev => pickPassage(prev));
+		}
 		setInput("");
 		setStatus("idle");
 		setStartTime(null);
@@ -56,8 +63,17 @@ export default function TypingGame({ windowId, props }) {
 		setWpm(0);
 		setAccuracy(100);
 		setErrors(0);
+		setFinalTime(0);
 		setTimeout(() => inputRef.current?.focus(), 50);
-	}, [passageIdx, stopTimer]);
+	}, [stopTimer]);
+
+	// Tab key to restart
+	const handleKeyDown = useCallback((e) => {
+		if (e.key === "Tab") {
+			e.preventDefault();
+			restart(false);
+		}
+	}, [restart]);
 
 	const handleChange = useCallback((e) => {
 		const val = e.target.value;
@@ -72,11 +88,14 @@ export default function TypingGame({ windowId, props }) {
 			}, 200);
 		}
 
+		// Prevent typing beyond passage length
+		if (val.length > passage.length) return;
+
 		setInput(val);
 
 		// Count errors up to the typed length
 		let errs = 0;
-		for (let i=0;i<val.length;i++) {
+		for (let i = 0; i < val.length; i++) {
 			if (val[i] !== passage[i]) errs++;
 		}
 		setErrors(errs);
@@ -89,12 +108,15 @@ export default function TypingGame({ windowId, props }) {
 
 		if (val === passage) {
 			stopTimer();
-			const mins = (Date.now() - startTime) / 60000;
+			const endTime = Date.now();
+			const mins = (endTime - startTime) / 60000;
+			const secs = Math.round((endTime - startTime) / 1000);
 			const wordCount = passage.trim().split(/\s+/).length;
 			const finalWpm = Math.round(wordCount / Math.max(mins, 0.001));
-			const acc = Math.round(((passage.length - errs) / passage.length) * 100);
+			const acc = Math.max(0, Math.round(((passage.length - errs) / passage.length) * 100));
 			setWpm(finalWpm);
-			setAccuracy(Math.max(0, acc));
+			setAccuracy(acc);
+			setFinalTime(secs);
 			setStatus("done");
 			setBest(b => {
 				const nb = Math.max(b, finalWpm);
@@ -104,73 +126,151 @@ export default function TypingGame({ windowId, props }) {
 		}
 	}, [status, passage, startTime, stopTimer]);
 
-	// Render passage with per-character coloring
+	// Build character spans for passage display
 	const chars = passage.split("").map((ch, i) => {
-		let cls = "os-game-typing-char";
+		let cls = "typ-char";
 		if (i < input.length) {
-			cls += input[i] === ch ? " os-game-typing-correct" : " os-game-typing-wrong";
+			cls += input[i] === ch ? " typ-char-correct" : " typ-char-wrong";
 		} else if (i === input.length) {
-			cls += " os-game-typing-cursor";
+			cls += " typ-char-cursor";
+		} else {
+			cls += " typ-char-untyped";
 		}
 		return { ch, cls };
 	});
 
-	const pct = Math.round((input.length / passage.length) * 100);
+	const pct = Math.min(100, Math.round((input.length / passage.length) * 100));
+
+	// Live accuracy (while typing)
+	const liveAccuracy = input.length === 0
+		? 100
+		: Math.max(0, Math.round(((input.length - errors) / input.length) * 100));
+
+	const isNewBest = status === "done" && wpm > 0 && wpm >= best;
 
 	return (
-		<div className="os-game-root">
-			<div className="os-game-header">
-				<div className="os-game-stat">WPM: <strong>{wpm}</strong></div>
-				<div className="os-game-title">Typing Test</div>
-				<div className="os-game-stat">Best: <strong>{best || "—"}</strong></div>
+		<div className="typ-root">
+			{/* ── Header ── */}
+			<div className="typ-header">
+				<div className="typ-header-brand">
+					<Icon name="typing" size={20} />
+					<span className="typ-header-title">Typing Test</span>
+				</div>
+				<div className="typ-header-best">
+					Best: <strong>{best > 0 ? `${best} WPM` : "—"}</strong>
+				</div>
 			</div>
 
-			<div className="os-game-typing-wrap">
-				<div className="os-game-typing-passage" aria-live="off">
-					{chars.map(({ ch, cls }, i) => (
-						<span key={i} className={cls}>
-							{ch === " " ? " " : ch}
-						</span>
-					))}
+			{/* ── Live stats bar (hidden in idle) ── */}
+			<div className={`typ-stats-bar${status !== "idle" ? " typ-stats-visible" : ""}`}>
+				<div className="typ-stat-pill">
+					<span className={`typ-stat-value${status === "done" ? " typ-stat-accent" : ""}`}>
+						{wpm}
+					</span>
+					<span className="typ-stat-label">WPM</span>
+				</div>
+				<div className="typ-stat-pill">
+					<span className="typ-stat-value">{status === "done" ? finalTime : elapsed}s</span>
+					<span className="typ-stat-label">Time</span>
+				</div>
+				<div className="typ-stat-pill">
+					<span className={`typ-stat-value${(status === "typing" ? liveAccuracy : accuracy) < 90 ? " typ-stat-danger" : ""}`}>
+						{status === "done" ? accuracy : liveAccuracy}%
+					</span>
+					<span className="typ-stat-label">Accuracy</span>
+				</div>
+				<div className="typ-stat-pill">
+					<span className={`typ-stat-value${errors > 0 ? " typ-stat-danger" : ""}`}>
+						{errors}
+					</span>
+					<span className="typ-stat-label">Errors</span>
+				</div>
+			</div>
+
+			{/* ── Main content ── */}
+			<div className="typ-content">
+				{/* Passage display */}
+				<div className="typ-passage-wrap">
+					<div className="typ-passage" aria-live="off" aria-label="Typing passage">
+						{chars.map(({ ch, cls }, i) => (
+							<span key={i} className={cls}>
+								{ch}
+							</span>
+						))}
+					</div>
+					{status === "idle" && (
+						<div className="typ-idle-hint">Start typing…</div>
+					)}
 				</div>
 
-				<div className="os-game-typing-progress">
-					<div className="os-game-typing-bar" style={{ width: `${pct}%` }} />
+				{/* Progress bar */}
+				<div className="typ-progress-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+					<div className="typ-progress-fill" style={{ width: `${pct}%` }} />
 				</div>
 
+				{/* Results panel (shown when done) */}
+				{status === "done" && (
+					<div className="typ-results-panel">
+						<div className="typ-results-wpm-wrap">
+							<div className="typ-results-wpm">{wpm}</div>
+							<div className="typ-results-wpm-label">words per minute</div>
+						</div>
+						{isNewBest && (
+							<div className="typ-results-new-best">★ New best!</div>
+						)}
+						<div className="typ-results-grid">
+							<div className="typ-results-cell">
+								<span className="typ-results-cell-value" style={{ color: "var(--os-accent)" }}>
+									{accuracy}%
+								</span>
+								<span className="typ-results-cell-label">Accuracy</span>
+							</div>
+							<div className="typ-results-cell">
+								<span className="typ-results-cell-value">{finalTime}s</span>
+								<span className="typ-results-cell-label">Time</span>
+							</div>
+							<div className="typ-results-cell">
+								<span className="typ-results-cell-value" style={{ color: errors > 0 ? "var(--os-danger)" : "inherit" }}>
+									{errors}
+								</span>
+								<span className="typ-results-cell-label">Mistakes</span>
+							</div>
+						</div>
+						<div className="typ-results-actions">
+							<button className="typ-btn" onClick={() => restart(false)}>
+								Try Again
+							</button>
+							<button className="typ-btn typ-btn-ghost" onClick={() => restart(true)}>
+								New Passage
+							</button>
+						</div>
+					</div>
+				)}
+
+				{/* Input textarea */}
 				<textarea
 					ref={inputRef}
-					className="os-game-typing-input"
+					className="typ-input"
 					value={input}
 					onChange={handleChange}
+					onKeyDown={handleKeyDown}
 					disabled={status === "done"}
 					placeholder={status === "idle" ? "Start typing to begin…" : ""}
 					autoComplete="off"
 					autoCorrect="off"
 					autoCapitalize="off"
 					spellCheck={false}
-					rows={3}
+					rows={2}
+					aria-label="Type the passage here"
 				/>
 
-				{status !== "idle" && (
-					<div className="os-game-typing-stats">
-						<span>⏱ {elapsed}s</span>
-						<span>Accuracy: {status === "done" ? accuracy : Math.round(((input.length - errors) / Math.max(input.length,1)) * 100)}%</span>
-						<span>Errors: {errors}</span>
-					</div>
-				)}
-
-				{status === "done" && (
-					<div className="os-game-typing-result">
-						<div className="os-game-overlay-title">{wpm} WPM{best === wpm ? " — New best!" : ""}</div>
-						<div className="os-game-overlay-hint">Accuracy {accuracy}%</div>
-						<button className="os-game-btn" onClick={restart}>Try Again</button>
-					</div>
-				)}
-
+				{/* Idle action row */}
 				{status === "idle" && (
-					<div style={{ textAlign:"center", marginTop:"8px" }}>
-						<button className="os-game-btn-sm" onClick={restart}>New Passage</button>
+					<div className="typ-idle-row">
+						<button className="typ-btn typ-btn-ghost" onClick={() => restart(true)}>
+							New Passage
+						</button>
+						<span className="typ-hint-key"><kbd>Tab</kbd> to restart</span>
 					</div>
 				)}
 			</div>

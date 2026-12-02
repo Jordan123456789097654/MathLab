@@ -1,0 +1,283 @@
+/* ── Drum Machine — scoped to .drum-root ──────────────────────────────────── */
+
+.drum-root {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	background: var(--os-surface);
+	color: var(--os-text);
+	font-family: "Google Sans", "Segoe UI", system-ui, sans-serif;
+	overflow: hidden;
+	-webkit-font-smoothing: antialiased;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+
+.drum-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 10px 14px;
+	border-bottom: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	flex-shrink: 0;
+	flex-wrap: wrap;
+}
+
+.drum-header-left {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--os-accent);
+}
+
+.drum-title {
+	font-size: 14px;
+	font-weight: 700;
+	color: var(--os-text);
+	letter-spacing: -0.2px;
+}
+
+.drum-controls {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	flex-wrap: wrap;
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+
+.drum-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 5px 11px;
+	border-radius: 7px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface);
+	color: var(--os-text);
+	font-size: 12px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background 0.1s, opacity 0.1s, transform 0.07s;
+	user-select: none;
+	-webkit-user-select: none;
+	white-space: nowrap;
+}
+.drum-btn:hover {
+	background: var(--os-surface2);
+}
+.drum-btn:active {
+	transform: scale(0.95);
+}
+
+.drum-play-btn {
+	background: var(--os-accent);
+	color: #fff;
+	border-color: transparent;
+	padding: 6px 13px;
+	font-size: 13px;
+	font-weight: 600;
+	min-width: 76px;
+	justify-content: center;
+}
+.drum-play-btn:hover {
+	opacity: 0.88;
+	background: var(--os-accent);
+}
+.drum-play-btn:active {
+	transform: scale(0.94);
+}
+.drum-play-active {
+	background: var(--os-danger);
+}
+.drum-play-active:hover {
+	background: var(--os-danger);
+}
+
+/* ── BPM control ─────────────────────────────────────────────────────────── */
+
+.drum-bpm-ctrl {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 10px;
+	border-radius: 7px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface);
+}
+.drum-bpm-label {
+	font-size: 10px;
+	font-weight: 700;
+	color: var(--os-text-muted);
+	letter-spacing: 0.6px;
+	text-transform: uppercase;
+}
+.drum-bpm-value {
+	font-size: 14px;
+	font-weight: 700;
+	color: var(--os-accent);
+	min-width: 30px;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+.drum-bpm-range {
+	width: 72px;
+	accent-color: var(--os-accent);
+	cursor: pointer;
+	vertical-align: middle;
+}
+
+/* ── Sequencer grid ───────────────────────────────────────────────────────── */
+
+.drum-grid {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding: 10px 12px;
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-x: auto;
+}
+
+.drum-row {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	min-height: 34px;
+}
+
+/* ── Instrument pad ───────────────────────────────────────────────────────── */
+
+.drum-pad {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 80px;
+	width: 80px;
+	flex-shrink: 0;
+	height: 34px;
+	padding: 0 7px;
+	border: none;
+	border-radius: 7px;
+	background: var(--pad-color, var(--os-accent));
+	color: #fff;
+	cursor: pointer;
+	font-family: inherit;
+	transition: filter 0.1s, transform 0.07s;
+	user-select: none;
+	-webkit-user-select: none;
+	overflow: hidden;
+	position: relative;
+	text-align: left;
+}
+.drum-pad::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: rgba(255, 255, 255, 0);
+	transition: background 0.1s;
+	border-radius: 7px;
+	pointer-events: none;
+}
+.drum-pad:hover::after {
+	background: rgba(255, 255, 255, 0.18);
+}
+.drum-pad:active::after,
+.drum-pad-flash::after {
+	background: rgba(255, 255, 255, 0.4);
+}
+.drum-pad:active,
+.drum-pad-flash {
+	transform: scale(0.93);
+	filter: brightness(1.4);
+}
+
+.drum-pad-key {
+	font-size: 10px;
+	font-weight: 500;
+	opacity: 0.65;
+	flex-shrink: 0;
+	line-height: 1;
+}
+.drum-pad-name {
+	font-size: 11px;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	flex: 1;
+	line-height: 1;
+}
+
+/* ── Step buttons ─────────────────────────────────────────────────────────── */
+
+.drum-steps {
+	display: flex;
+	gap: 2px;
+	flex: 1;
+	min-width: 192px; /* ~12px each × 16 */
+}
+
+/* Group of 4 steps gets a small gap separator */
+.drum-step:nth-child(4n+1) {
+	margin-left: 4px;
+}
+.drum-step:first-child {
+	margin-left: 0;
+}
+
+.drum-step {
+	flex: 1;
+	min-width: 0;
+	height: 34px;
+	border: 1px solid var(--os-border);
+	border-radius: 5px;
+	background: var(--os-surface2);
+	cursor: pointer;
+	padding: 0;
+	transition: background 0.08s, transform 0.07s, box-shadow 0.08s;
+	touch-action: manipulation;
+}
+.drum-step:hover {
+	background: var(--os-accent-bg, rgba(138, 180, 248, 0.2));
+}
+.drum-step:active {
+	transform: scale(0.88);
+}
+
+.drum-step-on {
+	background: var(--pad-color, var(--os-accent));
+	border-color: transparent;
+}
+.drum-step-on:hover {
+	filter: brightness(1.18);
+}
+.drum-step-on:active {
+	filter: brightness(1.3);
+	transform: scale(0.88);
+}
+
+/* Current playing step: white ring */
+.drum-step-cur {
+	box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px rgba(0, 0, 0, 0.35);
+	z-index: 1;
+	position: relative;
+}
+
+/* ── Footer hint ─────────────────────────────────────────────────────────── */
+
+.drum-footer {
+	padding: 5px 14px;
+	border-top: 1px solid var(--os-border);
+	flex-shrink: 0;
+	background: var(--os-surface2);
+}
+.drum-hint {
+	font-size: 10px;
+	color: var(--os-text-muted);
+	user-select: none;
+}

@@ -1,0 +1,473 @@
+/* Mental Maths app — scoped to .mental-root */
+
+/* ── Root container ──────────────────────────────────────────────────────── */
+.mental-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--os-surface);
+  color: var(--os-text);
+  font-family: "Google Sans", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  overflow: hidden;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+.mental-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--os-border);
+  flex-shrink: 0;
+}
+
+.mental-header-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--os-text);
+  margin: 0;
+}
+
+/* ── Scrollable body ─────────────────────────────────────────────────────── */
+.mental-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Setup screen ────────────────────────────────────────────────────────── */
+.mental-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 16px 14px;
+}
+
+.mental-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--os-text-muted);
+  margin-bottom: 8px;
+}
+
+.mental-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mental-chip {
+  padding: 5px 12px;
+  border-radius: 20px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text);
+  cursor: pointer;
+  font-size: 12px;
+  font-family: inherit;
+  transition: background 140ms, border-color 140ms, color 140ms;
+  white-space: nowrap;
+}
+
+.mental-chip:hover {
+  border-color: var(--os-accent);
+  background: var(--os-accent-bg);
+}
+
+.mental-chip.active {
+  background: var(--os-accent);
+  color: #000;
+  border-color: transparent;
+  font-weight: 600;
+}
+
+/* Duration chips */
+.mental-duration-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Best score badge in setup */
+.mental-best-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--os-text-muted);
+  background: var(--os-surface2);
+  border: 1px solid var(--os-border);
+  border-radius: 8px;
+  padding: 5px 10px;
+}
+
+.mental-best-badge span {
+  font-weight: 600;
+  color: var(--os-accent);
+}
+
+/* Start button */
+.mental-start-btn {
+  align-self: flex-start;
+  padding: 9px 22px;
+  border-radius: 10px;
+  border: none;
+  background: var(--os-accent);
+  color: #000;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: opacity 150ms;
+}
+
+.mental-start-btn:hover {
+  opacity: 0.88;
+}
+
+/* ── Round screen ────────────────────────────────────────────────────────── */
+.mental-round {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 16px 14px;
+  min-height: 0;
+}
+
+/* Timer bar at top of round */
+.mental-timer-bar {
+  position: relative;
+  width: 100%;
+  max-width: 320px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--os-surface2);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.mental-timer-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--os-accent);
+  transition: width 1s linear, background 500ms;
+}
+
+.mental-timer-bar-fill.urgent {
+  background: var(--os-danger);
+}
+
+/* Large timer display */
+.mental-timer-display {
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--os-accent);
+  line-height: 1;
+  margin-bottom: 20px;
+  transition: color 300ms;
+}
+
+.mental-timer-display.urgent {
+  color: var(--os-danger);
+}
+
+/* Score + streak row */
+.mental-round-stats {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.mental-stat-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.mental-stat-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--os-text-muted);
+}
+
+.mental-stat-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--os-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.mental-stat-value.streak-fire {
+  color: #fb8c00;
+}
+
+/* Streak indicator dots */
+.mental-streak-dots {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  min-height: 10px;
+}
+
+.mental-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--os-accent);
+  opacity: 0.85;
+}
+
+/* Question display */
+.mental-question {
+  font-size: clamp(32px, 8vw, 52px);
+  font-weight: 800;
+  color: var(--os-text);
+  letter-spacing: -1px;
+  margin-bottom: 20px;
+  text-align: center;
+  line-height: 1.1;
+  transition: transform 100ms;
+}
+
+.mental-question.flash-correct {
+  color: #34a853;
+}
+
+.mental-question.flash-wrong {
+  color: var(--os-danger);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mental-question.flash-correct {
+    animation: mental-bounce 180ms ease-out;
+  }
+  .mental-question.flash-wrong {
+    animation: mental-shake 200ms ease-out;
+  }
+}
+
+@keyframes mental-bounce {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+@keyframes mental-shake {
+  0%   { transform: translateX(0); }
+  25%  { transform: translateX(-5px); }
+  50%  { transform: translateX(5px); }
+  75%  { transform: translateX(-3px); }
+  100% { transform: translateX(0); }
+}
+
+/* Answer input */
+.mental-ans-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.mental-ans-input {
+  width: 110px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 2px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text);
+  font-size: 22px;
+  font-family: inherit;
+  text-align: center;
+  outline: none;
+  transition: border-color 150ms;
+  -moz-appearance: textfield;
+}
+
+.mental-ans-input::-webkit-inner-spin-button,
+.mental-ans-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.mental-ans-input:focus {
+  border-color: var(--os-accent);
+}
+
+.mental-ans-input.correct-flash {
+  border-color: #34a853;
+}
+
+.mental-ans-input.wrong-flash {
+  border-color: var(--os-danger);
+}
+
+/* Submit / Skip buttons */
+.mental-submit-btn {
+  padding: 9px 18px;
+  border-radius: 10px;
+  border: none;
+  background: var(--os-accent);
+  color: #000;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: opacity 150ms;
+}
+
+.mental-submit-btn:hover {
+  opacity: 0.88;
+}
+
+.mental-skip-hint {
+  font-size: 11px;
+  color: var(--os-text-muted);
+  margin-top: 4px;
+}
+
+/* Feedback flash below input */
+.mental-feedback {
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 22px;
+  text-align: center;
+  margin-top: 4px;
+  transition: opacity 200ms;
+}
+
+.mental-feedback.correct { color: #34a853; }
+.mental-feedback.wrong   { color: var(--os-danger); }
+.mental-feedback.empty   { opacity: 0; }
+
+/* ── Result screen ───────────────────────────────────────────────────────── */
+.mental-result {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px 14px;
+  min-height: 0;
+  text-align: center;
+}
+
+.mental-result-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--os-text-muted);
+  margin-bottom: 4px;
+}
+
+.mental-result-score {
+  font-size: clamp(48px, 14vw, 72px);
+  font-weight: 800;
+  color: var(--os-accent);
+  line-height: 1;
+  letter-spacing: -2px;
+  margin-bottom: 4px;
+}
+
+.mental-result-label {
+  font-size: 13px;
+  color: var(--os-text-muted);
+  margin-bottom: 10px;
+}
+
+.mental-new-best {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fdd663;
+  letter-spacing: 0.03em;
+  margin-bottom: 4px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mental-new-best {
+    animation: mental-pulse 600ms ease-out;
+  }
+}
+
+@keyframes mental-pulse {
+  0%   { transform: scale(0.8); opacity: 0; }
+  60%  { transform: scale(1.1); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+.mental-result-stats {
+  display: flex;
+  gap: 24px;
+  margin: 10px 0 16px;
+}
+
+.mental-result-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.mental-result-stat-val {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--os-text);
+}
+
+.mental-result-stat-lbl {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--os-text-muted);
+}
+
+.mental-result-best {
+  font-size: 12px;
+  color: var(--os-text-muted);
+  margin-bottom: 4px;
+}
+
+.mental-play-again-btn {
+  padding: 9px 24px;
+  border-radius: 10px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  margin-top: 6px;
+  transition: background 150ms, border-color 150ms;
+}
+
+.mental-play-again-btn:hover {
+  background: var(--os-accent-bg);
+  border-color: var(--os-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mental-chip,
+  .mental-start-btn,
+  .mental-submit-btn,
+  .mental-play-again-btn,
+  .mental-ans-input,
+  .mental-timer-bar-fill,
+  .mental-timer-display,
+  .mental-feedback {
+    transition: none;
+    animation: none !important;
+  }
+}

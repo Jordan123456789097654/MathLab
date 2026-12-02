@@ -1,0 +1,34 @@
+/* Shared polish for every desktop app: visible keyboard focus, press feedback and calmer motion.
+   Scoped to .os-root so the browser and sign-in screens keep their own styles. */
+
+.os-root button:focus-visible,
+.os-root [role="button"]:focus-visible,
+.os-root [tabindex]:focus-visible,
+.os-root input:focus-visible,
+.os-root select:focus-visible,
+.os-root textarea:focus-visible {
+	outline: 2px solid var(--os-accent);
+	outline-offset: 2px;
+}
+
+.os-root button:not(:disabled) {
+	transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.1s ease;
+}
+
+.os-root button:not(:disabled):active {
+	transform: scale(0.97);
+}
+
+.os-root button:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.os-root button:not(:disabled) {
+		transition: none;
+	}
+	.os-root button:not(:disabled):active {
+		transform: none;
+	}
+}

@@ -1,0 +1,352 @@
+/* ── Magic 8-Ball App ─────────────────────────────────────────────────────── */
+/* Scoped to .eight-root so nothing leaks into other apps                      */
+
+.eight-root {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	background: var(--os-surface);
+	color: var(--os-text);
+	font-family: "Google Sans", "Segoe UI", system-ui, sans-serif;
+	overflow: hidden;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+
+.eight-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 14px 8px;
+	border-bottom: 1px solid var(--os-border);
+	flex-shrink: 0;
+}
+
+.eight-header-title {
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--os-text);
+	letter-spacing: 0.01em;
+}
+
+/* ── Main scroll area ───────────────────────────────────────────────────── */
+
+.eight-body {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	flex: 1;
+	overflow-y: auto;
+	overflow-x: hidden;
+	gap: 16px;
+	padding: 16px 12px 12px;
+	min-height: 0;
+}
+
+/* ── Ball ───────────────────────────────────────────────────────────────── */
+
+.eight-ball-wrap {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	border-radius: 50%;
+	outline: none;
+}
+
+.eight-ball-wrap:focus-visible {
+	box-shadow: 0 0 0 3px var(--os-accent);
+}
+
+.eight-ball-outer {
+	width: clamp(140px, 42vw, 200px);
+	height: clamp(140px, 42vw, 200px);
+	border-radius: 50%;
+	/* Shiny black ball with radial highlight */
+	background:
+		radial-gradient(circle at 32% 28%, rgba(255,255,255,0.18) 0%, transparent 48%),
+		radial-gradient(circle at 65% 72%, rgba(255,255,255,0.05) 0%, transparent 35%),
+		radial-gradient(circle at 50% 50%, #3a3a3a, #0a0a0a);
+	box-shadow:
+		0 10px 40px rgba(0,0,0,0.6),
+		0 2px 8px rgba(0,0,0,0.4),
+		inset 0 1px 0 rgba(255,255,255,0.12),
+		inset 0 -2px 6px rgba(0,0,0,0.5);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	position: relative;
+	transition: transform 0.15s ease, box-shadow 0.15s ease;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.eight-ball-wrap:hover .eight-ball-outer,
+.eight-ball-wrap:focus-visible .eight-ball-outer {
+	box-shadow:
+		0 12px 48px rgba(0,0,0,0.65),
+		0 3px 10px rgba(0,0,0,0.5),
+		inset 0 1px 0 rgba(255,255,255,0.14),
+		inset 0 -2px 6px rgba(0,0,0,0.5);
+}
+
+.eight-ball-wrap:active .eight-ball-outer {
+	transform: scale(0.97);
+}
+
+/* Blue window in the ball */
+.eight-ball-inner {
+	width: 48%;
+	height: 48%;
+	border-radius: 50%;
+	background: radial-gradient(circle at 38% 38%, #2554c7, #0a1a66);
+	box-shadow:
+		inset 0 2px 8px rgba(0,0,0,0.5),
+		0 0 0 2px rgba(0,0,0,0.3);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 8px;
+	box-sizing: border-box;
+	text-align: center;
+	overflow: hidden;
+}
+
+.eight-ball-numeral {
+	font-size: clamp(28px, 9vw, 44px);
+	font-weight: 900;
+	color: rgba(255,255,255,0.90);
+	line-height: 1;
+	text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+}
+
+.eight-ball-answer-text {
+	font-size: clamp(9px, 2.8vw, 11px);
+	font-weight: 700;
+	line-height: 1.25;
+	color: #fff;
+	text-shadow: 0 1px 3px rgba(0,0,0,0.6);
+	max-width: 100%;
+	word-break: break-word;
+	text-align: center;
+}
+
+.eight-ball-answer-text.eight-tone-positive { color: #7ef5cf; }
+.eight-ball-answer-text.eight-tone-neutral  { color: #ffe07a; }
+.eight-ball-answer-text.eight-tone-negative { color: #ff9f9f; }
+
+/* ── Shake animation ────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: no-preference) {
+	.eight-shaking .eight-ball-outer {
+		animation: eight-shake 0.65s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+	}
+
+	@keyframes eight-shake {
+		0%   { transform: rotate(0deg) scale(1); }
+		10%  { transform: rotate(-14deg) scale(1.03); }
+		22%  { transform: rotate(12deg) scale(1.04); }
+		34%  { transform: rotate(-10deg) scale(1.02); }
+		46%  { transform: rotate(8deg) scale(1.03); }
+		58%  { transform: rotate(-6deg) scale(1.01); }
+		70%  { transform: rotate(4deg) scale(1); }
+		82%  { transform: rotate(-2deg) scale(1); }
+		100% { transform: rotate(0deg) scale(1); }
+	}
+}
+
+/* ── Reveal fade-in for new answer ──────────────────────────────────────── */
+
+@media (prefers-reduced-motion: no-preference) {
+	.eight-answer-reveal {
+		animation: eight-reveal 0.4s ease forwards;
+	}
+
+	@keyframes eight-reveal {
+		0%   { opacity: 0; transform: scale(0.7); }
+		60%  { transform: scale(1.08); }
+		100% { opacity: 1; transform: scale(1); }
+	}
+}
+
+/* ── Hint text below ball ────────────────────────────────────────────────── */
+
+.eight-hint {
+	font-size: 11px;
+	color: var(--os-text-muted);
+	text-align: center;
+	opacity: 0.75;
+	flex-shrink: 0;
+}
+
+/* ── Question input row ─────────────────────────────────────────────────── */
+
+.eight-controls {
+	display: flex;
+	gap: 8px;
+	align-items: stretch;
+	width: 100%;
+	max-width: 400px;
+	flex-shrink: 0;
+}
+
+.eight-input {
+	flex: 1;
+	padding: 8px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	font-size: 13px;
+	font-family: inherit;
+	outline: none;
+	transition: border-color 0.15s, box-shadow 0.15s;
+	min-width: 0;
+}
+
+.eight-input::placeholder {
+	color: var(--os-text-muted);
+	opacity: 0.75;
+}
+
+.eight-input:focus {
+	border-color: var(--os-accent);
+	box-shadow: 0 0 0 2px var(--os-accent-bg);
+}
+
+.eight-ask-btn {
+	padding: 8px 16px;
+	border-radius: 8px;
+	border: none;
+	background: var(--os-accent);
+	color: #fff;
+	font-size: 13px;
+	font-weight: 600;
+	font-family: inherit;
+	cursor: pointer;
+	white-space: nowrap;
+	transition: opacity 0.1s, transform 0.1s;
+	flex-shrink: 0;
+}
+
+.eight-ask-btn:hover:not(:disabled) {
+	opacity: 0.88;
+}
+
+.eight-ask-btn:active:not(:disabled) {
+	transform: scale(0.96);
+}
+
+.eight-ask-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+/* ── History section ─────────────────────────────────────────────────────── */
+
+.eight-history {
+	width: 100%;
+	max-width: 400px;
+	flex-shrink: 0;
+}
+
+.eight-history-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 8px;
+}
+
+.eight-history-title {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--os-text-muted);
+}
+
+.eight-history-clear {
+	font-size: 11px;
+	color: var(--os-text-muted);
+	background: none;
+	border: none;
+	cursor: pointer;
+	padding: 2px 6px;
+	border-radius: 4px;
+	font-family: inherit;
+	transition: background 0.1s, color 0.1s;
+}
+
+.eight-history-clear:hover {
+	background: var(--os-surface2);
+	color: var(--os-danger);
+}
+
+.eight-history-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.eight-history-item {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--os-surface2);
+	border: 1px solid var(--os-border);
+}
+
+.eight-history-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	flex-shrink: 0;
+	margin-top: 4px;
+}
+
+.eight-history-dot.eight-tone-positive { background: #7ef5cf; }
+.eight-history-dot.eight-tone-neutral  { background: #ffe07a; }
+.eight-history-dot.eight-tone-negative { background: #ff9f9f; }
+
+.eight-history-content {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	flex: 1;
+}
+
+.eight-history-q {
+	font-size: 12px;
+	color: var(--os-text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.eight-history-a {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--os-text);
+}
+
+.eight-history-a.eight-tone-positive { color: #5ed8b0; }
+.eight-history-a.eight-tone-neutral  { color: #d4b050; }
+.eight-history-a.eight-tone-negative { color: #e07070; }
+
+[data-theme="light"] .eight-history-a.eight-tone-positive { color: #0a7a56; }
+[data-theme="light"] .eight-history-a.eight-tone-neutral  { color: #8a6a00; }
+[data-theme="light"] .eight-history-a.eight-tone-negative { color: #c5221f; }
+[data-theme="light"] .eight-ball-answer-text.eight-tone-positive { color: #7ef5cf; }
+[data-theme="light"] .eight-ball-answer-text.eight-tone-neutral  { color: #ffe07a; }
+[data-theme="light"] .eight-ball-answer-text.eight-tone-negative { color: #ff9f9f; }
+
+.eight-history-empty {
+	font-size: 12px;
+	color: var(--os-text-muted);
+	text-align: center;
+	padding: 12px 0 4px;
+}

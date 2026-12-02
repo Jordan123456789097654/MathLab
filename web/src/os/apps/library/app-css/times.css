@@ -1,0 +1,594 @@
+/* ── Times Tables App ─────────────────────────────────────────────────────── */
+/* Scoped to .times-root; does not affect any other app. */
+
+/* ── Theme tokens (button text adapts to accent brightness) ─────────────── */
+:root {
+  --times-btn-text: #000; /* dark theme: accent is light blue → dark text */
+}
+[data-theme="light"] {
+  --times-btn-text: #fff; /* light theme: accent is dark blue → white text */
+}
+
+/* ── Root shell ──────────────────────────────────────────────────────────── */
+.times-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--os-surface);
+  color: var(--os-text);
+  font-family: "Google Sans", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  overflow: hidden;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+.times-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 9px;
+  border-bottom: 1px solid var(--os-border);
+  flex-shrink: 0;
+  min-height: 44px;
+}
+
+.times-header-title {
+  font-size: 15px;
+  font-weight: 600;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.times-timer-badge {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--os-accent);
+  font-variant-numeric: tabular-nums;
+  min-width: 36px;
+  text-align: right;
+}
+
+.times-timer-badge.urgent {
+  color: var(--os-danger);
+  animation: times-pulse 500ms ease-in-out infinite alternate;
+}
+
+.times-progress-badge {
+  font-size: 13px;
+  color: var(--os-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Scrollable body ─────────────────────────────────────────────────────── */
+.times-body {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+/* ── Setup ───────────────────────────────────────────────────────────────── */
+.times-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px;
+}
+
+.times-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.times-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--os-text-muted);
+}
+
+/* Quick-select presets */
+.times-presets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.times-preset-btn {
+  padding: 4px 11px;
+  border-radius: 20px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text-muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 150ms, color 150ms, border-color 150ms;
+}
+
+.times-preset-btn:hover {
+  background: var(--os-accent-bg);
+  color: var(--os-accent);
+  border-color: var(--os-accent);
+}
+
+/* Table + number chips */
+.times-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.times-chip {
+  padding: 5px 12px;
+  border-radius: 20px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 150ms, border-color 150ms, color 150ms;
+  min-width: 44px;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.times-chip:hover {
+  border-color: var(--os-accent);
+}
+
+.times-chip.active {
+  background: var(--os-accent);
+  color: var(--times-btn-text);
+  border-color: transparent;
+}
+
+/* Mode toggle */
+.times-mode-toggle {
+  display: flex;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  align-self: flex-start;
+}
+
+.times-mode-btn {
+  padding: 7px 14px;
+  border: none;
+  background: transparent;
+  color: var(--os-text-muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 150ms, color 150ms;
+  white-space: nowrap;
+}
+
+.times-mode-btn.active {
+  background: var(--os-accent);
+  color: var(--times-btn-text);
+}
+
+/* Start / Play-again button */
+.times-start-btn {
+  padding: 10px 24px;
+  border-radius: 10px;
+  border: none;
+  background: var(--os-accent);
+  color: var(--times-btn-text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 150ms, transform 100ms;
+  align-self: flex-start;
+}
+
+.times-start-btn:hover { opacity: 0.88; }
+.times-start-btn:active { transform: scale(0.97); }
+
+/* Secondary (Settings) button */
+.times-secondary-btn {
+  padding: 9px 20px;
+  border-radius: 10px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 150ms;
+}
+
+.times-secondary-btn:hover { background: var(--os-accent-bg); }
+
+/* ── Mastery bars ─────────────────────────────────────────────────────────── */
+.times-mastery-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.times-mastery-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.times-mastery-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--os-text-muted);
+  min-width: 28px;
+}
+
+.times-mastery-bar-bg {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--os-surface2);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.times-mastery-bar {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--os-danger);
+  transition: width 400ms ease;
+}
+
+.times-mastery-bar.ok   { background: var(--os-accent); }
+.times-mastery-bar.great { background: #34a853; }
+
+.times-mastery-pct {
+  font-size: 11px;
+  color: var(--os-text-muted);
+  min-width: 32px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* All-time record strip */
+.times-alltime {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--os-text-muted);
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.times-alltime strong { color: var(--os-text); }
+
+/* ── Quiz layout ─────────────────────────────────────────────────────────── */
+.times-quiz {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 260px;
+  padding: 12px 14px 14px;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+/* Timer progress bar */
+.times-timer-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--os-surface2);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.times-timer-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--os-accent);
+  transition: width 1s linear, background 500ms;
+}
+
+.times-timer-fill.urgent { background: var(--os-danger); }
+
+/* Progress dots for fixed-question mode */
+.times-progress-dots {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 10px;
+}
+
+.times-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--os-surface2);
+  border: 1.5px solid var(--os-border);
+  transition: background 200ms, border-color 200ms;
+  flex-shrink: 0;
+}
+
+.times-dot.done {
+  background: var(--os-accent);
+  border-color: var(--os-accent);
+}
+
+.times-dot.current {
+  background: transparent;
+  border-color: var(--os-accent);
+  box-shadow: 0 0 0 2px var(--os-accent-bg);
+}
+
+/* Centre-stage question area */
+.times-quiz-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 0;
+}
+
+/* The question text */
+.times-question {
+  font-size: clamp(28px, 7vw, 48px);
+  font-weight: 700;
+  color: var(--os-text);
+  text-align: center;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+  user-select: none;
+}
+
+/* Answer input + Go button */
+.times-answer-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.times-ans-input {
+  width: 88px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  border: 2px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text);
+  font-size: 22px;
+  font-weight: 600;
+  text-align: center;
+  outline: none;
+  transition: border-color 150ms;
+  -moz-appearance: textfield;
+  appearance: textfield;
+  font-variant-numeric: tabular-nums;
+}
+
+.times-ans-input::-webkit-outer-spin-button,
+.times-ans-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.times-ans-input:focus { border-color: var(--os-accent); }
+
+.times-go-btn {
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: none;
+  background: var(--os-accent);
+  color: var(--times-btn-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 150ms, transform 80ms;
+}
+
+.times-go-btn:hover  { opacity: 0.88; }
+.times-go-btn:active { transform: scale(0.95); }
+
+/* Feedback text */
+.times-feedback {
+  font-size: 17px;
+  font-weight: 600;
+  min-height: 26px;
+  text-align: center;
+  color: transparent; /* hidden when empty */
+}
+
+.times-feedback.correct { color: #34a853; }
+.times-feedback.wrong   { color: var(--os-danger); }
+
+/* Stats strip */
+.times-stats-row {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.times-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 52px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--os-surface2);
+  border: 1px solid var(--os-border);
+}
+
+.times-stat-val {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--os-text);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.times-stat-val.streak-mid  { color: var(--os-accent); }
+.times-stat-val.streak-high { color: #34a853; }
+.times-stat-val.wrong-val   { color: var(--os-danger); }
+
+.times-stat-lbl {
+  font-size: 10px;
+  color: var(--os-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* ── Result screen ───────────────────────────────────────────────────────── */
+.times-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 14px 24px;
+}
+
+.times-result-heading {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--os-text);
+  text-align: center;
+}
+
+.times-result-score {
+  font-size: clamp(48px, 12vw, 72px);
+  font-weight: 800;
+  color: var(--os-accent);
+  line-height: 1;
+}
+
+.times-result-subtext {
+  font-size: 14px;
+  color: var(--os-text-muted);
+  margin-top: -6px;
+}
+
+.times-result-badges {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.times-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--os-surface2);
+  border: 1px solid var(--os-border);
+  min-width: 70px;
+}
+
+.times-badge-val {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--os-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.times-badge-lbl {
+  font-size: 11px;
+  color: var(--os-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.times-result-breakdown {
+  width: 100%;
+  max-width: 320px;
+}
+
+.times-result-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* ── Keyframe animations ─────────────────────────────────────────────────── */
+@keyframes times-bounce {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(1.14); }
+  65%  { transform: scale(0.95); }
+  100% { transform: scale(1); }
+}
+
+@keyframes times-shake {
+  0%, 100% { transform: translateX(0); }
+  18%       { transform: translateX(-8px); }
+  36%       { transform: translateX(8px); }
+  54%       { transform: translateX(-6px); }
+  72%       { transform: translateX(5px); }
+}
+
+@keyframes times-pulse {
+  from { opacity: 1; }
+  to   { opacity: 0.45; }
+}
+
+@keyframes times-pop {
+  0%   { transform: scale(0.7); opacity: 0; }
+  60%  { transform: scale(1.1); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* Applied by toggling a class — the key forces a re-trigger */
+.times-question.fb-correct {
+  animation: times-bounce 350ms ease both;
+}
+
+.times-question.fb-wrong {
+  animation: times-shake 360ms ease both;
+}
+
+.times-feedback.correct {
+  animation: times-bounce 300ms ease both;
+}
+
+.times-result-score {
+  animation: times-pop 450ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* ── Reduced-motion override ─────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .times-question.fb-correct,
+  .times-question.fb-wrong,
+  .times-feedback.correct,
+  .times-result-score {
+    animation: none;
+  }
+
+  .times-timer-badge.urgent {
+    animation: none;
+    opacity: 0.75;
+  }
+
+  .times-timer-fill,
+  .times-mastery-bar,
+  .times-chip,
+  .times-preset-btn,
+  .times-mode-btn,
+  .times-go-btn,
+  .times-start-btn,
+  .times-secondary-btn,
+  .times-dot {
+    transition: none;
+  }
+}

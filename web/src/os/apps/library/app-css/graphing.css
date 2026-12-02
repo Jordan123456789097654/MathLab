@@ -1,0 +1,295 @@
+/* Graphing Calculator — scoped to .graph-root */
+
+/* ── Root ───────────────────────────────────────────────────────────────── */
+
+.graph-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--os-surface);
+  color: var(--os-text);
+  font-family: "Google Sans", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  overflow: hidden;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+
+.graph-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--os-border);
+  flex-shrink: 0;
+}
+
+.graph-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--os-text);
+  margin: 0;
+}
+
+/* ── Toolbar ────────────────────────────────────────────────────────────── */
+
+.graph-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--os-border);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.graph-label {
+  font-size: 13px;
+  color: var(--os-text-muted);
+  font-family: "Google Sans Mono", "Courier New", monospace;
+  white-space: nowrap;
+}
+
+.graph-input {
+  flex: 1;
+  min-width: 100px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text);
+  font-size: 13px;
+  font-family: "Google Sans Mono", "Courier New", monospace;
+  outline: none;
+  transition: border-color 150ms;
+}
+
+.graph-input:focus {
+  border-color: var(--os-accent);
+}
+
+.graph-btn {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text);
+  cursor: pointer;
+  font-size: 13px;
+  font-family: inherit;
+  transition: background 150ms;
+  white-space: nowrap;
+}
+
+.graph-btn:hover {
+  background: var(--os-accent-bg);
+}
+
+.graph-btn-primary {
+  background: var(--os-accent);
+  color: #000;
+  border-color: transparent;
+}
+
+.graph-btn-primary:hover {
+  opacity: 0.88;
+  background: var(--os-accent);
+}
+
+.graph-error {
+  font-size: 12px;
+  color: var(--os-danger);
+  flex: 1 1 100%;
+  padding: 2px 4px;
+}
+
+/* ── Canvas area ────────────────────────────────────────────────────────── */
+
+.graph-canvas-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.graph-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.graph-canvas:active {
+  cursor: grabbing;
+}
+
+/* ── Zoom controls ──────────────────────────────────────────────────────── */
+
+.graph-zoom-controls {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 10;
+}
+
+.graph-zoom-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface);
+  color: var(--os-text);
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 150ms;
+  opacity: 0.80;
+  padding: 0;
+}
+
+.graph-zoom-btn:hover {
+  background: var(--os-surface2);
+  opacity: 1;
+}
+
+/* ── Hover tooltip ──────────────────────────────────────────────────────── */
+
+.graph-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--os-surface);
+  border: 1px solid var(--os-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  min-width: 110px;
+  max-width: 200px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  z-index: 20;
+}
+
+.graph-tooltip-x {
+  font-weight: 600;
+  color: var(--os-text-muted);
+  margin-bottom: 4px;
+  font-family: "Google Sans Mono", monospace;
+  font-size: 11px;
+}
+
+.graph-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: "Google Sans Mono", monospace;
+  color: var(--os-text);
+  margin: 1px 0;
+  font-size: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.graph-tooltip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* ── Hint bar ───────────────────────────────────────────────────────────── */
+
+.graph-hint {
+  font-size: 11px;
+  color: var(--os-text-muted);
+  text-align: center;
+  padding: 3px 8px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+/* ── Legend ─────────────────────────────────────────────────────────────── */
+
+.graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--os-border);
+  flex-shrink: 0;
+  max-height: 76px;
+  overflow-y: auto;
+}
+
+.graph-fn-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 5px;
+  border-radius: 20px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  font-size: 12px;
+  font-family: "Google Sans Mono", "Courier New", monospace;
+  transition: border-color 150ms;
+  max-width: 220px;
+}
+
+.graph-fn-item:hover {
+  border-color: var(--os-accent);
+}
+
+.graph-fn-disabled {
+  opacity: 0.42;
+}
+
+.graph-fn-toggle {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: opacity 150ms;
+}
+
+.graph-fn-toggle:hover {
+  opacity: 0.70;
+}
+
+.graph-fn-expr {
+  flex: 1;
+  cursor: pointer;
+  color: var(--os-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+  min-width: 0;
+}
+
+.graph-fn-remove {
+  background: none;
+  border: none;
+  color: var(--os-text-muted);
+  cursor: pointer;
+  font-size: 15px;
+  padding: 0;
+  line-height: 1;
+  opacity: 0.55;
+  transition: opacity 150ms, color 150ms;
+  flex-shrink: 0;
+}
+
+.graph-fn-remove:hover {
+  color: var(--os-danger);
+  opacity: 1;
+}

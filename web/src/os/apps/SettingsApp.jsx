@@ -80,7 +80,7 @@ const GROUPS = [
 	{ id: "accessibility",     label: "Accessibility",        keywords: "motion contrast font text scale a11y accessibility reduce larger cursor sticky shelf screen reader" },
 	{ id: "language",          label: "Language and region",  keywords: "language region locale date format time english spanish" },
 	{ id: "advanced",          label: "Advanced",             keywords: "advanced developer debug developer-mode sideload reset" },
-	{ id: "about",             label: "About ChromeOS",       keywords: "about version credits changelog mathLabOS libraries" },
+	{ id: "about",             label: "About MathLabOS",      keywords: "about version credits changelog mathlabos libraries" },
 ];
 
 function groupMatches(group, q) {

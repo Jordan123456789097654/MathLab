@@ -1,6 +1,21 @@
 // What changed in each version of MathLab, newest first. Add a new entry at the top for every release.
 export const CHANGELOG = [
 	{
+		version: "1.3",
+		date: "2026-12-02",
+		changes: [
+			"Built-in apps: 24 new apps in the launcher. Games: Snake, 2048, Minesweeper, Tic-Tac-Toe, Memory and Typing Test. Productivity: Calendar, To-Do, Stickies, Pomodoro, Paint and Flashcards. Fun: Piano, Drum Machine, Synth, Dice Roller, Magic 8-Ball and Sliding Puzzle. Maths: Graphing Calculator, Times Tables, Fractions, Mental Maths, Equations and Periodic Table.",
+			"Every app icon in the launcher is now a vector icon, not an emoji.",
+			"Store: installed apps open in a sandbox. Package code is now stored in the database, so it survives redeploys. Apps saved before this change may need to be resubmitted.",
+			"Developer mode: sideload an app from a .json file, with its code kept on this device. Sideloaded apps appear in the launcher while developer mode is on.",
+			"Admin: Store Review tab to read a pending app's code before approving or rejecting it.",
+			"Settings: more detail in each section, and 'About MathLabOS' replaces 'About ChromeOS'.",
+			"Shelf: the Feedback button and the Exit MathLabOS button are gone.",
+			"Desktop apps: visible keyboard focus rings and press feedback, with less motion when reduced motion is on.",
+			"Crash handling: if an app fails, the desktop shows a crash screen with an error code instead of going blank.",
+		],
+	},
+	{
 		version: "1.2",
 		date: "2026-11-30",
 		changes: [

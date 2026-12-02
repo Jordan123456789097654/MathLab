@@ -1,0 +1,316 @@
+/* ── Tic-Tac-Toe app — scoped to .ttt-root ────────────────────────────────── */
+
+.ttt-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--os-surface);
+  color: var(--os-text);
+  overflow: hidden;
+  user-select: none;
+  font-family: "Google Sans", "Segoe UI", system-ui, sans-serif;
+}
+
+/* ── Header ───────────────────────────────────────────────────────────────── */
+
+.ttt-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 8px;
+  border-bottom: 1px solid var(--os-border);
+  flex-shrink: 0;
+}
+
+.ttt-header-icon {
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
+.ttt-header-title {
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.2px;
+  flex: 1;
+}
+
+.ttt-header-mode {
+  font-size: 11px;
+  color: var(--os-text-muted);
+  background: var(--os-surface2);
+  border: 1px solid var(--os-border);
+  border-radius: 20px;
+  padding: 2px 10px;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+
+.ttt-header-mode:hover {
+  background: var(--os-accent-bg);
+  color: var(--os-accent);
+  border-color: var(--os-accent);
+}
+
+/* ── Score bar ────────────────────────────────────────────────────────────── */
+
+.ttt-scorebar {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 10px 16px 8px;
+  flex-shrink: 0;
+}
+
+.ttt-score-block {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  transition: background 120ms;
+}
+
+.ttt-score-block.ttt-score-active {
+  background: var(--os-accent-bg);
+}
+
+.ttt-score-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--os-text-muted);
+}
+
+.ttt-score-label.ttt-x { color: var(--os-accent); }
+.ttt-score-label.ttt-o { color: var(--os-danger); }
+
+.ttt-score-num {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--os-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ttt-score-block.ttt-score-active .ttt-score-num {
+  color: var(--os-accent);
+}
+
+.ttt-score-divider {
+  width: 1px;
+  background: var(--os-border);
+  margin: 6px 0;
+  flex-shrink: 0;
+}
+
+/* ── Status ───────────────────────────────────────────────────────────────── */
+
+.ttt-status {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--os-text-muted);
+  padding: 4px 16px 6px;
+  flex-shrink: 0;
+  min-height: 26px;
+  transition: color 150ms;
+}
+
+.ttt-status.ttt-status-win {
+  color: var(--os-accent);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.ttt-status.ttt-status-lose {
+  color: var(--os-danger);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.ttt-status.ttt-status-draw {
+  color: var(--os-text);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* ── Board ────────────────────────────────────────────────────────────────── */
+
+.ttt-board-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 16px 8px;
+  min-height: 0;
+}
+
+.ttt-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 6px;
+  width: min(100%, 240px);
+  aspect-ratio: 1;
+}
+
+.ttt-cell {
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(24px, 8vw, 44px);
+  font-weight: 900;
+  border: 2px solid var(--os-border);
+  border-radius: 12px;
+  background: var(--os-surface2);
+  cursor: pointer;
+  color: var(--os-text);
+  transition: background 100ms, border-color 100ms, transform 80ms, box-shadow 100ms;
+  outline: none;
+  line-height: 1;
+  /* smooth pop when a mark appears */
+}
+
+.ttt-cell:not([disabled]):not(.ttt-cell-x):not(.ttt-cell-o):hover {
+  background: var(--os-accent-bg);
+  border-color: var(--os-accent);
+}
+
+.ttt-cell:not([disabled]):not(.ttt-cell-x):not(.ttt-cell-o):active {
+  transform: scale(0.93);
+}
+
+.ttt-cell:focus-visible {
+  box-shadow: 0 0 0 3px var(--os-accent);
+  border-color: var(--os-accent);
+}
+
+.ttt-cell[disabled] {
+  cursor: default;
+}
+
+/* Mark colors */
+.ttt-cell-x { color: var(--os-accent); }
+.ttt-cell-o { color: var(--os-danger); }
+
+/* Win highlight */
+.ttt-cell-win {
+  background: var(--os-accent-bg) !important;
+  border-color: var(--os-accent) !important;
+}
+
+.ttt-cell-lose {
+  background: rgba(var(--os-danger-rgb, 242, 139, 130), 0.12) !important;
+  border-color: var(--os-danger) !important;
+}
+
+[data-theme="light"] .ttt-cell-lose {
+  background: rgba(197, 34, 31, 0.08) !important;
+}
+
+/* Pop-in animation for newly placed marks */
+@media (prefers-reduced-motion: no-preference) {
+  .ttt-cell-pop {
+    animation: ttt-pop 160ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  }
+
+  @keyframes ttt-pop {
+    from { transform: scale(0.5); opacity: 0.4; }
+    to   { transform: scale(1);   opacity: 1; }
+  }
+}
+
+/* ── Actions ──────────────────────────────────────────────────────────────── */
+
+.ttt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 16px 14px;
+  flex-shrink: 0;
+}
+
+.ttt-btn-new {
+  padding: 7px 22px;
+  border-radius: 8px;
+  border: none;
+  background: var(--os-accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 150ms, transform 100ms;
+  letter-spacing: 0.2px;
+}
+
+.ttt-btn-new:hover  { opacity: 0.88; }
+.ttt-btn-new:active { opacity: 0.75; transform: scale(0.97); }
+
+.ttt-btn-reset {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+
+.ttt-btn-reset:hover {
+  background: var(--os-surface2);
+  color: var(--os-danger);
+  border-color: var(--os-danger);
+}
+
+/* ── Difficulty chooser ───────────────────────────────────────────────────── */
+
+.ttt-diff-row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 16px 8px;
+  flex-shrink: 0;
+}
+
+.ttt-diff-btn {
+  padding: 3px 12px;
+  border-radius: 20px;
+  border: 1px solid var(--os-border);
+  background: transparent;
+  color: var(--os-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms, color 120ms, border-color 120ms;
+  letter-spacing: 0.5px;
+}
+
+.ttt-diff-btn:hover {
+  background: var(--os-surface2);
+  color: var(--os-text);
+}
+
+.ttt-diff-btn.ttt-diff-active {
+  background: var(--os-accent-bg);
+  color: var(--os-accent);
+  border-color: var(--os-accent);
+}
+
+/* ── Keyboard hint ────────────────────────────────────────────────────────── */
+
+.ttt-kbd-hint {
+  text-align: center;
+  font-size: 10px;
+  color: var(--os-text-muted);
+  opacity: 0.6;
+  padding: 0 0 6px;
+  flex-shrink: 0;
+  letter-spacing: 0.3px;
+}

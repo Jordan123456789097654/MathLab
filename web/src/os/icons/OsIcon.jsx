@@ -29,11 +29,63 @@ const PATHS = {
 	notes: "M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM8 7h8v2H8V7zm0 4h8v2H8v-2zm0 4h5v2H8v-2z",
 };
 
+// Library apps. Each entry is a list of shapes: { d } is filled, { d, s: true } is a 2px rounded stroke.
+const circle = (cx, cy, r) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+const box = (x, y, w, h) => `M${x} ${y}h${w}v${h}h${-w}z`;
+const dot = (x, y) => `M${x} ${y}h.01`;
+
+const LIBRARY = {
+	// Games
+	snake: [{ d: "M4 17C8 9 12 17 16 9s3-4 4-4", s: true }, { d: circle(20, 5, 1.8) }],
+	game2048: [{ d: box(3, 3, 8, 8) }, { d: box(13, 3, 8, 8), s: true }, { d: box(3, 13, 8, 8), s: true }, { d: box(13, 13, 8, 8) }],
+	minesweeper: [{ d: circle(12, 13, 5.5) }, { d: "M12 3v3M12 20v1M5 13H3M21 13h-2M7 8L5.5 6.5M17 8l1.5-1.5M7 18l-1.5 1.5M17 18l1.5 1.5", s: true }],
+	tictactoe: [{ d: "M9 3v18M15 3v18M3 9h18M3 15h18", s: true }, { d: "M4.5 4.5l3 3M7.5 4.5l-3 3", s: true }, { d: circle(19.5, 19.5, 2), s: true }],
+	memory: [{ d: "M3 6h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z", s: true }, { d: "M10 4h10a1 1 0 0 1 1 1v11", s: true }, { d: dot(8, 12) }, { d: dot(10, 15) }],
+	typing: [{ d: "M2 6h20v12H2z", s: true }, { d: "M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h12", s: true }],
+	// Productivity
+	calendar: [{ d: "M3 5h18v16H3z", s: true }, { d: "M3 10h18M8 2v4M16 2v4", s: true }, { d: dot(8, 15) }, { d: dot(12, 15) }, { d: dot(16, 15) }],
+	todo: [{ d: "M3 3h18v18H3z", s: true }, { d: "M7 12l3 3 7-7", s: true }],
+	stickies: [{ d: "M5 3h14v18H5z", s: true }, { d: "M8 8h8M8 12h8M8 16h5", s: true }],
+	pomodoro: [{ d: circle(12, 13, 8), s: true }, { d: "M12 13V9M9 2h6M12 2v3", s: true }],
+	paint: [{ d: circle(12, 12, 9.5), s: true }, { d: dot(7.5, 9), s: true }, { d: dot(12, 7), s: true }, { d: dot(16.5, 10), s: true }, { d: dot(7.5, 15), s: true }],
+	flashcards: [{ d: "M8 3h13v14H8z", s: true }, { d: "M4 7v14h13", s: true }, { d: "M11 9h5M11 12h3", s: true }],
+	// Fun
+	piano: [{ d: "M2 4h20v16H2z", s: true }, { d: "M5.5 4h3v9h-3zM10.5 4h3v9h-3zM15.5 4h3v9h-3z" }, { d: "M8.5 13v7M13.5 13v7", s: true }],
+	drums: [{ d: "M3 8v8c0 1.7 4 3 9 3s9-1.3 9-3V8", s: true }, { d: "M3 8c0-1.7 4-3 9-3s9 1.3 9 3-4 3-9 3-9-1.3-9-3z", s: true }, { d: "M5 2l4 5M19 2l-4 5", s: true }],
+	synth: [{ d: "M2 7h20v11H2z", s: true }, { d: circle(6, 10.5, 1.6) }, { d: circle(12, 10.5, 1.6) }, { d: circle(18, 10.5, 1.6) }, { d: "M5 15.5h14", s: true }],
+	dice: [{ d: "M3 3h18v18H3z", s: true }, { d: circle(8, 8, 1.4) }, { d: circle(12, 12, 1.4) }, { d: circle(16, 16, 1.4) }],
+	eightball: [{ d: circle(12, 12, 9.5), s: true }, { d: circle(12, 12, 4) }],
+	puzzle: [{ d: box(3, 3, 8, 8) }, { d: box(13, 3, 8, 8) }, { d: box(3, 13, 8, 8) }, { d: box(13, 13, 8, 8), s: true }],
+	// Maths
+	graphing: [{ d: "M3 3v18h18", s: true }, { d: "M5 17c4-10 6-2 9-6s4-6 7-7", s: true }],
+	times: [{ d: "M6 6l12 12M18 6L6 18", s: true }],
+	fractions: [{ d: circle(12, 12, 8.5), s: true }, { d: "M12 12V3.5a8.5 8.5 0 0 1 8.5 8.5z" }],
+	mental: [{ d: "M9 18h6M10 21h4", s: true }, { d: "M12 3a6 6 0 0 0-4 10.5c.7.6 1 1.3 1 2.2V16h6v-.3c0-.9.3-1.6 1-2.2A6 6 0 0 0 12 3z", s: true }],
+	equations: [{ d: "M4 7h16M12 3v18M8 21h8", s: true }, { d: "M5 7l-3 7h6zM19 7l-3 7h6z", s: true }],
+	periodic: [{ d: box(3, 3, 4, 4) }, { d: box(9, 3, 4, 4), s: true }, { d: box(15, 3, 4, 4) }, { d: box(3, 9, 4, 4), s: true }, { d: box(9, 9, 4, 4) }, { d: box(15, 9, 4, 4), s: true }, { d: box(3, 15, 4, 4) }, { d: box(9, 15, 4, 4), s: true }, { d: box(15, 15, 4, 4) }],
+};
+
 export function Icon({ name, size = 20, className, title }) {
+	const label = title ? { role: "img" } : {};
+	const shapes = LIBRARY[name];
+	if (shapes) {
+		return (
+			<svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden={title ? undefined : "true"} {...label}>
+				{title && <title>{title}</title>}
+				{shapes.map((shape, i) =>
+					shape.s ? (
+						<path key={i} d={shape.d} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+					) : (
+						<path key={i} d={shape.d} fill="currentColor" />
+					),
+				)}
+			</svg>
+		);
+	}
 	const d = PATHS[name];
 	if (!d) return <BaseIcon name={name} size={size} className={className} title={title} />;
 	return (
-		<svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden={title ? undefined : "true"} role={title ? "img" : undefined}>
+		<svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden={title ? undefined : "true"} {...label}>
 			{title && <title>{title}</title>}
 			<path d={d} />
 		</svg>

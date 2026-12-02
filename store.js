@@ -55,18 +55,19 @@ function checkPackageContent(text) {
 // Versions become file names, so only plain names are allowed: no slashes, no path tricks.
 const VALID_VERSION = /^[A-Za-z0-9._-]{1,40}$/;
 
-// Save a package to disk and return its packageId
-function savePackage(dataDir, appId, version, content) {
+// Packages live in the database (store.packages), not on disk: hosted disks are wiped on redeploy,
+// which left approved apps with no code. Packages saved before this change are still read from disk.
+function putPackage(store, appId, version, content) {
 	if (!VALID_VERSION.test(version)) throw new Error("Invalid version.");
-	const dir = path.join(dataDir, "store", appId);
-	fs.mkdirSync(dir, { recursive: true });
-	const file = path.join(dir, version + ".json");
-	fs.writeFileSync(file, content, "utf8");
+	store.packages ||= {};
+	store.packages[appId + "@" + version] = content;
 	return version;
 }
 
-function readPackage(dataDir, appId, version) {
+function readPackage(store, dataDir, appId, version) {
 	if (!VALID_VERSION.test(version)) return null;
+	const inDb = store.packages && store.packages[appId + "@" + version];
+	if (typeof inDb === "string") return inDb;
 	const file = path.join(dataDir, "store", appId, version + ".json");
 	if (!fs.existsSync(file)) return null;
 	return fs.readFileSync(file, "utf8");
@@ -125,7 +126,7 @@ export function createStore(ctx) {
 			const version = matchPkg[2];
 			const hasVer = app.versions && app.versions.some((v) => v.version === version);
 			if (!hasVer) return sendJson(res, 404, { error: "Version not found." });
-			const content = readPackage(dataDir, app.id, version);
+			const content = readPackage(store, dataDir, app.id, version);
 			if (!content) return sendJson(res, 404, { error: "Package file not found." });
 			res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
 			res.end(content);
@@ -178,7 +179,7 @@ export function createStore(ctx) {
 
 			const id = newId();
 			const now = Date.now();
-			savePackage(dataDir, id, version, packageContent);
+			putPackage(store, id, version, packageContent);
 
 			const app = {
 				id,
@@ -227,7 +228,7 @@ export function createStore(ctx) {
 			const check = checkPackageContent(packageContent);
 			if (!check.ok) return sendJson(res, 400, { error: check.reason });
 
-			savePackage(dataDir, app.id, version, packageContent);
+			putPackage(store, app.id, version, packageContent);
 			app.versions ||= [];
 			app.versions.push({ version, createdAt: Date.now(), packageId: version, changelog: changelog || "" });
 			// New version resets to pending

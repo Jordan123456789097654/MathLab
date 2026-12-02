@@ -1,0 +1,303 @@
+/* ── 2048 Game ── scoped to .g2048-root ───────────────────────────────────── */
+
+.g2048-root {
+  --g2048-grid-bg:  #bbada0;
+  --g2048-cell-bg:  rgba(238,228,218,0.35);
+  /* Layout props already set by os-game-root; just add token defs */
+  font-family: "Google Sans", "Segoe UI", system-ui, sans-serif;
+}
+
+[data-theme="light"] .g2048-root {
+  --g2048-cell-bg: rgba(238,228,218,0.55);
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+
+.g2048-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 9px;
+  border-bottom: 1px solid var(--os-border);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.g2048-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 60px;
+}
+
+.g2048-title {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  color: var(--os-text);
+  line-height: 1;
+}
+
+.g2048-scores {
+  display: flex;
+  gap: 6px;
+}
+
+.g2048-score-chip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 56px;
+  padding: 4px 10px;
+  background: var(--os-surface2);
+  border-radius: 8px;
+  overflow: visible;
+}
+
+.g2048-score-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: var(--os-text-muted);
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.g2048-score-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--os-text);
+  line-height: 1.4;
+  min-width: 36px;
+  text-align: center;
+}
+
+/* Score delta popup that floats upward */
+.g2048-delta {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--os-accent);
+  pointer-events: none;
+  white-space: nowrap;
+  animation: g2048-delta-rise 0.8s ease-out forwards;
+  z-index: 20;
+}
+
+@keyframes g2048-delta-rise {
+  0%   { opacity: 1; transform: translateX(-50%) translateY(0); }
+  80%  { opacity: 0.8; }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g2048-delta { animation: none; display: none; }
+}
+
+.g2048-new-btn {
+  padding: 5px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 120ms, color 120ms, border-color 120ms;
+}
+
+.g2048-new-btn:hover {
+  background: var(--os-accent);
+  color: #fff;
+  border-color: transparent;
+}
+
+.g2048-new-btn:active {
+  opacity: 0.82;
+}
+
+/* ── Board ───────────────────────────────────────────────────────────────── */
+
+.g2048-board-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 12px 6px;
+  gap: 7px;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.g2048-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  gap: clamp(5px, 1.8%, 9px);
+  padding: clamp(5px, 1.8%, 9px);
+  background: var(--g2048-grid-bg);
+  border-radius: 10px;
+  /* Square: fill available space up to 300 px */
+  width: min(100%, 300px);
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+}
+
+/* Background ghost cells */
+.g2048-cell-bg {
+  border-radius: 5px;
+  background: var(--g2048-cell-bg);
+  pointer-events: none;
+}
+
+/* Tiles overlay background cells using explicit grid placement */
+.g2048-tile {
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: clamp(12px, 5vmin, 26px);
+  line-height: 1;
+  /* Color transitions */
+  transition: background-color 80ms ease;
+  /* Sizing handled by the grid cell */
+}
+
+/* Font size scaling for large numbers */
+.g2048-tile[data-val="128"],
+.g2048-tile[data-val="256"],
+.g2048-tile[data-val="512"]  { font-size: clamp(10px, 3.8vmin, 22px); }
+
+.g2048-tile[data-val="1024"],
+.g2048-tile[data-val="2048"] { font-size: clamp(9px, 3.2vmin, 19px); }
+
+.g2048-tile[data-val="4096"],
+.g2048-tile[data-val="8192"],
+.g2048-tile[data-val="16384"]{ font-size: clamp(7px, 2.8vmin, 15px); }
+
+/* New tile: scale pop-in */
+.g2048-tile-new {
+  animation: g2048-pop-in 0.18s ease-out both;
+}
+
+/* Merge tile: scale bounce */
+.g2048-tile-merge {
+  animation: g2048-merge-pop 0.22s ease-out both;
+}
+
+@keyframes g2048-pop-in {
+  0%   { transform: scale(0.3); opacity: 0.5; }
+  60%  { transform: scale(1.1); }
+  100% { transform: scale(1);   opacity: 1; }
+}
+
+@keyframes g2048-merge-pop {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g2048-tile-new,
+  .g2048-tile-merge { animation: none; }
+  .g2048-tile { transition: none; }
+}
+
+/* Hint text */
+.g2048-hint {
+  font-size: 11px;
+  color: var(--os-text-muted);
+  margin: 0;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+/* ── Win / Game-over overlay ─────────────────────────────────────────────── */
+
+.g2048-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,0.55);
+  backdrop-filter: blur(5px);
+  z-index: 15;
+  animation: g2048-fade-in 0.25s ease both;
+}
+
+@keyframes g2048-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g2048-overlay { animation: none; }
+}
+
+.g2048-overlay-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 24px 22px;
+  background: var(--os-surface);
+  border: 1px solid var(--os-border);
+  border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+  min-width: 200px;
+  animation: g2048-card-rise 0.28s cubic-bezier(0.34,1.56,0.64,1) both;
+}
+
+@keyframes g2048-card-rise {
+  from { transform: scale(0.8) translateY(12px); opacity: 0; }
+  to   { transform: scale(1) translateY(0);      opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g2048-overlay-card { animation: none; }
+}
+
+.g2048-overlay-emoji {
+  font-size: 36px;
+  line-height: 1;
+}
+
+.g2048-overlay-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--os-text);
+  text-align: center;
+}
+
+.g2048-overlay-score {
+  font-size: 13px;
+  color: var(--os-text-muted);
+  margin-bottom: 2px;
+}
+
+.g2048-overlay-card .os-game-btn {
+  width: 100%;
+  text-align: center;
+}
+
+.g2048-overlay-card .os-game-btn + .os-game-btn {
+  background: var(--os-surface2);
+  color: var(--os-text);
+  border: 1px solid var(--os-border);
+}
+
+.g2048-overlay-card .os-game-btn + .os-game-btn:hover {
+  background: var(--os-surface2);
+  opacity: 0.85;
+}

@@ -14,7 +14,6 @@ import Shelf from "./shell/Shelf.jsx";
 import Launcher from "./shell/Launcher.jsx";
 import SafeMode from "./shell/SafeMode.jsx";
 import Tour from "./shell/Tour.jsx";
-import FeedbackButton from "./shell/FeedbackButton.jsx";
 import StorageWatch from "./shell/StorageWatch.jsx";
 import "./os.css";
 import "./chrome-look.css";
@@ -63,7 +62,7 @@ function saveWallpaperIndex(index) {
 // Desktop layer — must live inside WindowManagerProvider to use useWindows()
 // ---------------------------------------------------------------------------
 
-function DesktopLayer({ onExit, account }) {
+function DesktopLayer({ account }) {
 	const { windows, openApp } = useWindows();
 	useWindowShortcuts(); // wires Alt+Tab → cycleFocus
 
@@ -132,13 +131,8 @@ function DesktopLayer({ onExit, account }) {
 			)}
 
 			<StorageWatch />
-			<FeedbackButton account={account} />
 
 			{tourOpen && <Tour account={account} onDone={() => setTourOpen(false)} />}
-
-			<button className="os-exit-btn" onClick={onExit} title="Exit MathLabOS">
-				Exit MathLabOS
-			</button>
 		</NotificationsProvider>
 	);
 }
@@ -196,7 +190,7 @@ function OSRootInner({ account, isAdmin, onExit }) {
 					/>
 				)}
 				{phase === "desktop" && (
-					<DesktopLayer onExit={onExit} account={account} />
+					<DesktopLayer account={account} />
 				)}
 			</WindowManagerProvider>
 		</div>

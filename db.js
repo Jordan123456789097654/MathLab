@@ -37,6 +37,7 @@ export const SHAPE = {
 	"files.links": "map",
 	"store.apps": "map",
 	"store.reviews": "map",
+	"store.packages": "map",
 	"forum.topics": "map",
 	"forum.posts": "list",
 	"forum.reports": "list",

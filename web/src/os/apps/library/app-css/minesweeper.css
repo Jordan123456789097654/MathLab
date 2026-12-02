@@ -1,0 +1,423 @@
+/* ── Minesweeper — scoped to .ms-root ──────────────────────────────────────── */
+
+.ms-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--os-surface);
+  color: var(--os-text);
+  overflow: hidden;
+  position: relative;
+  user-select: none;
+  font-family: "Google Sans", "Segoe UI", system-ui, sans-serif;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────────── */
+
+.ms-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--os-border);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.ms-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.ms-brand-icon {
+  color: var(--os-text-muted);
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.ms-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--os-text);
+  white-space: nowrap;
+}
+
+/* ── Difficulty buttons ──────────────────────────────────────────────────────── */
+
+.ms-presets {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ms-preset-btn {
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms, color 120ms, border-color 120ms, opacity 120ms;
+  white-space: nowrap;
+  font-family: inherit;
+}
+
+.ms-preset-btn:hover {
+  background: var(--os-accent-bg);
+  border-color: var(--os-accent);
+  color: var(--os-accent);
+}
+
+.ms-preset-active,
+.ms-preset-active:hover {
+  background: var(--os-accent);
+  color: #fff;
+  border-color: transparent;
+}
+
+.ms-preset-active:hover { opacity: 0.88; }
+
+/* ── Stats ───────────────────────────────────────────────────────────────────── */
+
+.ms-stats {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.ms-stat {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--os-text);
+}
+
+.ms-stat-icon {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.ms-stat-val {
+  min-width: 28px;
+  text-align: left;
+}
+
+/* ── Face row ────────────────────────────────────────────────────────────────── */
+
+.ms-face-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 7px 12px 5px;
+  flex-shrink: 0;
+}
+
+.ms-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  line-height: 1;
+  background: var(--os-surface2);
+  border: 1px solid var(--os-border);
+  border-radius: 10px;
+  padding: 5px 14px;
+  cursor: pointer;
+  transition: background 100ms, transform 100ms, box-shadow 100ms;
+  color: var(--os-text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.ms-face:hover {
+  background: var(--os-surface2);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.22);
+  transform: translateY(-1px);
+}
+
+.ms-face:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.ms-face-won {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 0 0 2px var(--os-accent);
+}
+
+.ms-face-lost {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 0 0 2px var(--os-danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-face:hover  { transform: none; }
+  .ms-face:active { transform: none; }
+}
+
+.ms-best-time {
+  font-size: 11px;
+  color: var(--os-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Scrollable grid area ────────────────────────────────────────────────────── */
+
+.ms-scroll {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 8px;
+  outline: none;
+  min-height: 0;
+}
+
+.ms-scroll:focus-visible {
+  outline: 2px solid var(--os-accent);
+  outline-offset: -2px;
+}
+
+.ms-grid {
+  display: grid;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* ── Cell base ───────────────────────────────────────────────────────────────── */
+
+.ms-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--os-text);
+  position: relative;
+  transition: background 70ms, transform 70ms, box-shadow 70ms;
+  /* Square via aspect-ratio; width set by grid column size */
+  aspect-ratio: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-cell { transition: background 70ms; }
+}
+
+/* ── Unrevealed cell ─────────────────────────────────────────────────────────── */
+
+.ms-cell-hidden {
+  background: var(--os-surface2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14);
+}
+
+.ms-cell-hidden:hover {
+  background: var(--os-accent-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 0 0 2px var(--os-accent);
+}
+
+.ms-cell-hidden:active {
+  transform: scale(0.90);
+  background: var(--os-surface);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-cell-hidden:active { transform: none; }
+}
+
+/* ── Flagged cell ────────────────────────────────────────────────────────────── */
+
+.ms-cell-flagged {
+  font-size: 13px;
+  background: var(--os-surface2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
+    0 0 0 1px rgba(242, 139, 130, 0.45);
+}
+
+.ms-cell-flagged:hover {
+  background: var(--os-surface2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
+    0 0 0 2px var(--os-danger);
+}
+
+/* ── Revealed (open) cell ────────────────────────────────────────────────────── */
+
+.ms-cell-open {
+  background: var(--os-surface);
+  cursor: default;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.07);
+}
+
+/* Number colors — classic minesweeper palette */
+.ms-cell-open[data-adj="1"] { color: #4a90d9; }
+.ms-cell-open[data-adj="2"] { color: #3a9a5c; }
+.ms-cell-open[data-adj="3"] { color: #d9534f; }
+.ms-cell-open[data-adj="4"] { color: #7a3f9f; }
+.ms-cell-open[data-adj="5"] { color: #c0392b; }
+.ms-cell-open[data-adj="6"] { color: #1abc9c; }
+.ms-cell-open[data-adj="7"] { color: var(--os-text); }
+.ms-cell-open[data-adj="8"] { color: var(--os-text-muted); }
+
+/* ── Mine cells (game over) ──────────────────────────────────────────────────── */
+
+.ms-cell-mine {
+  background: color-mix(in srgb, var(--os-danger) 18%, var(--os-surface));
+  color: var(--os-danger);
+  font-size: 13px;
+  cursor: default;
+  box-shadow: 0 0 0 1px var(--os-danger);
+}
+
+/* The cell the user clicked — highlighted red */
+.ms-cell-exploded {
+  background: var(--os-danger) !important;
+  color: #fff !important;
+  box-shadow: 0 0 0 2px var(--os-danger), 0 0 10px rgba(242, 139, 130, 0.5) !important;
+}
+
+@keyframes ms-explode {
+  0%   { transform: scale(1); }
+  25%  { transform: scale(1.4); }
+  60%  { transform: scale(0.88); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ms-cell-exploded {
+    animation: ms-explode 350ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  }
+}
+
+/* ── Keyboard cursor highlight ───────────────────────────────────────────────── */
+
+.ms-cell-cursor {
+  outline: 2px solid var(--os-accent);
+  outline-offset: -2px;
+  z-index: 1;
+}
+
+/* ── Win / Loss overlay ──────────────────────────────────────────────────────── */
+
+.ms-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(5px);
+  z-index: 10;
+  padding: 16px;
+}
+
+@keyframes ms-card-in {
+  from {
+    transform: scale(0.82) translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes ms-card-in {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+}
+
+.ms-overlay-card {
+  background: var(--os-surface);
+  border: 1px solid var(--os-border);
+  border-radius: 16px;
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.5);
+  animation: ms-card-in 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  min-width: 170px;
+  max-width: 260px;
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-overlay-card {
+    animation: ms-card-in 180ms ease;
+  }
+}
+
+.ms-overlay-emoji {
+  font-size: 38px;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+
+.ms-overlay-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--os-text);
+  letter-spacing: -0.3px;
+}
+
+.ms-overlay-time {
+  font-size: 13px;
+  color: var(--os-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-overlay-best {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--os-accent);
+  background: var(--os-accent-bg);
+  padding: 2px 10px;
+  border-radius: 20px;
+  margin-top: 2px;
+}
+
+.ms-btn-play {
+  margin-top: 10px;
+  padding: 8px 24px;
+  border-radius: 8px;
+  border: none;
+  background: var(--os-accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: opacity 150ms, transform 100ms;
+}
+
+.ms-btn-play:hover  { opacity: 0.85; }
+.ms-btn-play:active { transform: scale(0.96); opacity: 0.75; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-btn-play:active { transform: none; }
+}

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import "../library-math.css";
+import { Icon } from "../../../icons/OsIcon.jsx";
+import "../app-css/mental.css";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -22,15 +23,25 @@ function rand(lo, hi) {
 
 // ── Question generation ───────────────────────────────────────────────────────
 
-const MODES = ["addition", "subtraction", "multiplication", "squares"];
-const DIFFS = ["easy", "medium", "hard"];
+const OPERATIONS = [
+	{ id: "addition",       label: "+  Add" },
+	{ id: "subtraction",    label: "−  Subtract" },
+	{ id: "multiplication", label: "×  Multiply" },
+	{ id: "division",       label: "÷  Divide" },
+	{ id: "squares",        label: "²  Squares" },
+	{ id: "percentages",    label: "%  Percents" },
+];
+
+const RANGES = [
+	{ id: "easy",   label: "Easy",   desc: "1–12" },
+	{ id: "medium", label: "Medium", desc: "1–25" },
+	{ id: "hard",   label: "Hard",   desc: "1–50" },
+];
+
+const DURATIONS = [10, 25, 60];
 
 function makeQuestion(mode, diff) {
-	const ranges = {
-		easy:   [1, 12],
-		medium: [1, 25],
-		hard:   [1, 50],
-	};
+	const ranges = { easy: [1, 12], medium: [1, 25], hard: [1, 50] };
 	const [lo, hi] = ranges[diff];
 
 	if (mode === "addition") {
@@ -47,56 +58,78 @@ function makeQuestion(mode, diff) {
 		const a = rand(2, mHi), b = rand(2, mHi);
 		return { text: `${a} × ${b}`, answer: a * b };
 	}
-	// squares
-	const sqHi = diff === "easy" ? 10 : diff === "medium" ? 15 : 20;
-	const n = rand(2, sqHi);
-	return { text: `${n}²`, answer: n * n };
+	if (mode === "division") {
+		// generate integer division: pick divisor and quotient, multiply for dividend
+		const dHi = diff === "easy" ? 10 : diff === "medium" ? 12 : 15;
+		const divisor = rand(2, dHi);
+		const quotient = rand(2, dHi);
+		const dividend = divisor * quotient;
+		return { text: `${dividend} ÷ ${divisor}`, answer: quotient };
+	}
+	if (mode === "squares") {
+		const sqHi = diff === "easy" ? 10 : diff === "medium" ? 15 : 20;
+		const n = rand(2, sqHi);
+		return { text: `${n}²`, answer: n * n };
+	}
+	// percentages: e.g. "15% of 60"
+	const pcts = diff === "easy" ? [10, 20, 25, 50] : diff === "medium" ? [5, 10, 15, 20, 25, 50] : [5, 10, 15, 20, 25, 30, 40, 50, 75];
+	const pct = pcts[rand(0, pcts.length - 1)];
+	const base = rand(lo, hi) * (diff === "easy" ? 10 : 1);
+	const answer = Math.round((pct / 100) * base);
+	return { text: `${pct}% of ${base}`, answer };
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function MentalApp({ windowId, props }) {
-	const [selectedModes, setSelectedModes] = useState(["addition", "subtraction"]);
-	const [diff, setDiff] = useState("easy");
+	// Setup state
+	const [selectedOps, setSelectedOps] = useState(["addition", "subtraction"]);
+	const [diff, setDiff]               = useState("easy");
+	const [duration, setDuration]       = useState(60);
 
-	const [phase, setPhase]       = useState("setup"); // "setup" | "round" | "result"
-	const [question, setQuestion] = useState(null);
-	const [answer, setAnswer]     = useState("");
-	const [feedback, setFeedback] = useState(""); // "correct" | "wrong" | ""
-	const [score, setScore]       = useState(0);
-	const [streak, setStreak]     = useState(0);
+	// Round state
+	const [phase, setPhase]         = useState("setup"); // "setup" | "round" | "result"
+	const [question, setQuestion]   = useState(null);
+	const [answer, setAnswer]       = useState("");
+	const [feedback, setFeedback]   = useState(""); // "correct" | "wrong" | ""
+	const [qFlash, setQFlash]       = useState(""); // "flash-correct" | "flash-wrong" | ""
+	const [score, setScore]         = useState(0);
+	const [streak, setStreak]       = useState(0);
 	const [bestStreak, setBestStreak] = useState(0);
-	const [timeLeft, setTimeLeft] = useState(60);
+	const [timeLeft, setTimeLeft]   = useState(60);
 	const [bestScores, setBestScores] = useState(loadBest);
 
-	const inputRef    = useRef(null);
-	const timerRef    = useRef(null);
-	const feedbackRef = useRef(null);
+	const inputRef      = useRef(null);
+	const timerRef      = useRef(null);
+	const feedbackRef   = useRef(null);
+	const qFlashRef     = useRef(null);
 
-	const toggleMode = (m) => {
-		setSelectedModes((prev) =>
-			prev.includes(m)
-				? (prev.length > 1 ? prev.filter((x) => x !== m) : prev)
-				: [...prev, m]
+	const toggleOp = (op) => {
+		setSelectedOps((prev) =>
+			prev.includes(op)
+				? (prev.length > 1 ? prev.filter((x) => x !== op) : prev)
+				: [...prev, op]
 		);
 	};
 
 	const pickQuestion = useCallback(() => {
-		const mode = selectedModes[Math.floor(Math.random() * selectedModes.length)];
-		return makeQuestion(mode, diff);
-	}, [selectedModes, diff]);
+		const op = selectedOps[Math.floor(Math.random() * selectedOps.length)];
+		return makeQuestion(op, diff);
+	}, [selectedOps, diff]);
 
 	const startRound = () => {
 		setScore(0);
 		setStreak(0);
 		setBestStreak(0);
 		setFeedback("");
+		setQFlash("");
 		setAnswer("");
-		setTimeLeft(60);
+		setTimeLeft(duration);
 		setQuestion(pickQuestion());
 		setPhase("round");
 	};
 
+	// Countdown timer
 	useEffect(() => {
 		if (phase !== "round") return;
 		timerRef.current = setInterval(() => {
@@ -112,6 +145,7 @@ export default function MentalApp({ windowId, props }) {
 		return () => clearInterval(timerRef.current);
 	}, [phase]);
 
+	// Auto-focus input during round
 	useEffect(() => {
 		if (phase === "round" && inputRef.current) inputRef.current.focus();
 	}, [phase, question]);
@@ -122,13 +156,24 @@ export default function MentalApp({ windowId, props }) {
 		if (isNaN(val)) return;
 
 		const correct = val === question.answer;
+
+		// question flash
+		clearTimeout(qFlashRef.current);
+		setQFlash(correct ? "flash-correct" : "flash-wrong");
+		qFlashRef.current = setTimeout(() => setQFlash(""), 300);
+
+		// feedback text
 		setFeedback(correct ? "correct" : "wrong");
 		clearTimeout(feedbackRef.current);
-		feedbackRef.current = setTimeout(() => setFeedback(""), 500);
+		feedbackRef.current = setTimeout(() => setFeedback(""), 600);
 
 		if (correct) {
 			setScore((s) => s + 1);
-			setStreak((s) => { const next = s + 1; setBestStreak((b) => Math.max(b, next)); return next; });
+			setStreak((s) => {
+				const next = s + 1;
+				setBestStreak((b) => Math.max(b, next));
+				return next;
+			});
 		} else {
 			setStreak(0);
 		}
@@ -137,11 +182,21 @@ export default function MentalApp({ windowId, props }) {
 		setQuestion(pickQuestion());
 	}, [question, answer, pickQuestion]);
 
+	// Skip with Escape
+	const handleKeyDown = (e) => {
+		if (e.key === "Enter") { e.preventDefault(); submit(); }
+		if (e.key === "Escape") {
+			setStreak(0);
+			setAnswer("");
+			setQuestion(pickQuestion());
+		}
+	};
+
 	// Save best score on result
 	useEffect(() => {
 		if (phase !== "result") return;
 		setBestScores((prev) => {
-			const key = `${diff}-${selectedModes.sort().join(",")}`;
+			const key = `${duration}s-${diff}-${[...selectedOps].sort().join(",")}`;
 			if ((prev[key] || 0) >= score) return prev;
 			const next = { ...prev, [key]: score };
 			saveBest(next);
@@ -149,121 +204,207 @@ export default function MentalApp({ windowId, props }) {
 		});
 	}, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+	// Cleanup on unmount
 	useEffect(() => {
 		return () => {
 			clearInterval(timerRef.current);
 			clearTimeout(feedbackRef.current);
+			clearTimeout(qFlashRef.current);
 		};
 	}, []);
 
-	const handleKeyDown = (e) => {
-		if (e.key === "Enter") submit();
-	};
-
-	const bestKey = `${diff}-${[...selectedModes].sort().join(",")}`;
-	const bestForConfig = bestScores[bestKey] || 0;
+	const bestKey         = `${duration}s-${diff}-${[...selectedOps].sort().join(",")}`;
+	const bestForConfig   = bestScores[bestKey] || 0;
+	const isNewBest       = phase === "result" && score > 0 && score >= bestForConfig;
+	const timerPct        = phase === "round" ? (timeLeft / duration) * 100 : 100;
+	const streakDots      = Math.min(streak, 10);
 
 	return (
-		<div className="os-math-mental">
-			{phase === "setup" && (
-				<div className="os-math-mental-setup">
-					<div>
-						<div className="os-math-label" style={{ marginBottom: 6 }}>Operations</div>
-						<div className="os-math-row" style={{ gap: 6 }}>
-							{MODES.map((m) => (
-								<button
-									key={m}
-									className={`os-math-chip${selectedModes.includes(m) ? " os-math-active" : ""}`}
-									onClick={() => toggleMode(m)}
-								>
-									{m.charAt(0).toUpperCase() + m.slice(1)}
-								</button>
-							))}
+		<div className="mental-root">
+			{/* ── Header ─────────────────────────────────────────────────────── */}
+			<div className="mental-header">
+				<Icon name="mental" size={18} />
+				<span className="mental-header-title">Mental Maths</span>
+			</div>
+
+			<div className="mental-body">
+				{/* ══ SETUP ══════════════════════════════════════════════════════ */}
+				{phase === "setup" && (
+					<div className="mental-setup">
+						{/* Operations */}
+						<div>
+							<div className="mental-section-label">Operations</div>
+							<div className="mental-chip-row">
+								{OPERATIONS.map((op) => (
+									<button
+										key={op.id}
+										className={`mental-chip${selectedOps.includes(op.id) ? " active" : ""}`}
+										onClick={() => toggleOp(op.id)}
+									>
+										{op.label}
+									</button>
+								))}
+							</div>
 						</div>
-					</div>
 
-					<div>
-						<div className="os-math-label" style={{ marginBottom: 6 }}>Difficulty</div>
-						<div className="os-math-row" style={{ gap: 6 }}>
-							{DIFFS.map((d) => (
-								<button
-									key={d}
-									className={`os-math-chip${diff === d ? " os-math-active" : ""}`}
-									onClick={() => setDiff(d)}
-								>
-									{d.charAt(0).toUpperCase() + d.slice(1)}
-								</button>
-							))}
+						{/* Range / difficulty */}
+						<div>
+							<div className="mental-section-label">Number Range</div>
+							<div className="mental-chip-row">
+								{RANGES.map((r) => (
+									<button
+										key={r.id}
+										className={`mental-chip${diff === r.id ? " active" : ""}`}
+										onClick={() => setDiff(r.id)}
+									>
+										{r.label} <span style={{ opacity: 0.65, fontSize: 11 }}>{r.desc}</span>
+									</button>
+								))}
+							</div>
 						</div>
-					</div>
 
-					{bestForConfig > 0 && (
-						<div className="os-math-label">
-							Best score for this config: {bestForConfig}
+						{/* Duration */}
+						<div>
+							<div className="mental-section-label">Round Length</div>
+							<div className="mental-chip-row">
+								{DURATIONS.map((d) => (
+									<button
+										key={d}
+										className={`mental-chip${duration === d ? " active" : ""}`}
+										onClick={() => setDuration(d)}
+									>
+										{d}s
+									</button>
+								))}
+							</div>
 						</div>
-					)}
 
-					<button className="os-math-btn os-math-btn-primary" onClick={startRound}>
-						Start 60s round
-					</button>
-				</div>
-			)}
+						{/* Best score badge */}
+						{bestForConfig > 0 && (
+							<div className="mental-best-badge">
+								Best for this config:&nbsp;<span>{bestForConfig}</span>
+							</div>
+						)}
 
-			{phase === "round" && question && (
-				<>
-					<div className={`os-math-mental-timer${timeLeft <= 10 ? " urgent" : ""}`}>
-						{timeLeft}s
-					</div>
-
-					<div className="os-math-mental-round">
-						<div className="os-math-mental-q">{question.text}</div>
-
-						<input
-							ref={inputRef}
-							className="os-math-mental-ans-input"
-							type="number"
-							value={answer}
-							onChange={(e) => setAnswer(e.target.value)}
-							onKeyDown={handleKeyDown}
-							aria-label="Your answer"
-						/>
-
-						<button className="os-math-btn os-math-btn-primary" onClick={submit}>
-							Submit
+						<button className="mental-start-btn" onClick={startRound}>
+							Start
 						</button>
+					</div>
+				)}
 
-						<div className={`os-math-mental-feedback ${feedback}`}>
-							{feedback === "correct" ? "✓" : feedback === "wrong" ? `✗ ${question.answer}` : ""}
+				{/* ══ ROUND ══════════════════════════════════════════════════════ */}
+				{phase === "round" && question && (
+					<div className="mental-round">
+						{/* Timer bar */}
+						<div className="mental-timer-bar" style={{ marginBottom: 8 }}>
+							<div
+								className={`mental-timer-bar-fill${timeLeft <= Math.ceil(duration * 0.17) ? " urgent" : ""}`}
+								style={{ width: `${timerPct}%` }}
+							/>
 						</div>
-					</div>
 
-					<div className="os-math-mental-stats">
-						<span>Score: {score}</span>
-						<span>Streak: {streak}</span>
-						<span>Best streak: {bestStreak}</span>
-					</div>
-				</>
-			)}
+						{/* Timer number */}
+						<div className={`mental-timer-display${timeLeft <= Math.ceil(duration * 0.17) ? " urgent" : ""}`}>
+							{timeLeft}s
+						</div>
 
-			{phase === "result" && (
-				<div className="os-math-mental-result">
-					<div style={{ fontSize: 18, fontWeight: 600 }}>Time is up!</div>
-					<div className="os-math-mental-score">{score}</div>
-					<div className="os-math-label">correct in 60 seconds</div>
-					{score > bestForConfig - (score > 0 ? 1 : 0) && score > 0 && (
-						<div style={{ color: "#fdd663", fontWeight: 600 }}>New best!</div>
-					)}
-					<div className="os-math-mental-best">
-						Best for this config: {bestForConfig}
+						{/* Stats row */}
+						<div className="mental-round-stats">
+							<div className="mental-stat-pill">
+								<span className="mental-stat-label">Score</span>
+								<span className="mental-stat-value">{score}</span>
+							</div>
+							<div className="mental-stat-pill">
+								<span className="mental-stat-label">Streak</span>
+								<span className={`mental-stat-value${streak >= 5 ? " streak-fire" : ""}`}>{streak}</span>
+							</div>
+							<div className="mental-stat-pill">
+								<span className="mental-stat-label">Best</span>
+								<span className="mental-stat-value">{bestStreak}</span>
+							</div>
+						</div>
+
+						{/* Streak dots */}
+						{streakDots > 0 && (
+							<div className="mental-streak-dots" aria-hidden="true">
+								{Array.from({ length: streakDots }).map((_, i) => (
+									<div key={i} className="mental-dot" />
+								))}
+							</div>
+						)}
+
+						{/* Question */}
+						<div className={`mental-question${qFlash ? " " + qFlash : ""}`} aria-live="polite">
+							{question.text}
+						</div>
+
+						{/* Answer input + submit */}
+						<div className="mental-ans-wrap">
+							<input
+								ref={inputRef}
+								className={`mental-ans-input${feedback === "correct" ? " correct-flash" : feedback === "wrong" ? " wrong-flash" : ""}`}
+								type="number"
+								inputMode="numeric"
+								value={answer}
+								onChange={(e) => setAnswer(e.target.value)}
+								onKeyDown={handleKeyDown}
+								aria-label="Your answer"
+							/>
+							<button className="mental-submit-btn" onClick={submit}>
+								Go
+							</button>
+						</div>
+
+						{/* Feedback */}
+						<div className={`mental-feedback ${feedback || "empty"}`}>
+							{feedback === "correct" ? "✓ Correct!" : feedback === "wrong" ? `✗ Answer: ${question.answer}` : ""}
+						</div>
+
+						{/* Skip hint */}
+						<div className="mental-skip-hint">Esc to skip</div>
 					</div>
-					<div className="os-math-mental-stats">
-						<span>Best streak: {bestStreak}</span>
+				)}
+
+				{/* ══ RESULT ═════════════════════════════════════════════════════ */}
+				{phase === "result" && (
+					<div className="mental-result">
+						<div className="mental-result-title">Time's up!</div>
+
+						<div className="mental-result-score">{score}</div>
+						<div className="mental-result-label">
+							correct in {duration}s
+						</div>
+
+						{isNewBest && score > 0 && (
+							<div className="mental-new-best">🏆 New best!</div>
+						)}
+
+						{/* Stats */}
+						<div className="mental-result-stats">
+							<div className="mental-result-stat">
+								<span className="mental-result-stat-val">{bestStreak}</span>
+								<span className="mental-result-stat-lbl">Best streak</span>
+							</div>
+							{score > 0 && (
+								<div className="mental-result-stat">
+									<span className="mental-result-stat-val">
+										{Math.round((duration / score) * 10) / 10}s
+									</span>
+									<span className="mental-result-stat-lbl">Avg / Q</span>
+								</div>
+							)}
+							<div className="mental-result-stat">
+								<span className="mental-result-stat-val">{bestForConfig}</span>
+								<span className="mental-result-stat-lbl">Record</span>
+							</div>
+						</div>
+
+						<button className="mental-play-again-btn" onClick={() => setPhase("setup")}>
+							Play Again
+						</button>
 					</div>
-					<button className="os-math-btn os-math-btn-primary" onClick={() => setPhase("setup")}>
-						Play again
-					</button>
-				</div>
-			)}
+				)}
+			</div>
 		</div>
 	);
 }

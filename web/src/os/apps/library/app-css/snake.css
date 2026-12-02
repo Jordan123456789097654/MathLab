@@ -1,0 +1,264 @@
+/* ── Snake app — scoped to .snk-root ──────────────────────────────────────── */
+
+/* Header layout */
+.snk-header {
+  gap: 8px;
+}
+
+.snk-header-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--os-text-muted);
+  flex-shrink: 0;
+}
+
+.snk-scores {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+/* Score pills */
+.snk-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 20px;
+  background: var(--os-surface2);
+  border: 1px solid var(--os-border);
+  transition: background 200ms, border-color 200ms;
+  white-space: nowrap;
+}
+
+.snk-pill-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--os-text-muted);
+}
+
+.snk-pill-val {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--os-text);
+  min-width: 1ch;
+  text-align: right;
+}
+
+/* Score flash animation */
+@keyframes snk-pop {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+
+.snk-flash {
+  background: var(--os-accent-bg);
+  border-color: var(--os-accent);
+}
+
+.snk-flash .snk-pill-val {
+  color: var(--os-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .snk-flash {
+    animation: snk-pop 350ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+
+/* Best and level pill accents */
+.snk-pill-best .snk-pill-label { color: var(--os-accent); }
+
+.snk-pill-level .snk-pill-label { color: #81c995; }
+[data-theme="light"] .snk-pill-level .snk-pill-label { color: #1e8e3e; }
+
+/* Pause button */
+.snk-pause-btn {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text-muted);
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 150ms, border-color 150ms, color 150ms, transform 80ms;
+  line-height: 1;
+}
+
+.snk-pause-btn:hover {
+  background: var(--os-accent-bg);
+  border-color: var(--os-accent);
+  color: var(--os-accent);
+}
+
+.snk-pause-btn:active {
+  transform: scale(0.88);
+}
+
+.snk-paused {
+  background: var(--os-accent-bg);
+  border-color: var(--os-accent);
+  color: var(--os-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snk-pause-btn { transition: background 100ms; }
+  .snk-pause-btn:active { transform: none; }
+}
+
+/* Canvas */
+.snk-canvas {
+  cursor: pointer;
+}
+
+/* Overlay enhancements */
+.snk-overlay {
+  gap: 10px;
+}
+
+.snk-overlay-icon {
+  font-size: 44px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.5));
+}
+
+@keyframes snk-sway {
+  0%, 100% { transform: rotate(-6deg) scale(1); }
+  50%       { transform: rotate(6deg) scale(1.06); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .snk-idle-icon {
+    animation: snk-sway 2.5s ease-in-out infinite;
+  }
+}
+
+.snk-gameover-title {
+  color: var(--os-danger) !important;
+}
+
+.snk-score-line {
+  font-size: 14px;
+  color: var(--os-text-muted);
+  text-align: center;
+}
+
+.snk-score-line strong {
+  color: var(--os-text);
+}
+
+.snk-new-record {
+  color: var(--os-accent);
+  font-weight: 600;
+}
+
+.snk-start-btn {
+  min-width: 136px;
+  padding: 10px 24px;
+  font-size: 15px;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  transition: opacity 150ms, transform 150ms, box-shadow 150ms;
+}
+
+.snk-start-btn:hover {
+  opacity: 0.9 !important;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+.snk-start-btn:active {
+  opacity: 0.75 !important;
+  transform: translateY(0px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snk-start-btn { transition: opacity 150ms; }
+  .snk-start-btn:hover  { transform: none; box-shadow: 0 4px 16px rgba(0,0,0,0.3); }
+  .snk-start-btn:active { transform: none; }
+}
+
+/* D-Pad */
+.snk-dpad {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--os-border);
+}
+
+.snk-dpad-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.snk-dpad-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--os-border);
+  background: var(--os-surface2);
+  color: var(--os-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 100ms, color 100ms, border-color 100ms, transform 70ms;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.snk-dpad-btn:hover {
+  background: var(--os-accent-bg);
+  color: var(--os-accent);
+  border-color: var(--os-accent);
+}
+
+.snk-dpad-btn:active {
+  transform: scale(0.86);
+  background: var(--os-accent);
+  color: #fff;
+  border-color: transparent;
+}
+
+.snk-dpad-center {
+  background: var(--os-accent-bg);
+  color: var(--os-accent);
+  border-color: var(--os-accent);
+  font-size: 11px;
+}
+
+.snk-dpad-center:active {
+  background: var(--os-accent);
+  color: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snk-dpad-btn { transition: background 100ms; }
+  .snk-dpad-btn:active { transform: none; }
+}
+
+/* Compact tweaks when window is very narrow */
+@media (max-width: 320px) {
+  .snk-scores { gap: 3px; }
+  .snk-pill { padding: 2px 7px; }
+  .snk-pill-label { display: none; }
+  .snk-dpad-btn { width: 28px; height: 28px; font-size: 10px; }
+}
