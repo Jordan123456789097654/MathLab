@@ -17,6 +17,8 @@ export const CHANGELOG = [
 			"Apps can reach websites through the proxy: a fetch() from an app is sent through the same proxy the browser uses.",
 			"Temporary passwords: after an admin reset, the account must choose a new password before using MathLabOS.",
 			"Sign-up is no longer rate limited per network.",
+			"Sign-in: 'Create account' sits under the sign-in card, replacing the 'Add person' button.",
+			"Startup screen redesigned: a staged logo reveal, a glow, rotating status lines and a shimmering progress bar.",
 		],
 	},
 	{

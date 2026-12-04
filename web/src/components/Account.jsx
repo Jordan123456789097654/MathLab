@@ -3,8 +3,8 @@ import { api, timeAgo } from "../lib/api.js";
 import { Icon } from "./Icons.jsx";
 
 // Account dialog: sign in, create an account, contact us, and (when signed in) manage sessions and the password.
-export default function Account({ open, account, isAdmin, onClose, onSignedIn, onSignedOut, onOpenAdmin, gate = false }) {
-	const [mode, setMode] = useState("signin");
+export default function Account({ open, account, isAdmin, onClose, onSignedIn, onSignedOut, onOpenAdmin, gate = false, startMode = "signin" }) {
+	const [mode, setMode] = useState(startMode);
 	const [sessions, setSessions] = useState([]);
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");

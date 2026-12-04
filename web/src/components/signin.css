@@ -270,3 +270,51 @@
 .signin-account-remove:hover {
 	color: #f28b82;
 }
+
+/* "Create account" under the sign-in card. */
+.signin-create {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	margin-top: 18px;
+	font-size: 14px;
+	color: #9aa0a6;
+}
+
+.signin-create-btn {
+	padding: 8px 16px;
+	border-radius: 999px;
+	border: 1px solid rgba(138, 180, 248, 0.5);
+	background: rgba(138, 180, 248, 0.12);
+	color: #8ab4f8;
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background-color 150ms ease, border-color 150ms ease, transform 100ms ease;
+}
+
+.signin-create-btn:hover {
+	background: rgba(138, 180, 248, 0.22);
+	border-color: #8ab4f8;
+}
+
+.signin-create-btn:active {
+	transform: scale(0.97);
+}
+
+.signin-create-btn:focus-visible {
+	outline: 2px solid #8ab4f8;
+	outline-offset: 2px;
+}
+
+/* Keeps the clock on the right when the old button is gone. */
+.signin-spacer {
+	flex: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.signin-create-btn {
+		transition: none;
+	}
+}

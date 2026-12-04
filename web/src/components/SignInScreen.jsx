@@ -57,7 +57,7 @@ export default function SignInScreen({ onSignedIn }) {
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
-	const [addingPerson, setAddingPerson] = useState(false);
+	const [dialogMode, setDialogMode] = useState(null); // null | "signin" | "signup"
 	const [chosen, setChosen] = useState(false); // username entered, password step next
 	const [now, setNow] = useState(() => new Date());
 	const [accounts, setAccounts] = useState(() => loadAccounts());
@@ -216,23 +216,29 @@ export default function SignInScreen({ onSignedIn }) {
 				)}
 			</div>
 
-			<div className="signin-bottom">
-				<button className="signin-pill" type="button" onClick={() => setAddingPerson(true)}>
-					Add person
+			<div className="signin-create">
+				<span className="signin-create-text">New to MathLabOS?</span>
+				<button className="signin-create-btn" type="button" onClick={() => setDialogMode("signup")}>
+					Create account
 				</button>
+			</div>
+
+			<div className="signin-bottom">
+				<span className="signin-spacer" aria-hidden="true" />
 				<div className="signin-status" aria-label="System status">
 					<span>{now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
 					<span>{navigator.onLine ? "Online" : "Offline"}</span>
 				</div>
 			</div>
 
-			{addingPerson && (
+			{dialogMode && (
 				<Account
 					gate
 					open
+					startMode={dialogMode}
 					account={null}
 					isAdmin={false}
-					onClose={() => setAddingPerson(false)}
+					onClose={() => setDialogMode(null)}
 					onSignedIn={(email, admin, status) => onSignedIn(email, admin, status)}
 					onSignedOut={() => {}}
 					onOpenAdmin={() => {}}
