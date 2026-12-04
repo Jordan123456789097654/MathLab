@@ -28,6 +28,7 @@ export const CHANGELOG = [
 			"AI Friend: more flags, each with its own message (self-harm, suicide, threats, weapons, dangerous drugs, child safety, hate, bullying, personal information, scams, and admin-blocked topics).",
 			"AI Friend: custom avatar picture, six personalities, a formality slider, shareable presets with codes, a country setting for crisis helplines, and a stricter mode for under-16s.",
 			"AI Friend: a daily message limit per person, shown in the app.",
+			"AI Friend: a Coming soon panel listing planned features.",
 			"Admin Safety tab: flags this week, Groq key health, crisis resources by country, and blocked topics. Admin terminal: 'ai flags' and 'ai keys'.",
 			"Startup screen redesigned: a staged logo reveal, a glow, rotating status lines and a shimmering progress bar.",
 		],

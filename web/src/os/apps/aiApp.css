@@ -616,3 +616,56 @@
 		position: relative;
 	}
 }
+
+/* Coming soon panel */
+.ai-soon {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 14px;
+	overflow-y: auto;
+}
+
+.ai-soon-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.ai-soon-head strong {
+	font-size: 16px;
+}
+
+.ai-soon-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.ai-soon-list li {
+	display: flex;
+	gap: 12px;
+	align-items: flex-start;
+	padding: 10px 12px;
+	border-radius: 10px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+}
+
+.ai-soon-list p {
+	margin: 2px 0 0;
+}
+
+.ai-soon-badge {
+	flex: 0 0 auto;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: var(--os-accent);
+	color: #fff;
+	font-size: 11px;
+	font-weight: 600;
+}

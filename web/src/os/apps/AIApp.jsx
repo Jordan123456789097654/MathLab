@@ -5,6 +5,15 @@ import { api } from "../../lib/api.js";
 import "./aiApp.css";
 
 const MAX_PHOTO_SIDE = 1024;
+
+// Shown under "Coming soon". Keep this list in step with what is actually built.
+const COMING_SOON = [
+	{ title: "Voice conversations", text: "Talk to your friend and hear replies read aloud." },
+	{ title: "Memory you control", text: "Save facts the friend should remember, and view or delete them any time." },
+	{ title: "Study mode", text: "Step-by-step help with maths and homework that asks questions back before giving answers." },
+	{ title: "File help", text: "Ask about documents from your Files app, not only photos." },
+	{ title: "Daily check-in", text: "An optional short hello each day, which you can turn off." },
+];
 const MAX_AVATAR_SIDE = 96;
 const FORMALITY_LABELS = ["Very casual", "Casual", "Friendly", "Polite", "Very formal"];
 const DISCLAIMER = "The AI Friend is an AI, not a person, a doctor or a counsellor. Its replies can be wrong.";
@@ -425,6 +434,7 @@ export default function AIApp() {
 					<button className="ai-help-btn" onClick={() => setView(view === "help" ? "chat" : "help")} aria-label="Get help now" title="Crisis helplines">
 						Get help now
 					</button>
+					<button className="ai-icon-btn" onClick={() => setView(view === "soon" ? "chat" : "soon")} aria-label="Coming soon" title="Coming soon">✦</button>
 					<button className="ai-icon-btn" onClick={() => setView(view === "customize" ? "chat" : "customize")} aria-label="Customize" title="Customize">✎</button>
 				</div>
 			</header>
@@ -436,6 +446,27 @@ export default function AIApp() {
 					<strong>If you are struggling or in danger</strong>
 					<p>{state.resources}</p>
 					<button className="ai-btn" onClick={() => setView("chat")}>Back to chat</button>
+				</div>
+			)}
+
+			{view === "soon" && (
+				<div className="ai-soon" role="region" aria-label="Coming soon">
+					<div className="ai-soon-head">
+						<strong>Coming soon</strong>
+						<button className="ai-btn" onClick={() => setView("chat")}>Back to chat</button>
+					</div>
+					<p className="ai-muted">These are planned for the AI Friend. Nothing here works yet.</p>
+					<ul className="ai-soon-list">
+						{COMING_SOON.map((item) => (
+							<li key={item.title}>
+								<span className="ai-soon-badge">Soon</span>
+								<div>
+									<strong>{item.title}</strong>
+									<p className="ai-muted">{item.text}</p>
+								</div>
+							</li>
+						))}
+					</ul>
 				</div>
 			)}
 
