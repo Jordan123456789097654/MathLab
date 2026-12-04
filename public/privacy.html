@@ -46,7 +46,9 @@
 			<li><strong>Chat and direct messages.</strong> Messages, replies, edits, reactions, mentions, pins, and files or voice messages you post in the global chat or send to other accounts. Reports you make about messages are kept until they are resolved.</li>
 			<li><strong>Extensions you publish.</strong> The name, description, version, changelog, the sites it matches, its permissions, and its JavaScript and CSS code. Published extensions are visible to every signed-in user.</li>
 			<li><strong>Reports.</strong> When you report an extension, the reason you give and your username. Reports are visible to administrators.</li>
-			<li><strong>Your saved data.</strong> Bookmarks, settings, and any other content you save in the browser, stored in the account state.</li>
+			<li><strong>AI Friend chats.</strong> The messages you type to the AI Friend and its replies, your AI settings (name, avatar, personality, formality, style note, age setting, country for crisis resources) and any presets you save or share. Chats are kept on our server under your account, and you can clear a chat or delete a conversation at any time. Your messages are sent to Groq, a third-party AI provider, to produce replies; Groq's own privacy policy applies to that processing.</li>
+				<li><strong>AI photos.</strong> A photo you attach to the AI Friend is sent to Groq with your message so the AI can answer about it. We do not store the photo. Only a note that a photo was sent is kept with the chat.</li>
+				<li><strong>Your saved data.</strong> Bookmarks, settings, and any other content you save in the browser, stored in the account state.</li>
 		</ul>
 
 		<h3>3.2 Information created while you use the Service</h3>
@@ -61,6 +63,10 @@
 			<li><strong>Audit log.</strong> A record of administrative actions and sign-in events, including who acted, what happened, and the affected account, extension, or setting.</li>
 			<li><strong>Icon requests.</strong> When the browser shows a website's icon, our server requests the website's <code>favicon.ico</code> file. This means the website receives a request from our server for that file. Icons are cached for up to twenty-four hours.</li>
 		</ul>
+
+		<h3>3.2a Safety flags</h3>
+		<p>When the AI Friend's automatic checks flag a message or photo, for example because it mentions self-harm, suicide, violence, weapons, or sexual content involving minors, we keep a <strong>flag record</strong>: the time, your username, the category of concern, and an excerpt of up to 300 characters of the message. Photos are never kept, so a photo flag holds only its category. Administrators review flags in the Safety tab of the admin app, and may contact you or take action on your account, for example in an emergency or where the law requires it. Flags are kept until an administrator marks them reviewed, then for up to 90 days, after which they are deleted.</p>
+		<p>The automatic checks can make mistakes. A flag does not by itself mean that anything has been decided about you.</p>
 
 		<h3>3.3 Information in our server logs</h3>
 		<p>The server writes messages to its console or log file. Depending on how the server is configured and run, those messages can include the time of connections, network addresses, and the names of websites that the proxy connects to. We aim to keep logs for <strong>[LOG RETENTION, e.g. 30 days]</strong> and then delete them. Hosting providers may keep their own infrastructure logs under their own policies.</p>
@@ -133,6 +139,9 @@
 				<tr><td>Audit log</td><td>The most recent 500 entries.</td></tr>
 				<tr><td>Direct messages and their files</td><td>Until you or the other person delete them, or until your account is deleted.</td></tr>
 				<tr><td>Icon cache</td><td>Twenty-four hours.</td></tr>
+				<tr><td>AI Friend chats and settings</td><td>Until you clear the chat or delete the conversation, or your account is deleted. Each account keeps at most 200 messages per conversation.</td></tr>
+				<tr><td>AI photos</td><td>Not stored. Sent to the AI provider only for the reply.</td></tr>
+				<tr><td>AI safety flag records</td><td>Until reviewed by an administrator, then up to 90 days.</td></tr>
 				<tr><td>Server logs</td><td>[LOG RETENTION] by default.</td></tr>
 				<tr><td>Backups</td><td>[BACKUP RETENTION], after which they are overwritten.</td></tr>
 			</tbody>

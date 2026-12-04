@@ -19,6 +19,7 @@ import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { createChat } from "./chat.js";
 import { openStore } from "./db.js";
 import { createDm } from "./dm.js";
+import { createAi } from "./ai.js";
 import { createFiles } from "./files.js";
 import { createStore } from "./store.js";
 import { createForum } from "./forum.js";
@@ -137,6 +138,9 @@ const dm = createDm({
 	isBanned: chat.isBanned,
 	audit,
 });
+
+// The AI friend: chat, photos, customization, safety checks and admin flags.
+const ai = createAi({ getDb: () => db, saveDb, sessionFor, isAdminAccount, rateLimited, sendJson, audit });
 
 // Shared context for the OS services (files, store, forum, admin tools and terminal).
 const osContext = {
@@ -569,6 +573,11 @@ async function handleApi(req, res, pathname) {
 	if (pathname.startsWith("/api/admin/os") || pathname === "/api/crash") {
 		if ((await adminTools.handle(req, res, pathname, body)) !== false) return;
 	}
+
+	if (pathname.startsWith("/api/ai")) {
+			const handled = await ai.handle(req, res, pathname, body);
+			if (handled !== false) return;
+		}
 
 	if (pathname.startsWith("/api/dm")) {
 		const handled = await dm.handle(req, res, pathname, body);

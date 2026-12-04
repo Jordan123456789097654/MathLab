@@ -45,11 +45,13 @@ import MentalApp from "./library/math/mental.jsx";
 import EquationsApp from "./library/math/equations.jsx";
 import PeriodicApp from "./library/math/periodic.jsx";
 import AppBuilderApp from "./AppBuilderApp.jsx";
+import AIApp from "./AIApp.jsx";
 import "./library/library-polish.css";
 
 export const APPS = [
 	{ id: "browser", title: "Browser", icon: "globe", component: BrowserApp, pinned: true, launcher: true },
 	{ id: "appbuilder", title: "App Builder", icon: "code", component: AppBuilderApp, pinned: false, launcher: true },
+	{ id: "ai", title: "AI Friend", icon: "sparkle", component: AIApp, pinned: false, launcher: true },
 	{ id: "files", title: "Files", icon: "folder", component: FilesApp, pinned: true, launcher: true },
 	{ id: "camera", title: "Camera", icon: "camera", component: CameraApp, pinned: false, launcher: true },
 	{ id: "chat", title: "Chat", icon: "chat", component: ChatApp, pinned: true, launcher: true },

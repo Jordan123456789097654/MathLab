@@ -7,6 +7,8 @@
 //   - Administrator accounts are never changed from the terminal.
 //   - The audit log records the command name only (not its output).
 import crypto from "node:crypto";
+import * as railway from "./railway.js";
+import { keyStatus } from "./ai.js";
 
 const MAX_OUTPUT = 8000;
 const NAME_RE = /^[A-Za-z0-9_]{3,20}$/;
@@ -43,12 +45,28 @@ export const COMMAND_HELP = [
 	"ban <name> <reason>          ban an account (ends sessions, blocks sign-in)",
 	"unban <name> <reason>        lift a ban",
 	"chatpurge PURGE              delete all chat messages except pinned ones",
+	"railway status               the latest Railway deployments of this server",
+	"railway deploys [n]          last n deployments (default 5, max 20)",
+	"railway logs [n]             last n log lines from the latest deployment (default 50, max 200)",
+	"railway restart RESTART      restart the server on Railway (the site is down for a moment)",
+	"resetpw <name> <reason>      issue a temporary password (shown once here); the user must change it",
+	"signins                      sign-ins in the last hour and the last 24 hours",
+	"feedback [n]                 last n feedback messages (default 10, max 50)",
+	"contacts [n]                 last n contact-form messages (default 10, max 50)",
+	"reports                      open chat and direct-message reports, and store submissions waiting",
+	"store pending                apps waiting for approval",
+	"store feature <appId> on|off show or hide an app in the store's featured row",
+	"store remove <appId> <reason> take an app out of the store",
+	"config                       site settings that are safe to show (no secrets)",
+	"ai flags                     AI safety flags this week, open ones, and counts by category",
+	"ai keys                      Groq keys: which are cooling down and when they reset (keys are masked)",
 ];
 
 export const COMMAND_NAMES = [
 	"version", "env", "stats", "online", "users", "user", "sessions", "storage", "audit", "accesslog",
 	"crashes", "killlist", "kill", "unkill", "maintenance", "announce", "mute", "unmute", "suspend",
 	"unsuspend", "signout", "mod", "unmod", "chatpurge", "help",
+	"railway", "resetpw", "signins", "feedback", "contacts", "reports", "store", "config", "ai",
 ];
 
 function clip(text) {
@@ -67,9 +85,10 @@ function when(ts) {
 }
 
 export function createAdminCommands(ctx) {
-	const { getDb, saveDb, isAdminAccount, audit, purgeChat } = ctx;
+	const { getDb, saveDb, isAdminAccount, audit, purgeChat, resetPassword } = ctx;
 	const VERSION = '0.1 "Chalkboard"';
 	let currentActor = "";
+	let queue = Promise.resolve();
 
 	function db() {
 		const d = getDb();
@@ -335,7 +354,131 @@ export function createAdminCommands(ctx) {
 			user.role = "user";
 		}),
 
-		chatpurge: (arg) => {
+		railway: async (arg) => {
+				const [sub = "status", ...rest] = (arg || "").trim().split(/\s+/);
+				const tail = rest.join(" ");
+				if (!railway.railwayConfigured()) {
+					throw new Error("Railway is not set up on this server. Set RAILWAY_API_TOKEN, RAILWAY_SERVICE_ID and RAILWAY_ENVIRONMENT_ID.");
+				}
+				if (sub === "status" || sub === "deploys") {
+					const list = await railway.deployments(sub === "status" ? 3 : countArg(tail, 5, 20));
+					if (!list.length) return "No deployments found.";
+					return list.map((d) => `${when(Date.parse(d.createdAt))}  ${d.status.padEnd(10)} ${d.id.slice(0, 8)}`).join("\n");
+				}
+				if (sub === "logs") {
+					const lines = await railway.logs(countArg(tail, 50, 200));
+					return lines.join("\n") || "No log lines.";
+				}
+				if (sub === "restart") {
+					if (tail !== "RESTART") throw new Error("Type railway restart RESTART to confirm. The site is down for a moment.");
+					const ok = await railway.restart();
+					return ok ? "Restart requested on Railway. The site will be back in about a minute." : "Railway did not confirm the restart.";
+				}
+				throw new Error("Usage: railway status | deploys [n] | logs [n] | restart RESTART");
+			},
+
+			resetpw: (arg) => {
+				const { target, reason } = nameAndReason(arg);
+				changeable(target);
+				account(target);
+				const temporary = resetPassword(target);
+				dropSessions(target);
+				writeAccess(currentActor, target, "reset-password", reason);
+				saveDb();
+				return `Temporary password for ${target}: ${temporary}\nThey must choose a new password at their next sign-in. Shown only here. Logged, and the user has been told.`;
+			},
+
+			signins: () => {
+				const now = Date.now();
+				const list = getDb().signIns || [];
+				const hour = list.filter((t) => now - t < 60 * 60 * 1000).length;
+				const day = list.filter((t) => now - t < 24 * 60 * 60 * 1000).length;
+				return `sign-ins in the last hour: ${hour}\nsign-ins in the last 24 hours: ${day}`;
+			},
+
+			feedback: (arg) => {
+				const n = countArg(arg, 10, 50);
+				return (getDb().feedback || []).slice(0, n)
+					.map((f) => `${when(f.createdAt)}  ${f.from || "?"}  ${String(f.message || "").replace(/\s+/g, " ").slice(0, 200)}`)
+					.join("\n") || "No feedback.";
+			},
+
+			contacts: (arg) => {
+				const n = countArg(arg, 10, 50);
+				return (getDb().contacts || []).slice(0, n)
+					.map((c) => `${when(c.createdAt || c.at)}  ${c.from || c.email || c.name || "?"}  ${String(c.message || "").replace(/\s+/g, " ").slice(0, 200)}`)
+					.join("\n") || "No contact messages.";
+			},
+
+			reports: () => {
+				const d = getDb();
+				const chatOpen = (d.chat?.reports || []).filter((r) => !r.resolved).length;
+				const dmOpen = (d.dm?.reports || []).filter((r) => !r.resolved).length;
+				const waiting = Object.values(d.store?.apps || {}).filter((a) => a.status === "pending").length;
+				return [`chat reports open:       ${chatOpen}`, `direct message reports:  ${dmOpen}`, `store apps waiting:       ${waiting}`].join("\n");
+			},
+
+			store: (arg) => {
+				const [sub = "", appId = "", choice = "", ...rest] = (arg || "").trim().split(/\s+/);
+				const apps = getDb().store?.apps || {};
+				if (sub === "pending") {
+					const list = Object.values(apps).filter((a) => a.status === "pending");
+					return list.map((a) => `${a.id}  ${a.name}  v${a.version}  by ${a.submittedBy}`).join("\n") || "No apps are waiting for approval.";
+				}
+				if (sub === "feature") {
+					if (!APP_ID_RE.test(appId) || !apps[appId]) throw new Error("Usage: store feature <appId> on|off");
+					if (choice !== "on" && choice !== "off") throw new Error("Usage: store feature <appId> on|off");
+					apps[appId].featured = choice === "on";
+					writeAccess(currentActor, "app:" + appId, choice === "on" ? "feature" : "unfeature", "store featured row");
+					saveDb();
+					return `${apps[appId].name} is ${choice === "on" ? "featured" : "no longer featured"}.`;
+				}
+				if (sub === "remove") {
+					const reason = rest.join(" ").trim().slice(0, REASON_MAX);
+					if (!APP_ID_RE.test(appId) || !apps[appId]) throw new Error("Usage: store remove <appId> <reason>");
+					if (!reason) throw new Error("A reason is required.");
+					apps[appId].status = "removed";
+					apps[appId].featured = false;
+					writeAccess(currentActor, "app:" + appId, "store-remove", reason);
+					saveDb();
+					return `${apps[appId].name} is removed from the store.`;
+				}
+				throw new Error("Usage: store pending | store feature <appId> on|off | store remove <appId> <reason>");
+			},
+
+			ai: (arg) => {
+				const sub = (arg || "").trim();
+				if (sub === "keys") {
+					const keys = keyStatus();
+					if (!keys.length) return "No Groq keys are set (GROQ_API_KEYS).";
+					const now = Date.now();
+					return keys.map((k) => `key ${k.number}  ${k.hint}  ${k.coolingUntil ? "cooling down until " + when(k.coolingUntil) : "ready"}`).join("\n");
+				}
+				if (sub === "flags") {
+					const flags = getDb().ai?.flags || [];
+					const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+					const week = flags.filter((f) => f.at >= weekAgo);
+					const open = flags.filter((f) => !f.resolved).length;
+					const byCategory = {};
+					for (const f of week) byCategory[f.category] = (byCategory[f.category] || 0) + 1;
+					const lines = [`flagged this week: ${week.length}`, `open (not reviewed): ${open}`];
+					for (const [cat, n] of Object.entries(byCategory).sort((a, b) => b[1] - a[1])) lines.push(`  ${cat.padEnd(26)} ${n}`);
+					return lines.join("\n");
+				}
+				throw new Error("Usage: ai flags | ai keys");
+			},
+
+			config: () => {
+				const c = getDb().config || {};
+				const limits = c.limits || {};
+				return [
+					`maintenance       ${c.maintenance ? "ON" : "off"}`,
+					`announcement      ${c.announcement ? String(c.announcement).slice(0, 80) : "(none)"}`,
+					`login per 15 min  ${limits.loginPer15Min ?? 30} per network`,
+				].join("\n");
+			},
+
+			chatpurge: (arg) => {
 			if (arg !== "PURGE") throw new Error("Type chatpurge PURGE to confirm. This deletes chat messages except pinned ones.");
 			const removed = purgeChat(currentActor);
 			return `Chat purged: ${removed} message(s) removed. Pinned messages were kept.`;
@@ -345,15 +488,21 @@ export function createAdminCommands(ctx) {
 	return {
 		names: new Set(COMMAND_NAMES),
 		// Runs one command. Returns the text to show. Throws an Error with a clear message on bad input.
+		// Returns a promise. Commands run one at a time, so the admin recorded in the logs is always the one who ran the command.
 		run(name, arg, actor) {
-			const fn = handlers[name];
-			if (!fn) throw new Error("Unknown command: " + name);
-			currentActor = actor;
-			try {
-				return clip(String(fn(arg || "")));
-			} finally {
-				currentActor = "";
-			}
+			const job = async () => {
+				const fn = handlers[name];
+				if (!fn) throw new Error("Unknown command: " + name);
+				currentActor = actor;
+				try {
+					return clip(String(await fn(arg || "")));
+				} finally {
+					currentActor = "";
+				}
+			};
+			const next = queue.then(job, job);
+			queue = next.catch(() => {});
+			return next;
 		},
 	};
 }

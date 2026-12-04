@@ -1,5 +1,6 @@
 import { StoreReviewTab } from "./AdminStore.jsx";
 import { UsersTab } from "./AdminUsers.jsx";
+import { SafetyTab } from "./AdminSafety.jsx";
 // AdminOsApp — admin-only OS management panel.
 //
 // Tabs: Storage | Users | Apps | Crashes | Access Log
@@ -13,7 +14,7 @@ import { useState, useEffect, useCallback } from "react";
 import { api, timeAgo } from "../../lib/api.js";
 import "./adminOs.css";
 
-const TABS = ["Storage", "Users", "Apps", "Store Review", "Crashes", "Access Log"];
+const TABS = ["Storage", "Users", "Apps", "Store Review", "Safety", "Crashes", "Access Log"];
 
 // ── Reason prompt modal ──────────────────────────────────────────────────────
 // Optional prop: extraField = { label, type, name, min, placeholder }
@@ -348,6 +349,7 @@ export default function AdminOsApp({ windowId, props }) {
 				{tab === "Apps"       && <AppsTab />}
 				{tab === "Crashes"    && <CrashesTab />}
 				{tab === "Store Review" && <StoreReviewTab />}
+				{tab === "Safety" && <SafetyTab />}
 				{tab === "Access Log" && <AccessLogTab />}
 			</div>
 		</div>

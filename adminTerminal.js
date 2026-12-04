@@ -86,7 +86,7 @@ function cmdLogs() {
 
 export function createAdminTerminal(ctx) {
 	const { sessionFor, isAdminAccount, rateLimited, sendJson, audit, setBanned, getDb, saveDb, purgeChat } = ctx;
-	const commands = createAdminCommands({ getDb, saveDb, isAdminAccount, audit, purgeChat });
+	const commands = createAdminCommands(ctx);
 
 	// Returns the session if the caller is a signed-in admin; otherwise sends the error and returns null.
 	function requireAdmin(req, res) {
@@ -236,7 +236,10 @@ export function createAdminTerminal(ctx) {
 
 			if (COMMAND_NAMES.includes(cmdName)) {
 				try {
-					sendJson(res, 200, { output: commands.run(cmdName, arg, session.email) });
+					commands.run(cmdName, arg, session.email).then(
+							(output) => sendJson(res, 200, { output }),
+							(err) => sendJson(res, 400, { error: err.message }),
+						);
 				} catch (err) {
 					sendJson(res, 400, { error: err.message });
 				}
