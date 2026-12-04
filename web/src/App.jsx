@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { Icon } from "./components/Icons.jsx";
 import { api } from "./lib/api.js";
+import ForcePasswordChange from "./components/ForcePasswordChange.jsx";
 import { ACCENTS, applyTheme, applyRemote, hasPendingPush, loadState, mergeOnSignIn, mergeState, saveState, setSyncAccount, syncable, toUrl, hostOf } from "./lib/state.js";
 import { startController, realUrl } from "./lib/proxy.js";
 import { runExtensions, hostMatches } from "./lib/extensions.js";
@@ -285,12 +286,19 @@ export default function App() {
 			})
 			.catch((err) => setStatus("Browsing is unavailable: " + err.message));
 		api("GET", "/api/me")
-			.then((me) => adoptAccount(me.email, me.isAdmin, me.status))
+			.then((me) => adoptAccount(me.email, me.isAdmin, me.status, me.mustChangePassword === true))
 			.catch(() => setAuth("out"));
 	}, []);
 
 	// Replaces local state with the account's saved state, or uploads local state on first sign-in.
-	async function adoptAccount(email, admin, status = "approved") {
+	async function adoptAccount(email, admin, status = "approved", mustChangePassword = false) {
+			// A temporary password must be replaced before anything else loads.
+			if (mustChangePassword) {
+				setAccount(email);
+				setIsAdmin(!!admin);
+				setAuth("changepw");
+				return;
+			}
 		setAccount(email);
 		setIsAdmin(!!admin);
 		if (status === "pending") {
@@ -564,13 +572,14 @@ export default function App() {
 	async function recheck() {
 		try {
 			const me = await api("GET", "/api/me");
-			adoptAccount(me.email, me.isAdmin, me.status);
+			adoptAccount(me.email, me.isAdmin, me.status, me.mustChangePassword === true);
 		} catch {
 			setAuth("out");
 		}
 	}
 	if (auth === "checking") return <div className="gate-screen"><div className="gate-msg">Loading MathLab…</div></div>;
-	if (auth === "pending") return <Pending email={account} onRecheck={recheck} onSignOut={signOut} />;
+	if (auth === "changepw") return <ForcePasswordChange onDone={recheck} onSignOut={signOut} />;
+		if (auth === "pending") return <Pending email={account} onRecheck={recheck} onSignOut={signOut} />;
 	// Maintenance: signed-in people other than admins see the maintenance screen.
 	if (auth === "ok" && site?.maintenance && !isAdmin) return <Maintenance site={site} onRecheck={() => window.location.reload()} />;
 	// The MathLabOS desktop, at /os.
@@ -579,7 +588,7 @@ export default function App() {
 	const embedded = new URLSearchParams(window.location.search).get("embed") === "browser";
 	const onDesktopPath = !embedded && (window.location.pathname === "/" || window.location.pathname === "/os");
 	if (!account) {
-		return <SignInScreen onSignedIn={(email, admin, status) => adoptAccount(email, admin, status)} />;
+		return <SignInScreen onSignedIn={(email, admin, status, mustChange) => adoptAccount(email, admin, status, mustChange)} />;
 	}
 	if (auth === "ok" && onDesktopPath) {
 		return <OSRoot account={account} isAdmin={isAdmin} onExit={signOut} />;

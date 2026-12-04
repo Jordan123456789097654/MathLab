@@ -13,6 +13,10 @@ export const CHANGELOG = [
 			"Shelf: the Feedback button and the Exit MathLabOS button are gone.",
 			"Desktop apps: visible keyboard focus rings and press feedback, with less motion when reduced motion is on.",
 			"Crash handling: if an app fails, the desktop shows a crash screen with an error code instead of going blank.",
+			"App Builder: write HTML, see it live, and save it as an app in the launcher. Saved HTML apps show without developer mode.",
+			"Apps can reach websites through the proxy: a fetch() from an app is sent through the same proxy the browser uses.",
+			"Temporary passwords: after an admin reset, the account must choose a new password before using MathLabOS.",
+			"Sign-up is no longer rate limited per network.",
 		],
 	},
 	{

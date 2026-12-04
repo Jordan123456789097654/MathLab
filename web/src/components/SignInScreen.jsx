@@ -86,7 +86,7 @@ export default function SignInScreen({ onSignedIn }) {
 			// Remember this username for the accounts tile list.
 			addToAccounts(name);
 			setAccounts(loadAccounts());
-			onSignedIn(data.username ?? data.email, data.isAdmin, data.status);
+			onSignedIn(data.username ?? data.email, data.isAdmin, data.status, data.mustChangePassword === true);
 		} catch (err) {
 			setPassword("");
 			setError(err.message);

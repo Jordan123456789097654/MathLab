@@ -44,10 +44,12 @@ import FractionsApp from "./library/math/fractions.jsx";
 import MentalApp from "./library/math/mental.jsx";
 import EquationsApp from "./library/math/equations.jsx";
 import PeriodicApp from "./library/math/periodic.jsx";
+import AppBuilderApp from "./AppBuilderApp.jsx";
 import "./library/library-polish.css";
 
 export const APPS = [
 	{ id: "browser", title: "Browser", icon: "globe", component: BrowserApp, pinned: true, launcher: true },
+	{ id: "appbuilder", title: "App Builder", icon: "code", component: AppBuilderApp, pinned: false, launcher: true },
 	{ id: "files", title: "Files", icon: "folder", component: FilesApp, pinned: true, launcher: true },
 	{ id: "camera", title: "Camera", icon: "camera", component: CameraApp, pinned: false, launcher: true },
 	{ id: "chat", title: "Chat", icon: "chat", component: ChatApp, pinned: true, launcher: true },
@@ -168,17 +170,21 @@ function developerModeOn() {
  * Their ids start with "sideload:" so they never collide with store or built-in ids.
  */
 export function sideloadedAppDescriptors() {
-	if (safeMode || !developerModeOn()) return [];
+	if (safeMode) return [];
+	const devMode = developerModeOn();
 	try {
 		const map = JSON.parse(localStorage.getItem(SIDELOAD_KEY) || "{}");
-		return Object.values(map).map((record) => ({
-			id: "sideload:" + record.id,
-			title: record.name || record.id,
-			icon: "🛠️",
-			component: _getRunnerComponent("sideload:" + record.id),
-			pinned: false,
-			launcher: true,
-		}));
+		// HTML apps made in the App Builder always show; sideloaded JS apps need developer mode.
+		return Object.values(map)
+			.filter((record) => devMode || record.kind === "html")
+			.map((record) => ({
+				id: "sideload:" + record.id,
+				title: record.name || record.id,
+				icon: record.kind === "html" ? "code" : "🛠️",
+				component: _getRunnerComponent("sideload:" + record.id),
+				pinned: false,
+				launcher: true,
+			}));
 	} catch {
 		return [];
 	}

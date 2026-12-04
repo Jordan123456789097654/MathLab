@@ -154,6 +154,7 @@ const osContext = {
 	resetPassword: (name) => {
 		const temporary = randomPassword();
 		db.users[name].password = hashPassword(temporary);
+		db.users[name].mustChangePassword = true;
 		return temporary;
 	},
 	deleteAccount: (name) => deleteUserData(name),
@@ -522,11 +523,16 @@ async function handleApi(req, res, pathname) {
 
 	pruneExpired();
 	const OPEN_ROUTES = ["/api/config", "/api/auth/login", "/api/auth/signup", "/api/contact"];
+	const MUST_CHANGE_ROUTES = ["/api/me", "/api/auth/password", "/api/auth/logout"];
 	const PENDING_ROUTES = [/^\/api\/contact(\/.*)?$/, /^\/api\/me$/, /^\/api\/auth\/logout$/, /^\/api\/auth\/password$/, /^\/api\/sessions(\/.*)?$/, /^\/api\/account$/];
 	const gate = OPEN_ROUTES.includes(pathname) ? null : sessionFor(req);
 	if (!OPEN_ROUTES.includes(pathname)) {
 		if (!gate) return sendJson(res, 401, { error: "Sign in to use MathLab." });
-		if (db.users[gate.email]?.banned) {
+		// After an admin reset or a temporary password, the only thing allowed is choosing a new password.
+			if (db.users[gate.email]?.mustChangePassword && !MUST_CHANGE_ROUTES.includes(pathname)) {
+				return sendJson(res, 403, { error: "Change your temporary password first.", mustChangePassword: true });
+			}
+			if (db.users[gate.email]?.banned) {
 			return sendJson(res, 403, { error: "This account has been banned.", banned: true });
 		}
 		if (gate.status === "pending" && !PENDING_ROUTES.some((r) => r.test(pathname))) {
@@ -599,9 +605,6 @@ async function handleApi(req, res, pathname) {
 // ----- accounts: username and password -----
 
 	if (req.method === "POST" && pathname === "/api/auth/signup") {
-		if (rateLimited("signup:" + ip, 5, 60 * 60 * 1000)) {
-			return sendJson(res, 429, { error: "Too many sign-ups from this network. Try again later." });
-		}
 		if (db.config.maintenance) return sendJson(res, 503, { error: "MathLab is down for maintenance. Try again later." });
 		const name = normalizeUsername(body?.username);
 		if (!name) return sendJson(res, 400, { error: "Usernames are 3 to 20 characters: letters, numbers and underscores." });
@@ -651,14 +654,14 @@ async function handleApi(req, res, pathname) {
 		db.signIns.push(now);
 		audit(name, "sign-in", ip);
 		saveDb();
-		return sendJson(res, 200, { email: name, username: name, isAdmin: admin, status: accessOf(name) }, { "Set-Cookie": startSession(name, req, body?.remember !== false) });
+		return sendJson(res, 200, { email: name, username: name, isAdmin: admin, status: accessOf(name), mustChangePassword: user.mustChangePassword === true }, { "Set-Cookie": startSession(name, req, body?.remember !== false) });
 	}
 
 	// The signed-in account, checked when the page loads. Without this the app treats everyone as signed out.
 	if (req.method === "GET" && pathname === "/api/me") {
 		const me = sessionFor(req);
 		if (!me) return sendJson(res, 401, { error: "Not signed in." });
-		return sendJson(res, 200, { email: me.email, username: me.email, isAdmin: isAdminAccount(me.email), status: accessOf(me.email) });
+		return sendJson(res, 200, { email: me.email, username: me.email, isAdmin: isAdminAccount(me.email), status: accessOf(me.email), mustChangePassword: db.users[me.email]?.mustChangePassword === true });
 	}
 
 	if (req.method === "POST" && pathname === "/api/auth/logout") {
@@ -680,6 +683,7 @@ async function handleApi(req, res, pathname) {
 		const next = typeof body?.next === "string" ? body.next : "";
 		if (next.length < 8 || next.length > 128) return sendJson(res, 400, { error: "New passwords must be 8 to 128 characters." });
 		user.password = hashPassword(next);
+		delete user.mustChangePassword;
 		for (const [key, s] of Object.entries(db.sessions)) {
 			if (s.email === session.email && key !== session.key) delete db.sessions[key];
 		}
@@ -928,6 +932,7 @@ async function handleApi(req, res, pathname) {
 			if (!db.users[target]) return sendJson(res, 404, { error: "No such user." });
 			const temporary = randomPassword();
 			db.users[target].password = hashPassword(temporary);
+				db.users[target].mustChangePassword = true;
 			for (const [key, s] of Object.entries(db.sessions)) if (s.email === target) delete db.sessions[key];
 			audit(actor, "password-reset", target);
 			saveDb();

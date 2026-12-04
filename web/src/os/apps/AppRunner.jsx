@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api.js";
+import { proxyFetch } from "../../lib/appNet.js";
 import { useWindows } from "../windows/WindowManager.jsx";
 import "./appRunner.css";
 
@@ -14,6 +15,7 @@ const ALLOWED_TYPES = new Set([
 	"storage.remove",
 	"files.pick",
 	"notify",
+	"net.fetch",
 ]);
 
 function getInstalled() {
@@ -54,6 +56,52 @@ function writeAppData(appId, data) {
 // "<\/script" is not matched, so the script tag stays open.
 function escapeScriptClose(code) {
 	return code.replace(/<\/script/gi, "<\\/script");
+}
+
+// Makes fetch() go through the proxy: the request is sent to the desktop, which fetches it via wisp.
+// Needs _call (defined by the bridge that wraps it).
+const FETCH_SHIM = `
+window.fetch=function(input,init){
+  init=init||{};
+  var url=typeof input==='string'?input:(input&&input.url)||String(input);
+  var abs;
+  try{abs=new URL(url);}catch(e){return Promise.reject(new TypeError('Use a full web address that starts with https://'));}
+  var method=String(init.method||(input&&input.method)||'GET').toUpperCase();
+  var h={};
+  var src=init.headers||(input&&input.headers);
+  if(src){
+    if(typeof Headers!=='undefined'&&src instanceof Headers){src.forEach(function(v,k){h[k]=v;});}
+    else if(Array.isArray(src)){src.forEach(function(p){h[p[0]]=String(p[1]);});}
+    else{Object.keys(src).forEach(function(k){h[k]=String(src[k]);});}
+  }
+  var body=null;
+  if(init.body!=null){body=typeof init.body==='string'?init.body:String(init.body);}
+  return _call('net.fetch',{url:abs.href,method:method,headers:h,body:body}).then(function(r){
+    var noBody=[101,204,205,304].indexOf(r.status)>=0;
+    return new Response(noBody?null:r.buffer,{status:r.status,statusText:r.statusText,headers:r.headers});
+  });
+};
+`;
+
+// The message bridge used by HTML apps, which have no MathLabOS API of their own.
+const CALL_PRELUDE = "var _p={},_n=1;function _post(m){parent.postMessage(m,'*');}"
+	+ "function _call(type,data){return new Promise(function(resolve,reject){var id=String(_n++);_p[id]={resolve:resolve,reject:reject};_post({_sj:true,id:id,type:type,data:data||{}});});}"
+	+ "window.addEventListener('message',function(e){var m=e.data;if(!m||!m._sj_reply)return;var cb=_p[m.id];if(!cb)return;delete _p[m.id];if(m.error)cb.reject(new Error(m.error));else cb.resolve(m.result);});";
+
+// HTML apps from the App Builder: the network shim goes in first, then the app's own HTML runs unchanged.
+function buildHtmlSrcdoc(html) {
+	const shim = "<script>(function(){" + CALL_PRELUDE + FETCH_SHIM + "})();</script>";
+	const head = /<head[^>]*>/i.exec(html);
+	if (head) {
+		const at = head.index + head[0].length;
+		return html.slice(0, at) + shim + html.slice(at);
+	}
+	const doctype = /<!doctype[^>]*>/i.exec(html);
+	if (doctype) {
+		const at = doctype.index + doctype[0].length;
+		return html.slice(0, at) + shim + html.slice(at);
+	}
+	return shim + html;
 }
 
 function buildSrcdoc(code, manifest) {
@@ -106,7 +154,7 @@ function buildSrcdoc(code, manifest) {
 		+ "  notify:" + notifyFn + ",\n"
 		+ "  window:{close:function(){_post({_sj:true,id:null,type:'window.close',data:{}});}}\n"
 		+ "};\n"
-		+ "try{\n"
+		+ FETCH_SHIM + "try{\n"
 		+ "  (function(sj){\n"
 		+ escaped + "\n"
 		+ "  })(sj);\n"
@@ -179,6 +227,13 @@ function handleCall(iframe, msg, appId, manifest) {
 		};
 		input.click();
 
+	} else if (type === "net.fetch") {
+		// Every app can reach the web through the proxy. Requests are checked in appNet.js.
+		proxyFetch(data || {}).then(
+			(res) => sendReply(iframe, id, res, null),
+			(err) => sendReply(iframe, id, null, err?.message || "Request failed"),
+		);
+
 	} else if (type === "notify") {
 		if (!perms.includes("notifications")) {
 			sendReply(iframe, id, null, "notifications permission not granted");
@@ -211,7 +266,9 @@ export default function AppRunner({ appId, windowId }) {
 				return;
 			}
 			manifestRef.current = { name: side.name, permissions: side.permissions || [] };
-			setSrcdoc(buildSrcdoc(side.code || "", manifestRef.current));
+			// HTML apps from the App Builder get only the network shim: no storage, files or notifications.
+			// The sandbox (allow-scripts only) keeps them away from the desktop's data.
+			setSrcdoc(side.kind === "html" ? buildHtmlSrcdoc(String(side.html || "")) : buildSrcdoc(side.code || "", manifestRef.current));
 			setStatus("ready");
 			return;
 		}
@@ -251,7 +308,9 @@ export default function AppRunner({ appId, windowId }) {
 
 			// 10 KB message cap
 			try {
-				if (JSON.stringify(msg).length > MAX_MSG_SIZE) {
+				// Network requests can carry a body of up to 1 MB; proxyFetch enforces that limit itself.
+				const cap = msg.type === "net.fetch" ? 1.2 * 1024 * 1024 : MAX_MSG_SIZE;
+				if (JSON.stringify(msg).length > cap) {
 					sendReply(iframe, msg.id, null, "Message too large");
 					return;
 				}
