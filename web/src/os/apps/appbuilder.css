@@ -242,3 +242,94 @@
 		transition: none;
 	}
 }
+
+/* Project editor: file tabs, store details and store status. */
+.ab-tabs {
+	display: flex;
+	gap: 4px;
+	border-bottom: 1px solid var(--os-border);
+}
+
+.ab-tab {
+	padding: 6px 12px;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: transparent;
+	color: var(--os-muted);
+	font: inherit;
+	cursor: pointer;
+}
+
+.ab-tab:hover {
+	color: var(--os-text);
+}
+
+.ab-tab--active {
+	color: var(--os-text);
+	border-bottom-color: var(--os-accent);
+}
+
+.ab-input--small {
+	flex: 0 0 90px;
+}
+
+.ab-details {
+	border: 1px solid var(--os-border);
+	border-radius: 8px;
+	padding: 8px 12px;
+	background: var(--os-surface2);
+}
+
+.ab-details summary {
+	cursor: pointer;
+	color: var(--os-text);
+	font-weight: 600;
+}
+
+.ab-grid {
+	display: grid;
+	grid-template-columns: 110px minmax(0, 1fr);
+	gap: 8px 10px;
+	align-items: center;
+	margin-top: 10px;
+}
+
+.ab-textarea {
+	min-height: 70px;
+	resize: vertical;
+	padding: 8px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface);
+	color: var(--os-text);
+	font: inherit;
+}
+
+.ab-icon-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.ab-icon-preview {
+	border-radius: 8px;
+	background: var(--os-surface);
+}
+
+.ab-checks {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	color: var(--os-text);
+}
+
+.ab-store-status {
+	margin: 0;
+	color: var(--os-muted);
+	font-size: 12px;
+}
+
+.ab-btn:disabled {
+	opacity: 0.6;
+	cursor: default;
+}

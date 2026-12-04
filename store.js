@@ -17,7 +17,6 @@ const VALID_STATUSES = ["pending", "approved", "rejected", "removed"];
 const BLOCKED_PATTERNS = [
 	"document.cookie",
 	"localStorage",
-	"fetch(",
 	"eval(",
 	"new Function",
 	"import(",
@@ -91,6 +90,14 @@ export function createStore(ctx) {
 			if (category) apps = apps.filter((a) => a.category === category);
 			if (q) apps = apps.filter((a) => a.name.toLowerCase().includes(q) || (a.summary || "").toLowerCase().includes(q));
 			return sendJson(res, 200, { apps: apps.map(publicApp) });
+		}
+
+		// --- GET /api/store/mine  (the signed-in developer's own apps, any status)
+		if (req.method === "GET" && pathname === "/api/store/mine") {
+			if (!session) return sendJson(res, 401, { error: "Sign in required." });
+			const store = data(getDb);
+			const mine = Object.values(store.apps).filter((a) => a.submittedBy === session.email);
+			return sendJson(res, 200, { apps: mine.map(publicApp) });
 		}
 
 		// --- GET /api/store/submissions  (admin only)
@@ -251,6 +258,36 @@ export function createStore(ctx) {
 			saveDb();
 			audit(session.email, "store:approve", app.id);
 			return sendJson(res, 200, { app });
+		}
+
+		// --- POST /api/store/apps/:id/feature  (admin): show or hide an app in the featured row
+		const matchFeature = pathname.match(/^\/api\/store\/apps\/([a-f0-9]+)\/feature$/);
+		if (req.method === "POST" && matchFeature) {
+			if (!session) return sendJson(res, 401, { error: "Sign in required." });
+			if (!isAdminAccount(session.email)) return sendJson(res, 403, { error: "Admins only." });
+			const store = data(getDb);
+			const app = store.apps[matchFeature[1]];
+			if (!app) return sendJson(res, 404, { error: "App not found." });
+			app.featured = body?.featured === true;
+			saveDb();
+			audit(session.email, app.featured ? "store:feature" : "store:unfeature", app.id);
+			return sendJson(res, 200, { app: publicApp(app) });
+		}
+
+		// --- POST /api/store/apps/:id/remove  (admin): take an app out of the store; installed copies keep working until reinstall
+		const matchRemove = pathname.match(/^\/api\/store\/apps\/([a-f0-9]+)\/remove$/);
+		if (req.method === "POST" && matchRemove) {
+			if (!session) return sendJson(res, 401, { error: "Sign in required." });
+			if (!isAdminAccount(session.email)) return sendJson(res, 403, { error: "Admins only." });
+			const store = data(getDb);
+			const app = store.apps[matchRemove[1]];
+			if (!app) return sendJson(res, 404, { error: "App not found." });
+			app.status = "removed";
+			app.featured = false;
+			app.rejectionReason = typeof body?.reason === "string" ? body.reason.slice(0, 500) : "";
+			saveDb();
+			audit(session.email, "store:remove", app.id);
+			return sendJson(res, 200, { app: publicApp(app) });
 		}
 
 		// --- POST /api/store/apps/:id/reject  (admin)

@@ -25,7 +25,23 @@ function PackageView({ app, version }) {
 	if (err) return <p className="os-adminOs-error">{err}</p>;
 	if (text === null) return <p className="os-adminOs-loading">Loading code…</p>;
 	// Shown as plain text only, never as HTML.
-	return <pre className="os-adminStore-code">{text}</pre>;
+	let project = null;
+		try {
+			const parsed = JSON.parse(text);
+			if (parsed && parsed.format === "mathlabos-app-2") project = parsed;
+		} catch {}
+		// Project packages are split into their files. Everything is shown as plain text, never as HTML.
+		if (!project) return <pre className="os-adminStore-code">{text}</pre>;
+		return (
+			<div className="os-adminStore-files">
+				{["html", "css", "js"].map((key) => (
+					<div key={key}>
+						<strong className="os-adminOs-muted">{key.toUpperCase()}</strong>
+						<pre className="os-adminStore-code">{project[key] || "(empty)"}</pre>
+					</div>
+				))}
+			</div>
+		);
 }
 
 function SubmissionCard({ app, onChanged }) {

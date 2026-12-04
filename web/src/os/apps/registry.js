@@ -176,11 +176,11 @@ export function sideloadedAppDescriptors() {
 		const map = JSON.parse(localStorage.getItem(SIDELOAD_KEY) || "{}");
 		// HTML apps made in the App Builder always show; sideloaded JS apps need developer mode.
 		return Object.values(map)
-			.filter((record) => devMode || record.kind === "html")
+			.filter((record) => devMode || record.kind === "html" || record.kind === "project")
 			.map((record) => ({
 				id: "sideload:" + record.id,
 				title: record.name || record.id,
-				icon: record.kind === "html" ? "code" : "🛠️",
+				icon: record.kind === "html" || record.kind === "project" ? "code" : "🛠️",
 				component: _getRunnerComponent("sideload:" + record.id),
 				pinned: false,
 				launcher: true,

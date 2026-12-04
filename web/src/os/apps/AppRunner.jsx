@@ -104,6 +104,57 @@ function buildHtmlSrcdoc(html) {
 	return shim + html;
 }
 
+// The full bridge for an app: messages, the network shim and the sj API for the app's permissions.
+// Runs inside an IIFE in the app's head; the app's own JavaScript reads sj as a global.
+function bridgeSource(perms) {
+	const canFiles = perms.includes("files-pick");
+	const canNotify = perms.includes("notifications");
+	const filesPick = canFiles
+		? "function(){return _call('files.pick',{});}"
+		: "function(){return Promise.reject(new Error('files-pick permission not granted'));}";
+	const notifyFn = canNotify
+		? "function(t,b){return _call('notify',{title:String(t||''),body:String(b||'')});}"
+		: "function(){return Promise.reject(new Error('notifications permission not granted'));}";
+	return CALL_PRELUDE + FETCH_SHIM
+		+ "var sj={storage:{get:function(k){return _call('storage.get',{key:k});},"
+		+ "set:function(k,v){return _call('storage.set',{key:k,value:v});},"
+		+ "remove:function(k){return _call('storage.remove',{key:k});}},"
+		+ "files:{pick:" + filesPick + "},notify:" + notifyFn + ","
+		+ "window:{close:function(){_post({_sj:true,id:null,type:'window.close',data:{}});}}};"
+		+ "window.sj=sj;";
+}
+
+// Insert html right after <head>, or after the doctype, or at the very start.
+function insertAfterHead(html, insert) {
+	const head = /<head[^>]*>/i.exec(html);
+	if (head) {
+		const at = head.index + head[0].length;
+		return html.slice(0, at) + insert + html.slice(at);
+	}
+	const doctype = /<!doctype[^>]*>/i.exec(html);
+	if (doctype) {
+		const at = doctype.index + doctype[0].length;
+		return html.slice(0, at) + insert + html.slice(at);
+	}
+	return insert + html;
+}
+
+// An app made of HTML, CSS and JavaScript (format mathlabos-app-2). Used by the App Builder and the store.
+function buildProjectSrcdoc(pkg, perms) {
+	let html = String(pkg.html || "");
+	if (!html.trim()) html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>";
+	const css = String(pkg.css || "").replace(/<\/style/gi, "<\\/style");
+	const js = escapeScriptClose(String(pkg.js || ""));
+	const bridge = "<script>(function(){" + bridgeSource(Array.isArray(perms) ? perms : []) + "})();</script>";
+	const styles = "<style>" + css + "</style>";
+	const withHead = insertAfterHead(html, bridge + styles);
+	const userScript = "<script>" + js + "</script>";
+	const bodyEnd = withHead.search(/<\/body\s*>/i);
+	return bodyEnd >= 0
+		? withHead.slice(0, bodyEnd) + userScript + withHead.slice(bodyEnd)
+		: withHead + userScript;
+}
+
 function buildSrcdoc(code, manifest) {
 	const perms = Array.isArray(manifest?.permissions) ? manifest.permissions : [];
 	const canFiles = perms.includes("files-pick");
@@ -268,7 +319,19 @@ export default function AppRunner({ appId, windowId }) {
 			manifestRef.current = { name: side.name, permissions: side.permissions || [] };
 			// HTML apps from the App Builder get only the network shim: no storage, files or notifications.
 			// The sandbox (allow-scripts only) keeps them away from the desktop's data.
-			setSrcdoc(side.kind === "html" ? buildHtmlSrcdoc(String(side.html || "")) : buildSrcdoc(side.code || "", manifestRef.current));
+			if (side.kind === "project") {
+				let project = {};
+				try { project = JSON.parse(side.packageContent || "{}"); } catch {}
+				setSrcdoc(buildProjectSrcdoc(project, manifestRef.current.permissions));
+			} else {
+				if (side.kind === "project") {
+				let project = {};
+				try { project = JSON.parse(side.packageContent || "{}"); } catch {}
+				setSrcdoc(buildProjectSrcdoc(project, manifestRef.current.permissions));
+			} else {
+				setSrcdoc(side.kind === "html" ? buildHtmlSrcdoc(String(side.html || "")) : buildSrcdoc(side.code || "", manifestRef.current));
+			}
+			}
 			setStatus("ready");
 			return;
 		}
@@ -283,9 +346,16 @@ export default function AppRunner({ appId, windowId }) {
 		api("GET", `/api/store/apps/${encodeURIComponent(appId)}/package/${encodeURIComponent(record.version)}`)
 			.then((pkg) => {
 				if (cancelled) return;
-				const m = pkg.manifest || {};
+				if (pkg && pkg.format === "mathlabos-app-2") {
+					manifestRef.current = { name: record.name, permissions: pkg.permissions || [] };
+					setSrcdoc(buildProjectSrcdoc(pkg, manifestRef.current.permissions));
+					setStatus("ready");
+					return;
+				}
+				// Older packages: a single JavaScript source.
+				const m = pkg.manifest || { permissions: pkg.permissions || [] };
 				manifestRef.current = m;
-				setSrcdoc(buildSrcdoc(pkg.code || "", m));
+				setSrcdoc(buildSrcdoc(pkg.code ?? pkg.source ?? "", m));
 				setStatus("ready");
 			})
 			.catch((e) => {
