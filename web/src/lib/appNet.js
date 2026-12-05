@@ -3,7 +3,7 @@
 import LibcurlClient from "@mercuryworkshop/libcurl-transport";
 
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
-const MAX_RESPONSE_BYTES = 5 * 1024 * 1024; // 5 MB per response
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024; // 64 MB per response (Unity game builds are large)
 const MAX_BODY_CHARS = 1024 * 1024; // 1 MB per request body
 
 let client = null;
@@ -58,7 +58,7 @@ export async function proxyFetch({ url, method = "GET", headers = {}, body = nul
 	let buffer = new ArrayBuffer(0);
 	if (res.body && verb !== "HEAD") {
 		buffer = await new Response(res.body).arrayBuffer();
-		if (buffer.byteLength > MAX_RESPONSE_BYTES) throw new Error("Response is larger than 5 MB.");
+		if (buffer.byteLength > MAX_RESPONSE_BYTES) throw new Error("Response is larger than 64 MB.");
 	}
 
 	const outHeaders = {};
