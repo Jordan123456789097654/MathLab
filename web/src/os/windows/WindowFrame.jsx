@@ -1,3 +1,4 @@
+import { workArea } from "./workArea.js";
 import { useRef, useState, useCallback } from "react";
 import { useWindows } from "./WindowManager.jsx";
 import { appById } from "../apps/registry.js";
@@ -9,7 +10,7 @@ import "./windows.css";
 // Overlay shown while dragging a window toward a snap edge.
 function SnapPreview({ zone }) {
 	if (!zone) return null;
-	const { x, y, w, h } = snapRect(zone, globalThis.innerWidth, globalThis.innerHeight);
+	const { x, y, w, h } = snapRect(zone, globalThis.innerWidth, workArea().h);
 	return (
 		<div
 			className="os-snap-preview"
@@ -62,9 +63,9 @@ export default function WindowFrame({ window: win }) {
 	const isMaxed = win.maximized || win.snap === "max";
 	let rect;
 	if (win.snap) {
-		rect = snapRect(win.snap, globalThis.innerWidth, globalThis.innerHeight);
+		rect = snapRect(win.snap, globalThis.innerWidth, workArea().h);
 	} else if (win.maximized) {
-		rect = { x: 0, y: 0, w: globalThis.innerWidth, h: globalThis.innerHeight };
+		rect = { x: 0, y: 0, w: globalThis.innerWidth, h: workArea().h };
 	} else {
 		rect = { x: win.x, y: win.y, w: win.w, h: win.h };
 	}
@@ -105,7 +106,7 @@ export default function WindowFrame({ window: win }) {
 		}
 
 		moveWindow(win.id, d.ox + dx, d.oy + dy);
-		const zone = snapZoneFor(e.clientX, e.clientY, globalThis.innerWidth, globalThis.innerHeight);
+		const zone = snapZoneFor(e.clientX, e.clientY, globalThis.innerWidth, workArea().h);
 		setSnapPreview(zone);
 	}, [win, moveWindow]);
 
@@ -138,6 +139,8 @@ export default function WindowFrame({ window: win }) {
 		if (d.dir.includes("s")) nh = d.oh + dy;
 		if (d.dir.includes("w")) { nw = d.ow - dx; nx = d.ox + dx; }
 		if (d.dir.includes("n")) { nh = d.oh - dy; ny = d.oy + dy; }
+		// Never let a window reach under the shelf.
+		if (ny + nh > workArea().h) nh = Math.max(200, workArea().h - ny);
 		// Keep the window at its minimum size without letting it jump when an edge hits the limit.
 		if (nw < 320) { if (d.dir.includes("w")) nx = d.ox + d.ow - 320; nw = 320; }
 		if (nh < 200) { if (d.dir.includes("n")) ny = d.oy + d.oh - 200; nh = 200; }

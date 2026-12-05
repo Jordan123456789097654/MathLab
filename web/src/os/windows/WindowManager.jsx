@@ -1,3 +1,4 @@
+import { workArea } from "./workArea.js";
 import { createContext, useContext, useCallback, useEffect, useState } from "react";
 import { appById } from "../apps/registry.js";
 import { isComingSoon } from "../apps/comingSoon.js";
@@ -16,7 +17,7 @@ function clampPos(x, y) {
 	const vh = globalThis.innerHeight || 800;
 	return {
 		x: Math.max(-200, Math.min(vw - 120, x)),
-		y: Math.max(0,    Math.min(vh - 60,  y)),
+		y: Math.max(0,    Math.min(workArea().h - 40, y)),
 	};
 }
 
@@ -76,7 +77,7 @@ export function WindowManagerProvider({ children }) {
 		const id  = String(gId++);
 		const z   = gZ++;
 		const vw  = globalThis.innerWidth  || 1280;
-		const vh  = globalThis.innerHeight || 800;
+		const vh  = workArea().h;
 		const w   = 800, h = 600;
 		const off = (gId % 8) * 24;
 		const x   = Math.max(0, Math.floor((vw - w) / 2) + off);
