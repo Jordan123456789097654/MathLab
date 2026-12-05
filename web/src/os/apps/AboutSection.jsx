@@ -2,8 +2,29 @@
 import { useState } from "react";
 import { CHANGELOG } from "../../changelog.js";
 
-const OS_VERSION = "0.1";
+// The version shown is always the newest entry in the changelog, so the two never disagree.
+const OS_VERSION = CHANGELOG[0]?.version ?? "1.0";
 const OS_CODENAME = "Chalkboard";
+
+const HOW_IT_WORKS = [
+	"MathLabOS runs in your browser. Each app is a small program that opens in its own window on the desktop.",
+	"Your account, settings, chats and files are kept on the MathLab server, so they follow you to other devices when you sign in.",
+	"The web browser app opens websites through a built-in proxy, so pages load through MathLab's servers rather than directly from the site.",
+	"Apps from the store and apps you write in the App Builder run in a sandbox. They can't read your other data unless you allow it.",
+];
+
+const DATA_NOTES = [
+	"Your settings, layout and app data are saved in this browser and on the server, so they stay in step across devices.",
+	"Files you upload count toward a shared storage pool. Your Files app shows how much you're using.",
+	"Your AI Friend chats are saved to your account. You can clear a chat or delete it at any time.",
+	"Your password is stored only as a salted hash. Nobody at MathLab can read it.",
+];
+
+const SUPPORT = [
+	"Report a problem or ask a question: Settings → Feedback, or the Contact us form on the sign-in screen.",
+	"Forgot your password: use the Contact us form and ask for a reset.",
+	"If an app is closed by an administrator, it will say so in a notification. Contact us if you think that's a mistake.",
+];
 
 const CREDITS = [
 	{ name: "Jordan Daniels", role: "Creator and maintainer of MathLab and MathLabOS" },
@@ -59,6 +80,21 @@ export default function AboutSection() {
 					</ul>
 				</div>
 			))}
+
+			<h3>How MathLabOS works</h3>
+			<ul className="os-about-list">
+				{HOW_IT_WORKS.map((line) => <li key={line}>{line}</li>)}
+			</ul>
+
+			<h3>Your data</h3>
+			<ul className="os-about-list">
+				{DATA_NOTES.map((line) => <li key={line}>{line}</li>)}
+			</ul>
+
+			<h3>Support</h3>
+			<ul className="os-about-list">
+				{SUPPORT.map((line) => <li key={line}>{line}</li>)}
+			</ul>
 
 			<h3>Credits</h3>
 			<ul className="os-about-list">

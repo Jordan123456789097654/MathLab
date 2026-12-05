@@ -51,6 +51,7 @@ export const SHAPE = {
 	"adminOs.crashReports": "list",
 	"adminOs.accessLog": "list",
 	"adminOs.killList": "list",
+	"browserState": "map",
 	"adminOs.userLimits": "map",
 };
 

@@ -42,6 +42,13 @@ export default function WindowFrame({ window: win }) {
 	const titleDragRef  = useRef(null);
 	const resizeDragRef = useRef(null);
 	const [snapPreview, setSnapPreview] = useState(null);
+	// "close" or "min" while the short exit animation plays; the window is removed when it ends.
+	const [leaving, setLeaving] = useState(null);
+	function leave(kind) {
+		if (leaving) return;
+		setLeaving(kind);
+		setTimeout(() => (kind === "close" ? closeWindow(win.id) : minimizeWindow(win.id)), 160);
+	}
 
 	// All hooks run before any early return. A return above a hook changes the hook count and crashes the desktop.
 	const app = appById(win.appId);
@@ -114,14 +121,29 @@ export default function WindowFrame({ window: win }) {
 		if (e.button !== 0) return;
 		e.stopPropagation();
 		e.currentTarget.setPointerCapture(e.pointerId);
-		resizeDragRef.current = { startX: e.clientX, startY: e.clientY, ow: win.w, oh: win.h };
+		resizeDragRef.current = {
+			dir: e.currentTarget.dataset.dir || "se",
+			startX: e.clientX, startY: e.clientY,
+			ox: win.x, oy: win.y, ow: win.w, oh: win.h,
+		};
 	}, [win]);
 
 	const onResizeMove = useCallback((e) => {
 		const d = resizeDragRef.current;
 		if (!d) return;
-		resizeWindow(win.id, d.ow + (e.clientX - d.startX), d.oh + (e.clientY - d.startY));
-	}, [win.id, resizeWindow]);
+		const dx = e.clientX - d.startX;
+		const dy = e.clientY - d.startY;
+		let nx = d.ox, ny = d.oy, nw = d.ow, nh = d.oh;
+		if (d.dir.includes("e")) nw = d.ow + dx;
+		if (d.dir.includes("s")) nh = d.oh + dy;
+		if (d.dir.includes("w")) { nw = d.ow - dx; nx = d.ox + dx; }
+		if (d.dir.includes("n")) { nh = d.oh - dy; ny = d.oy + dy; }
+		// Keep the window at its minimum size without letting it jump when an edge hits the limit.
+		if (nw < 320) { if (d.dir.includes("w")) nx = d.ox + d.ow - 320; nw = 320; }
+		if (nh < 200) { if (d.dir.includes("n")) ny = d.oy + d.oh - 200; nh = 200; }
+		moveWindow(win.id, nx, ny);
+		resizeWindow(win.id, nw, nh);
+	}, [win.id, resizeWindow, moveWindow]);
 
 	const onResizeUp = useCallback(() => { resizeDragRef.current = null; }, []);
 
@@ -130,7 +152,7 @@ export default function WindowFrame({ window: win }) {
 		<>
 			<SnapPreview zone={snapPreview} />
 			<div
-				className={`os-window${isMaxed ? " os-window--max" : ""}${isFocused ? " os-window--focused" : ""}`}
+				className={`os-window${isMaxed ? " os-window--max" : ""}${isFocused ? " os-window--focused" : ""}${leaving ? " os-window--" + leaving : ""}`}
 				style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: win.z }}
 				onPointerDownCapture={handleFocusCapture}
 			>
@@ -151,7 +173,7 @@ export default function WindowFrame({ window: win }) {
 							className="os-window-btn os-window-btn--min"
 							aria-label="Minimize"
 							onPointerDown={e => e.stopPropagation()}
-							onClick={e => { e.stopPropagation(); minimizeWindow(win.id); }}
+							onClick={e => { e.stopPropagation(); leave("min"); }}
 						>
 							<svg width="10" height="2" viewBox="0 0 10 2" aria-hidden="true">
 								<rect width="10" height="2" fill="currentColor" />
@@ -179,7 +201,7 @@ export default function WindowFrame({ window: win }) {
 							className="os-window-btn os-window-btn--close"
 							aria-label="Close"
 							onPointerDown={e => e.stopPropagation()}
-							onClick={e => { e.stopPropagation(); closeWindow(win.id); }}
+							onClick={e => { e.stopPropagation(); leave("close"); }}
 						>
 							<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
 								<path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -195,10 +217,22 @@ export default function WindowFrame({ window: win }) {
 					</CrashBoundary>
 				</div>
 
-				{/* ── Resize handle — hidden when maximised/snapped ── */}
+				{/* ── Edge and corner handles (the bottom-right corner is the one below) — hidden when maximised/snapped ── */}
+				{!isMaxed && ["n", "s", "e", "w", "ne", "nw", "sw"].map((dir) => (
+					<div
+						key={dir}
+						className={"os-window-rh os-window-rh--" + dir}
+						data-dir={dir}
+						onPointerDown={onResizeDown}
+						onPointerMove={onResizeMove}
+						onPointerUp={onResizeUp}
+					/>
+				))}
+				{/* ── Resize handle — bottom-right corner ── */}
 				{!isMaxed && (
 					<div
 						className="os-window-resize-handle"
+						data-dir="se"
 						onPointerDown={onResizeDown}
 						onPointerMove={onResizeMove}
 						onPointerUp={onResizeUp}

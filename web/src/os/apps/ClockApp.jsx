@@ -1,3 +1,4 @@
+import { formatClockTime, formatClockDate, readClockPrefs } from "../shell/clockPrefs.js";
 import { useState, useEffect, useRef, useCallback } from "react";
 import "./calc-clock.css";
 
@@ -83,8 +84,8 @@ function fmtStopwatch(totalMs) {
 
 function cityTime(tz) {
 	const now = new Date();
-	const timeStr = now.toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", second: "2-digit" });
-	const dateStr = now.toLocaleDateString("en-GB", { timeZone: tz, weekday: "short", month: "short", day: "numeric" });
+	const timeStr = formatClockTime(now, readClockPrefs(), tz);
+	const dateStr = formatClockDate(now, readClockPrefs(), tz);
 	return { timeStr, dateStr };
 }
 

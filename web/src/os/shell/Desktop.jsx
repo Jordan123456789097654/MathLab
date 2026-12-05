@@ -130,6 +130,18 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 					>
 						Open Settings
 					</button>
+					<button
+						className="os-ctx-item"
+						onClick={() => { openApp("settings", { section: "device" }); setCtxMenu(null); }}
+					>
+						Display settings
+					</button>
+					<button
+						className="os-ctx-item"
+						onClick={() => { openApp("files"); setCtxMenu(null); }}
+					>
+						New folder (in Files)
+					</button>
 				</div>
 			)}
 

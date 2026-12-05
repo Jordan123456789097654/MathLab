@@ -1,12 +1,14 @@
 // OSRoot: boot → lock → desktop. Entry point for MathLabOS.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WindowManagerProvider, useWindows, useWindowShortcuts } from "./windows/WindowManager.jsx";
 import WindowFrame from "./windows/WindowFrame.jsx";
 import Overview from "./windows/Overview.jsx";
-import { NotificationsProvider } from "./shell/Notifications.jsx";
+import { NotificationsProvider, useNotifications } from "./shell/Notifications.jsx";
+import { setKilled } from "./apps/killed.js";
+import { toggleDictation } from "./dictation.js";
 import { usePerfMode } from "./perf.js";
-import { setViewerIsAdmin, setSafeMode } from "./apps/registry.js";
+import { setViewerIsAdmin, setSafeMode, appById } from "./apps/registry.js";
 import Boot from "./shell/Boot.jsx";
 import Lock from "./shell/Lock.jsx";
 import Desktop from "./shell/Desktop.jsx";
@@ -17,6 +19,7 @@ import Tour from "./shell/Tour.jsx";
 import StorageWatch from "./shell/StorageWatch.jsx";
 import "./os.css";
 import "./chrome-look.css";
+import "./chrome-v2.css";
 import OsErrorBoundary from "./shell/OsErrorBoundary.jsx";
 
 // Safe mode starts on request (?safe=1) or after three crashes in a row.
@@ -63,8 +66,81 @@ function saveWallpaperIndex(index) {
 // ---------------------------------------------------------------------------
 
 function DesktopLayer({ account }) {
-	const { windows, openApp } = useWindows();
+	const { windows, openApp, closeWindow } = useWindows();
+	const { notify } = useNotifications();
 	useWindowShortcuts(); // wires Alt+Tab → cycleFocus
+
+	// Dictation shortcut: Ctrl+Shift+Space starts or stops speaking into the focused field.
+	useEffect(() => {
+		function onKey(e) {
+			if (e.ctrlKey && e.shiftKey && e.code === "Space") {
+				e.preventDefault();
+				toggleDictation((msg) => notify({ title: "Dictation", body: msg }));
+			}
+		}
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [notify]);
+
+	// Account notices (sign-in alerts and admin actions). Each one is shown once, as a notification.
+	useEffect(() => {
+		let cancelled = false;
+		fetch("/api/me", { credentials: "same-origin" })
+			.then((r) => (r.ok ? r.json() : null))
+			.then((me) => {
+				if (cancelled || !me || !Array.isArray(me.notices)) return;
+				let seen = [];
+				try { seen = JSON.parse(localStorage.getItem("mathlabos-seen-notices-v1") || "[]"); } catch {}
+				const seenSet = new Set(seen);
+				for (const n of me.notices) {
+					if (seenSet.has(n.id)) continue;
+					seenSet.add(n.id);
+					notify({ title: n.from === "security" ? "Sign-in alert" : "Account notice", body: String(n.text || "") });
+				}
+				try { localStorage.setItem("mathlabos-seen-notices-v1", JSON.stringify([...seenSet].slice(-200))); } catch {}
+			})
+			.catch(() => {});
+		return () => { cancelled = true; };
+	}, [notify]);
+
+	// Apps an administrator has force-closed. Checked on load and once a minute.
+	const [killedIds, setKilledIds] = useState([]);
+	const notifiedKills = useRef(new Set());
+	useEffect(() => {
+		let cancelled = false;
+		async function check() {
+			try {
+				const res = await fetch("/api/os/killed", { credentials: "same-origin" });
+				if (!res.ok || cancelled) return;
+				const data = await res.json();
+				const ids = (data.killed || []).map((k) => k.appId);
+				setKilled(ids);
+				setKilledIds((prev) => (prev.join() === ids.join() ? prev : ids));
+			} catch {}
+		}
+		check();
+		const timer = setInterval(check, 60 * 1000);
+		return () => {
+			cancelled = true;
+			clearInterval(timer);
+		};
+	}, []);
+
+	// Close any open window of a killed app, and tell the user once.
+	useEffect(() => {
+		for (const w of windows) {
+			if (!killedIds.includes(w.appId)) continue;
+			closeWindow(w.id);
+			if (!notifiedKills.current.has(w.appId)) {
+				notifiedKills.current.add(w.appId);
+				const title = appById(w.appId)?.title || "An app";
+				notify({ title: "App closed", body: title + " was closed by an administrator.", appId: w.appId });
+			}
+		}
+		for (const id of [...notifiedKills.current]) {
+			if (!killedIds.includes(id)) notifiedKills.current.delete(id);
+		}
+	}, [windows, killedIds, closeWindow, notify]);
 
 	const [launcherOpen, setLauncherOpen] = useState(false);
 	const [tourOpen, setTourOpen] = useState(() => !tourSeen(account));
@@ -94,8 +170,8 @@ function DesktopLayer({ account }) {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [openApp, launcherOpen]);
 
-	function handleOpenApp(id) {
-		openApp(id);
+	function handleOpenApp(id, props) {
+		openApp(id, props);
 		setLauncherOpen(false);
 	}
 
@@ -144,6 +220,23 @@ function DesktopLayer({ account }) {
 function OSRootInner({ account, isAdmin, onExit }) {
 	const [safeNeeded] = useState(() => new URLSearchParams(window.location.search).get("safe") === "1" || crashCount() >= CRASH_LIMIT);
 	const [phase, setPhase] = useState(() => (safeNeeded ? "safe" : "boot")); // "safe" | "boot" | "lock" | "desktop"
+
+	// Idle auto-lock: after 10 minutes with no mouse, keyboard or touch input, the desktop locks.
+	useEffect(() => {
+		if (phase !== "desktop") return undefined;
+		const IDLE_MS = 10 * 60 * 1000;
+		let last = Date.now();
+		const bump = () => { last = Date.now(); };
+		const events = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
+		for (const e of events) window.addEventListener(e, bump, { passive: true });
+		const timer = setInterval(() => {
+			if (Date.now() - last >= IDLE_MS) setPhase("lock");
+		}, 15 * 1000);
+		return () => {
+			for (const e of events) window.removeEventListener(e, bump);
+			clearInterval(timer);
+		};
+	}, [phase]);
 	const [perfMode] = usePerfMode();
 
 	// The account record the apps read (Settings, Chat, Messages). Removed when the desktop closes.
@@ -162,6 +255,22 @@ function OSRootInner({ account, isAdmin, onExit }) {
 			} catch {}
 		};
 	}, [account, isAdmin, onExit]);
+
+	// If the account is signed out, suspended or banned while the desktop is open, return to the sign-in screen.
+	useEffect(() => {
+		let cancelled = false;
+		async function check() {
+			try {
+				const res = await fetch("/api/me", { credentials: "same-origin" });
+				if (!cancelled && (res.status === 401 || res.status === 403)) onExit();
+			} catch {}
+		}
+		const timer = setInterval(check, 60 * 1000);
+		return () => {
+			cancelled = true;
+			clearInterval(timer);
+		};
+	}, [onExit]);
 
 	// The registry hides admin apps from everyone who isn't an admin, and safe mode hides the store.
 	setViewerIsAdmin(isAdmin === true);

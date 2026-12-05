@@ -64,21 +64,17 @@ const WALLPAPERS = [
 ];
 
 // ── sidebar groups (ChromeOS order) ──────────────────────────────
-const GROUPS = [
+export const GROUPS = [
 	{ id: "network",           label: "Network",              keywords: "wifi wi-fi online offline internet connection network" },
-	{ id: "bluetooth",         label: "Bluetooth",            keywords: "bluetooth wireless pair connect" },
-	{ id: "connected-devices", label: "Connected devices",    keywords: "usb devices peripherals connected hardware" },
 	{ id: "accounts",          label: "Accounts",             keywords: "account sign in signout user admin login" },
 	{ id: "device",            label: "Device",               keywords: "displays brightness storage power performance keyboard battery disk files device trash empty" },
 	{ id: "personalization",   label: "Personalization",      keywords: "wallpaper theme light dark system appearance background accent colour color clock seconds 24h" },
 	{ id: "sound",             label: "Sound",                keywords: "sound audio volume mute notification system master" },
 	{ id: "notifications",     label: "Notifications",        keywords: "notifications dnd do not disturb toast groups alerts bell" },
 	{ id: "shelf",             label: "Shelf",                keywords: "shelf taskbar dock auto-hide autohide pinned running apps position bottom" },
-	{ id: "search-assistant",  label: "Search and Assistant", keywords: "search assistant google" },
 	{ id: "privacy",           label: "Security and Privacy", keywords: "privacy security clear data local storage delete sign out every device sessions" },
 	{ id: "apps",              label: "Apps",                 keywords: "apps launcher visibility show hide applications store" },
 	{ id: "accessibility",     label: "Accessibility",        keywords: "motion contrast font text scale a11y accessibility reduce larger cursor sticky shelf screen reader" },
-	{ id: "language",          label: "Language and region",  keywords: "language region locale date format time english spanish" },
 	{ id: "advanced",          label: "Advanced",             keywords: "advanced developer debug developer-mode sideload reset" },
 	{ id: "about",             label: "About MathLabOS",      keywords: "about version credits changelog mathlabos libraries" },
 ];
@@ -392,6 +388,12 @@ function PersonalizationSection() {
 	const [accent,  setAccent]  = useState(() => readShell().accent ?? "blue");
 	const [showSec, setShowSec] = useState(() => !!readShell().showSeconds);
 	const [use24h,  setUse24h]  = useState(() => !!readShell().use24h);
+	const [dateFmtPref, setDateFmtPref] = useState(() => readShell().dateFormat ?? "browser");
+	function handleDateFmtPref(val) {
+		setDateFmtPref(val);
+		writeShell({ dateFormat: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { dateFormat: val } }));
+	}
 
 	function handleWallpaper(idx) {
 		setWallpaperIndex(idx);
@@ -510,13 +512,24 @@ function PersonalizationSection() {
 				/>
 				<SettingsRow
 					label="24-hour clock"
-					description="Use 24-hour time format (data-use24h attribute; Tray reads it)"
+					description="Show times as 13:00 instead of 1:00 PM"
 					control={
 						<Toggle
 							id="clock-use24h"
 							checked={use24h}
 							onChange={handleUse24h}
 						/>
+					}
+				/>
+				<SettingsRow
+					label="Date format"
+					description="How dates are written in the tray and the clock"
+					control={
+						<select id="clock-date-format" className="os-settings-select" value={dateFmtPref} onChange={(e) => handleDateFmtPref(e.target.value)}>
+							<option value="browser">Browser default</option>
+							<option value="dmy">Day/month/year</option>
+							<option value="mdy">Month/day/year</option>
+						</select>
 					}
 				/>
 			</SettingsCard>
@@ -978,13 +991,13 @@ function AccessibilitySection() {
 			<SettingsCard title="Text">
 				<SettingsRow
 					label="Text size"
-					description={`${fontScale}% — drag to adjust between 100% and 130% (CSS zoom via --os-font-scale on .os-root)`}
+					description={`${fontScale}% — drag to adjust between 80% and 150% (CSS zoom via --os-font-scale on .os-root)`}
 					control={
 						<input
 							type="range"
 							className="os-sslider"
-							min={100}
-							max={130}
+							min={80}
+							max={150}
 							step={5}
 							value={fontScale}
 							onChange={e => handleFontScale(e.target.value)}
@@ -1112,7 +1125,7 @@ function AdvancedSection() {
 
 // ── main component ────────────────────────────────────────────────
 export default function SettingsApp({ windowId, props }) {
-	const [activeGroup, setActiveGroup] = useState("network");
+	const [activeGroup, setActiveGroup] = useState(props?.section || "network");
 	const [search, setSearch] = useState("");
 	const searchRef = useRef(null);
 
@@ -1179,19 +1192,15 @@ export default function SettingsApp({ windowId, props }) {
 	function renderGroup(id) {
 		switch (id) {
 			case "network":           return <NetworkSection key={id} />;
-			case "bluetooth":         return <BluetoothSection key={id} />;
-			case "connected-devices": return <ConnectedDevicesSection key={id} />;
 			case "accounts":          return <AccountsSection key={id} />;
 			case "device":            return <DeviceSection key={id} />;
 			case "personalization":   return <PersonalizationSection key={id} />;
 			case "sound":             return <SoundSection key={id} />;
 			case "notifications":     return <NotificationsSection key={id} />;
 			case "shelf":             return <ShelfSection key={id} />;
-			case "search-assistant":  return <SearchAssistantSection key={id} />;
 			case "privacy":           return <PrivacySection key={id} />;
 			case "apps":              return <AppsSection key={id} />;
 			case "accessibility":     return <AccessibilitySection key={id} />;
-			case "language":          return <LanguageSection key={id} />;
 			case "advanced":          return <AdvancedSection key={id} />;
 			case "about":             return <div key={id} className="os-sabout-wrap"><AboutSection /></div>;
 			default:                  return null;

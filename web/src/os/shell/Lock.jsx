@@ -38,12 +38,9 @@ export default function Lock({ account, onUnlock, onSignOut }) {
 		}
 	}
 
-	const initial = account ? account.charAt(0).toUpperCase() : "?";
-
 	return (
 		<div className="os-lock">
 			<div className="os-lock-card">
-				<div className="os-lock-avatar" aria-hidden="true">{initial}</div>
 				<p className="os-lock-name">{account || "Guest"}</p>
 
 				<form className="os-lock-form" onSubmit={handleSubmit}>
@@ -66,7 +63,7 @@ export default function Lock({ account, onUnlock, onSignOut }) {
 				</form>
 
 				<button type="button" className="os-lock-signout" onClick={onSignOut}>
-					Sign out
+					Switch account
 				</button>
 			</div>
 		</div>

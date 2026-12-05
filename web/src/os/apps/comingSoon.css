@@ -1,0 +1,27 @@
+/* Locked apps: greyed out, with a COMING SOON badge. Used by the launcher. */
+
+.os-launcher-app-locked {
+	position: relative;
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
+.os-launcher-app-locked:hover {
+	transform: none;
+}
+
+.os-coming-soon-badge {
+	position: absolute;
+	top: 4px;
+	left: 50%;
+	transform: translateX(-50%);
+	padding: 2px 6px;
+	border-radius: 999px;
+	background: var(--os-accent, #8ab4f8);
+	color: #111;
+	font-size: 9px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	white-space: nowrap;
+	pointer-events: none;
+}

@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { APPS, visibleApps } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
+import { isComingSoon } from "../apps/comingSoon.js";
+import { isKilled } from "../apps/killed.js";
+import { GROUPS as SETTINGS_SECTIONS } from "../apps/SettingsApp.jsx";
 
 const RECENT_KEY = "mathlabos-recent-apps";
 const MAX_RECENT = 5;
@@ -24,12 +27,16 @@ function saveRecent(id) {
 
 function AppButton({ app, onOpen, small = false }) {
 	const isWord = app.icon && /^[a-zA-Z][a-zA-Z0-9]*$/.test(app.icon);
+	const killed = isKilled(app.id);
+	const locked = killed || isComingSoon(app.id);
 	return (
 		<button
-			className={"os-launcher-app" + (small ? " os-launcher-app-small" : "")}
-			onClick={() => onOpen(app.id)}
-			title={app.title}
+			className={"os-launcher-app" + (small ? " os-launcher-app-small" : "") + (locked ? " os-launcher-app-locked" : "")}
+			onClick={() => { if (!locked) onOpen(app.id); }}
+			title={killed ? app.title + " (closed by an administrator)" : locked ? app.title + " (coming soon)" : app.title}
+			aria-disabled={locked || undefined}
 		>
+			{locked && <span className="os-coming-soon-badge">{killed ? "UNAVAILABLE" : "COMING SOON"}</span>}
 			<span className="os-launcher-app-icon">
 				{isWord
 					? <Icon name={app.icon} size={small ? 24 : 36} />
@@ -62,6 +69,11 @@ export default function Launcher({ openApp, onClose }) {
 	const filtered = q
 		? launcherApps.filter(a => a.title.toLowerCase().includes(q))
 		: launcherApps;
+
+	// Settings sections that match the search, so the launcher can open a section directly.
+	const settingMatches = q
+		? SETTINGS_SECTIONS.filter(s => (s.label + " " + s.keywords).toLowerCase().includes(q))
+		: [];
 
 	const recentApps = recent
 		.map(id => visibleApps().find(a => a.id === id))
@@ -119,6 +131,23 @@ export default function Launcher({ openApp, onClose }) {
 						</div>
 					)}
 				</section>
+
+				{settingMatches.length > 0 && (
+					<section className="os-launcher-section">
+						<h3 className="os-launcher-section-title">Settings</h3>
+						<div className="os-launcher-settings-list">
+							{settingMatches.map(s => (
+								<button
+									key={s.id}
+									className="os-launcher-setting"
+									onClick={() => { openApp("settings", { section: s.id }); onClose?.(); }}
+								>
+									{s.label}
+								</button>
+							))}
+						</div>
+					</section>
+				)}
 			</div>
 		</div>
 	);

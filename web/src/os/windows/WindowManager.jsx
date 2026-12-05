@@ -1,5 +1,7 @@
 import { createContext, useContext, useCallback, useEffect, useState } from "react";
 import { appById } from "../apps/registry.js";
+import { isComingSoon } from "../apps/comingSoon.js";
+import { isKilled } from "../apps/killed.js";
 
 const WindowsContext = createContext(null);
 
@@ -69,6 +71,8 @@ export function WindowManagerProvider({ children }) {
 	const openApp = useCallback((appId, props = {}) => {
 		const app = appById(appId);
 		if (!app) return null;
+		// Locked apps (COMING SOON) cannot be opened.
+		if (isComingSoon(appId) || isKilled(appId)) return null;
 		const id  = String(gId++);
 		const z   = gZ++;
 		const vw  = globalThis.innerWidth  || 1280;

@@ -4,6 +4,7 @@ import { api } from "./lib/api.js";
 import ForcePasswordChange from "./components/ForcePasswordChange.jsx";
 import { ACCENTS, applyTheme, applyRemote, hasPendingPush, loadState, mergeOnSignIn, mergeState, saveState, setSyncAccount, syncable, toUrl, hostOf } from "./lib/state.js";
 import { startController, realUrl } from "./lib/proxy.js";
+import { restoreBrowserState, startBrowserSync, clearBrowserState } from "./lib/browserSync.js";
 import { runExtensions, hostMatches } from "./lib/extensions.js";
 import { actionFor, comboFrom } from "./lib/shortcuts.js";
 import Account from "./components/Account.jsx";
@@ -167,6 +168,7 @@ export default function App() {
 		});
 	}
 	const [account, setAccount] = useState(null);
+	const syncStopRef = useRef(null); // stops the browser-state sync for the signed-in account
 	const [auth, setAuth] = useState("checking");
 	const [isAdmin, setIsAdmin] = useState(false);
 	const [accountOpen, setAccountOpen] = useState(false);
@@ -306,6 +308,14 @@ export default function App() {
 			return;
 		}
 		setAuth("ok");
+		// The account's browser cookies and site storage follow the account, not this device.
+		startController().then(async (c) => {
+			try {
+				await restoreBrowserState(c);
+			} catch {}
+			syncStopRef.current?.();
+			syncStopRef.current = startBrowserSync(c);
+		}).catch(() => {});
 		setSyncAccount(email, (stamp) => {
 			if (stamp) remoteStamp.current = stamp;
 		});
@@ -324,6 +334,10 @@ export default function App() {
 	}
 
 	async function signOut() {
+		// Save the browser state while still signed in, then remove this device's copy.
+		syncStopRef.current?.();
+		syncStopRef.current = null;
+		startController().then((c) => clearBrowserState(c)).catch(() => clearBrowserState(null));
 		setAuth("out");
 		try {
 			await api("POST", "/api/auth/logout");

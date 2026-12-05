@@ -1,3 +1,4 @@
+import { formatClockTime, formatClockDate } from "./clockPrefs.js";
 // System tray: clock/date, battery, Wi-Fi, notification bell, quick settings, calendar.
 
 import { useEffect, useRef, useState } from "react";
@@ -11,7 +12,7 @@ import "./trayPanel.css";
 function useClock() {
 	const [now, setNow] = useState(() => new Date());
 	useEffect(() => {
-		const id = setInterval(() => setNow(new Date()), 10000);
+		const id = setInterval(() => setNow(new Date()), 1000);
 		return () => clearInterval(id);
 	}, []);
 	return now;
@@ -237,6 +238,17 @@ function QuickSettings({
 		saveShellPref("dnd", v);
 	}
 
+	const [magnifier, setMagnifier] = useState(() => Boolean(loadShellPref("magnifier", false)));
+	useEffect(() => {
+		document.documentElement.classList.toggle("os-magnifier", magnifier);
+	}, [magnifier]);
+
+	function toggleMagnifier() {
+		const v = !magnifier;
+		setMagnifier(v);
+		saveShellPref("magnifier", v);
+	}
+
 	function toggleNightLight() {
 		const v = !nightLight;
 		setNightLight(v);
@@ -252,8 +264,7 @@ function QuickSettings({
 	const displayName = account ?? readStoredAccount() ?? "User";
 	const initial = displayName.charAt(0).toUpperCase();
 
-	const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-	const timeStr = timeFmt.format(now);
+	const timeStr = formatClockTime(now);
 	const battPct = battery ? Math.round(battery.level * 100) : null;
 
 	return (
@@ -298,6 +309,13 @@ function QuickSettings({
 					label="Do Not Disturb"
 					active={dnd}
 					onClick={toggleDnd}
+				/>
+				<ToggleTile
+					icon={<span className="os-qs-tile-emoji" aria-hidden="true">&#128269;</span>}
+					label="Magnifier"
+					active={magnifier}
+					onClick={toggleMagnifier}
+					title="Zoom the desktop to 175%"
 				/>
 				<ToggleTile
 					icon={<span className="os-qs-tile-emoji" aria-hidden="true">&#9728;</span>}
@@ -510,10 +528,8 @@ export default function Tray({
 		return () => document.removeEventListener("mousedown", onDown);
 	}, [notifOpen, qsOpen, calOpen]);
 
-	const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-	const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
-	const timeStr = timeFmt.format(now);
-	const dateStr = dateFmt.format(now);
+	const timeStr = formatClockTime(now);
+	const dateStr = formatClockDate(now);
 
 	const battPct = battery ? Math.round(battery.level * 100) : null;
 

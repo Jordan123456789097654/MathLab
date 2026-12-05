@@ -47,6 +47,7 @@ import PeriodicApp from "./library/math/periodic.jsx";
 import AppBuilderApp from "./AppBuilderApp.jsx";
 import AIApp from "./AIApp.jsx";
 import "./library/library-polish.css";
+import "./comingSoon.css";
 
 export const APPS = [
 	{ id: "browser", title: "Browser", icon: "globe", component: BrowserApp, pinned: true, launcher: true },
@@ -143,7 +144,7 @@ export function installedAppDescriptors() {
 		return Object.values(map).map((record) => ({
 			id: "store:" + record.id,
 			title: record.name || record.id,
-			icon: "🧩",
+			icon: "store",
 			component: _getRunnerComponent(record.id),
 			pinned: false,
 			launcher: true,
@@ -182,7 +183,7 @@ export function sideloadedAppDescriptors() {
 			.map((record) => ({
 				id: "sideload:" + record.id,
 				title: record.name || record.id,
-				icon: record.kind === "html" || record.kind === "project" ? "code" : "🛠️",
+				icon: record.kind === "html" || record.kind === "project" ? "code" : "code",
 				component: _getRunnerComponent("sideload:" + record.id),
 				pinned: false,
 				launcher: true,
@@ -217,7 +218,7 @@ export function appById(id) {
 			return {
 				id: "store:" + storeId,
 				title: record.name || storeId,
-				icon: "🧩",
+				icon: "store",
 				component: _getRunnerComponent(storeId),
 				pinned: false,
 				launcher: true,

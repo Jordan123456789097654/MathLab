@@ -312,6 +312,8 @@ function sessionFor(req) {
 	return { key, ...session, isAdmin: isAdminAccount(session.email), status: accessOf(session.email) };
 }
 
+const DEVICE_COOKIE = "sj_device";
+
 function cookieFlags() {
 	return `HttpOnly; SameSite=Strict; Path=/${SECURE_COOKIES ? "; Secure" : ""}`;
 }
@@ -660,17 +662,67 @@ async function handleApi(req, res, pathname) {
 
 		const now = Date.now();
 		user.lastSignInAt = now;
+		// Devices: each browser gets a random id in a cookie. A sign-in from a device we have not seen before
+		// adds a notice to the account, which the desktop shows as a notification.
+		const cookies = parseCookies(req.headers.cookie);
+		const knownDevice = typeof cookies[DEVICE_COOKIE] === "string" && /^[a-f0-9]{32}$/.test(cookies[DEVICE_COOKIE]);
+		const deviceId = knownDevice ? cookies[DEVICE_COOKIE] : crypto.randomBytes(16).toString("hex");
+		user.devices ??= {};
+		if (!user.devices[deviceId] && Object.keys(user.devices).length > 0) {
+			user.notices ??= [];
+			user.notices.unshift({
+				id: crypto.randomBytes(8).toString("hex"),
+				from: "security",
+				text: "New sign-in from a device you have not used before, at " + new Date(now).toISOString().replace("T", " ").slice(0, 16) + " UTC. If this was not you, change your password.",
+				at: now,
+			});
+			if (user.notices.length > 100) user.notices.length = 100;
+		}
+		user.devices[deviceId] = { lastSeen: now, ua: String(req.headers["user-agent"] || "").slice(0, 120) };
+		const deviceEntries = Object.entries(user.devices).sort((a, b) => b[1].lastSeen - a[1].lastSeen).slice(0, 20);
+		user.devices = Object.fromEntries(deviceEntries);
+		const deviceCookie = DEVICE_COOKIE + "=" + deviceId + "; " + cookieFlags() + "; Max-Age=31536000";
 		db.signIns.push(now);
 		audit(name, "sign-in", ip);
 		saveDb();
-		return sendJson(res, 200, { email: name, username: name, isAdmin: admin, status: accessOf(name), mustChangePassword: user.mustChangePassword === true }, { "Set-Cookie": startSession(name, req, body?.remember !== false) });
+		return sendJson(res, 200, { email: name, username: name, isAdmin: admin, status: accessOf(name), mustChangePassword: user.mustChangePassword === true }, { "Set-Cookie": [startSession(name, req, body?.remember !== false), deviceCookie] });
 	}
 
 	// The signed-in account, checked when the page loads. Without this the app treats everyone as signed out.
+	// Apps an administrator has force-closed. Every signed-in user can read this so the desktop can close them.
+	// Browser state for the signed-in account: the proxy's cookies and the proxied sites' local storage.
+	// Kept on the server so it follows the account, not the device (school devices clear cookies at shutdown).
+	if ((req.method === "GET" || req.method === "PUT") && pathname === "/api/browser/state") {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		db.browserState ??= {};
+		if (req.method === "GET") {
+			const saved = db.browserState[me.email];
+			return sendJson(res, 200, saved ? { cookies: saved.cookies, storage: saved.storage, updatedAt: saved.updatedAt } : { cookies: null, storage: {}, updatedAt: 0 });
+		}
+		const cookies = body?.cookies && typeof body.cookies === "object" ? body.cookies : null;
+		const storage = body?.storage && typeof body.storage === "object" ? body.storage : {};
+		const size = JSON.stringify({ cookies, storage }).length;
+		if (size > 4 * 1024 * 1024) return sendJson(res, 413, { error: "Browser data is too large to save (4 MB limit)." });
+		const cleanStorage = {};
+		for (const [k, v] of Object.entries(storage).slice(0, 2000)) {
+			if (typeof v === "string" && k.length <= 300 && v.length <= 100000) cleanStorage[k] = v;
+		}
+		db.browserState[me.email] = { cookies, storage: cleanStorage, updatedAt: Date.now() };
+		saveDb();
+		return sendJson(res, 200, { ok: true, updatedAt: db.browserState[me.email].updatedAt });
+	}
+
+	if (req.method === "GET" && pathname === "/api/os/killed") {
+		if (!sessionFor(req)) return sendJson(res, 401, { error: "Not signed in." });
+		const list = (db.adminOs?.killList || []).map((k) => ({ appId: k.appId, reason: k.reason }));
+		return sendJson(res, 200, { killed: list });
+	}
+
 	if (req.method === "GET" && pathname === "/api/me") {
 		const me = sessionFor(req);
 		if (!me) return sendJson(res, 401, { error: "Not signed in." });
-		return sendJson(res, 200, { email: me.email, username: me.email, isAdmin: isAdminAccount(me.email), status: accessOf(me.email), mustChangePassword: db.users[me.email]?.mustChangePassword === true });
+		return sendJson(res, 200, { email: me.email, username: me.email, isAdmin: isAdminAccount(me.email), status: accessOf(me.email), mustChangePassword: db.users[me.email]?.mustChangePassword === true, notices: (db.users[me.email]?.notices || []).slice(0, 10) });
 	}
 
 	if (req.method === "POST" && pathname === "/api/auth/logout") {

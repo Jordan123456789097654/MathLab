@@ -1,0 +1,210 @@
+/* ChromeOS-style refresh: a full-width shelf, rounder windows, and calm open and press animations.
+   Loads after chrome-look.css, so these rules take priority. Reduced motion turns the animations off. */
+
+/* Shelf: a full-width bar along the bottom edge, not a centred pill. */
+.os-shelf {
+	left: 0;
+	right: 0;
+	bottom: 0;
+	top: auto;
+	margin: 0;
+	width: 100%;
+	min-width: 0;
+	max-width: none;
+	height: var(--os-shelf-h, 56px);
+	transform: none;
+	border-radius: 0;
+	box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.06);
+	padding: 0 12px;
+	justify-content: center;
+}
+
+/* Windows: rounder corners and a softer shadow. */
+.os-window {
+	border-radius: 10px;
+	overflow: hidden;
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.06);
+	animation: os-win-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	transform-origin: center bottom;
+}
+
+@keyframes os-win-in {
+	from { opacity: 0; transform: translateY(14px) scale(0.96); }
+	to   { opacity: 1; transform: none; }
+}
+
+/* Tiles and shelf buttons: a small lift on hover and a squeeze on press. */
+.os-launcher-app,
+.os-shelf button {
+	transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.os-launcher-app:hover:not([aria-disabled="true"]) {
+	transform: translateY(-2px);
+}
+
+.os-launcher-app:active:not([aria-disabled="true"]) {
+	transform: scale(0.94);
+}
+
+.os-shelf button:active {
+	transform: scale(0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.os-window,
+	.os-launcher-app,
+	.os-shelf button {
+		animation: none;
+		transition: none;
+	}
+	.os-launcher-app:hover,
+	.os-launcher-app:active {
+		transform: none;
+	}
+}
+
+/* Edge and corner resize handles. The bottom-right corner keeps its own handle in windows.css. */
+.os-window-rh {
+	position: absolute;
+	z-index: 2;
+}
+
+.os-window-rh--n  { top: -4px; left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
+.os-window-rh--s  { bottom: -4px; left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
+.os-window-rh--e  { right: -4px; top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
+.os-window-rh--w  { left: -4px; top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
+.os-window-rh--ne { top: -4px; right: -4px; width: 12px; height: 12px; cursor: nesw-resize; }
+.os-window-rh--nw { top: -4px; left: -4px; width: 12px; height: 12px; cursor: nwse-resize; }
+.os-window-rh--sw { bottom: -4px; left: -4px; width: 12px; height: 12px; cursor: nesw-resize; }
+
+/* Exit animations: a window shrinks toward the shelf before it closes or minimises. */
+.os-window--close {
+	animation: os-win-close 160ms ease-in forwards;
+	pointer-events: none;
+}
+
+.os-window--min {
+	animation: os-win-minimise 160ms ease-in forwards;
+	pointer-events: none;
+}
+
+@keyframes os-win-close {
+	to { opacity: 0; transform: scale(0.94) translateY(10px); }
+}
+
+@keyframes os-win-minimise {
+	to { opacity: 0; transform: scale(0.5) translateY(60vh); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.os-window--close,
+	.os-window--min {
+		animation: none;
+		opacity: 0;
+	}
+}
+
+/* Launcher: settings matches shown under the apps. */
+.os-launcher-settings-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.os-launcher-setting {
+	padding: 6px 12px;
+	border-radius: 999px;
+	border: 1px solid var(--os-border, rgba(255, 255, 255, 0.12));
+	background: var(--os-surface2, rgba(255, 255, 255, 0.06));
+	color: var(--os-text, #e8eaed);
+	font: inherit;
+	font-size: 13px;
+	cursor: pointer;
+	transition: transform 120ms ease, border-color 150ms ease;
+}
+
+.os-launcher-setting:hover {
+	border-color: var(--os-accent, #8ab4f8);
+}
+
+.os-launcher-setting:active {
+	transform: scale(0.96);
+}
+
+/* ── Richer motion ─────────────────────────────────────────────────────────
+   Launcher springs up from the shelf, tiles fade in one after another,
+   tray panels slide up, and toasts slide in from the right. */
+
+@keyframes os-launch-in {
+	from { opacity: 0; transform: translateY(24px) scale(0.96); }
+	60%  { opacity: 1; transform: translateY(-4px) scale(1.01); }
+	to   { opacity: 1; transform: none; }
+}
+
+@keyframes os-tile-in {
+	from { opacity: 0; transform: translateY(10px) scale(0.92); }
+	to   { opacity: 1; transform: none; }
+}
+
+@keyframes os-slide-up {
+	from { opacity: 0; transform: translateY(16px); }
+	to   { opacity: 1; transform: none; }
+}
+
+@keyframes os-toast-in {
+	from { opacity: 0; transform: translateX(40px); }
+	to   { opacity: 1; transform: none; }
+}
+
+.os-launcher-panel {
+	animation: os-launch-in 320ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+	transform-origin: center bottom;
+}
+
+.os-launcher-grid > .os-launcher-app,
+.os-launcher-recent-row > .os-launcher-app {
+	animation: os-tile-in 260ms ease-out both;
+}
+
+.os-launcher-grid > .os-launcher-app:nth-child(2)  { animation-delay: 30ms; }
+.os-launcher-grid > .os-launcher-app:nth-child(3)  { animation-delay: 60ms; }
+.os-launcher-grid > .os-launcher-app:nth-child(4)  { animation-delay: 90ms; }
+.os-launcher-grid > .os-launcher-app:nth-child(5)  { animation-delay: 120ms; }
+.os-launcher-grid > .os-launcher-app:nth-child(6)  { animation-delay: 150ms; }
+.os-launcher-grid > .os-launcher-app:nth-child(7)  { animation-delay: 180ms; }
+.os-launcher-grid > .os-launcher-app:nth-child(8)  { animation-delay: 210ms; }
+.os-launcher-grid > .os-launcher-app:nth-child(9)  { animation-delay: 240ms; }
+.os-launcher-grid > .os-launcher-app:nth-child(10) { animation-delay: 270ms; }
+.os-launcher-grid > .os-launcher-app:nth-child(n+11) { animation-delay: 300ms; }
+
+.os-quick-settings,
+.os-tray-popover {
+	animation: os-slide-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.os-toast {
+	animation: os-toast-in 280ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+/* Overview thumbnails glide into place. */
+.os-overview-item,
+.os-overview-thumb {
+	transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.os-launcher-panel,
+	.os-launcher-grid > .os-launcher-app,
+	.os-launcher-recent-row > .os-launcher-app,
+	.os-quick-settings,
+	.os-tray-popover,
+	.os-toast {
+		animation: none;
+	}
+}
+
+/* Magnifier: the whole desktop zooms to 175%, on top of any display scaling. */
+html.os-magnifier .os-root {
+	zoom: calc(var(--os-font-scale, 1) * 1.75);
+}
