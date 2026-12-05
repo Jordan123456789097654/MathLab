@@ -22,6 +22,7 @@ import { createDm } from "./dm.js";
 import { createAi } from "./ai.js";
 import { createFiles } from "./files.js";
 import { createStore } from "./store.js";
+import { seedNitroMathApps } from "./seed-nitromath.js";
 import { createForum } from "./forum.js";
 import { createAdminTerminal } from "./adminTerminal.js";
 import { createAdminTools } from "./adminTools.js";
@@ -105,6 +106,16 @@ if (store.empty && fs.existsSync(LEGACY_FILE)) {
 	await store.flush();
 	fs.renameSync(LEGACY_FILE, LEGACY_FILE + ".migrated");
 	console.log("Imported db.json into PostgreSQL. The file is kept as db.json.migrated.");
+}
+
+// Add the NitroMath games to the store if they aren't there yet (runs on every start).
+{
+	const added = seedNitroMathApps(db, path.join(__dirname, "seed", "nitromath"));
+	if (added > 0) {
+		await store.save(db);
+		await store.flush();
+		console.log(`App store: added ${added} NitroMath games.`);
+	}
 }
 
 // Global chat. It receives the database and helpers it needs from here.
