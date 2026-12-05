@@ -304,9 +304,18 @@ function handleCall(iframe, msg, appId, manifest) {
 
 	} else if (type === "net.fetch") {
 		// Every app can reach the web through the proxy. Requests are checked in appNet.js.
+		// Logged in the page console (top context) so failed game downloads are visible.
+		const url = String(data?.url || "");
+		console.info("[app-net] request", appId, url.slice(0, 160));
 		proxyFetch(data || {}).then(
-			(res) => sendReply(iframe, id, res, null),
-			(err) => sendReply(iframe, id, null, err?.message || "Request failed"),
+			(res) => {
+				console.info("[app-net] response", res?.status, url.slice(0, 160));
+				sendReply(iframe, id, res, null);
+			},
+			(err) => {
+				console.error("[app-net] failed", url.slice(0, 160), err?.message || err);
+				sendReply(iframe, id, null, err?.message || "Request failed");
+			},
 		);
 
 	} else if (type === "notify") {
