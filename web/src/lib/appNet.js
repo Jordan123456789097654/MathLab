@@ -34,7 +34,15 @@ async function readyClient() {
  * Makes one request through the proxy. Returns a plain object the app side can rebuild as a Response.
  * Only http and https addresses are allowed, and responses are capped at 5 MB.
  */
-export async function proxyFetch({ url, method = "GET", headers = {}, body = null }) {
+// One request at a time: concurrent requests on one proxy client got their responses mixed up.
+let queue = Promise.resolve();
+export function proxyFetch(args) {
+	const run = queue.then(() => proxyFetchOne(args));
+	queue = run.catch(() => {});
+	return run;
+}
+
+async function proxyFetchOne({ url, method = "GET", headers = {}, body = null }) {
 	let target;
 	try {
 		target = new URL(String(url));
