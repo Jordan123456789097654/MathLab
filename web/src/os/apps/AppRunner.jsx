@@ -61,11 +61,13 @@ function escapeScriptClose(code) {
 // Makes fetch() go through the proxy: the request is sent to the desktop, which fetches it via wisp.
 // Needs _call (defined by the bridge that wraps it).
 const FETCH_SHIM = `
+var _nativeFetch=window.fetch.bind(window);
 window.fetch=function(input,init){
   init=init||{};
   var url=typeof input==='string'?input:(input&&input.url)||String(input);
   var abs;
   try{abs=new URL(url);}catch(e){return Promise.reject(new TypeError('Use a full web address that starts with https://'));}
+  if(abs.protocol==='blob:'||abs.protocol==='data:'){return _nativeFetch(input,init);}
   var method=String(init.method||(input&&input.method)||'GET').toUpperCase();
   var h={};
   var src=init.headers||(input&&input.headers);
