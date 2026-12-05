@@ -26,14 +26,34 @@ export function seedNitroMathApps(db, dir) {
 	const existing = new Set(Object.values(db.store.apps).map((a) => a.name.toLowerCase()));
 
 	let added = 0;
+	const byName = new Map(Object.values(db.store.apps).map((a) => [a.name.toLowerCase(), a]));
+	const seenThisRun = new Set();
 	for (const f of fs.readdirSync(gamesDir).filter((x) => x.endsWith(".html")).sort()) {
 		const stem = path.basename(f, ".html");
 		const name = cleanName(titleOf(stem));
-		if (!name || existing.has(name.toLowerCase())) continue;
+		if (!name || seenThisRun.has(name.toLowerCase())) continue;
+		seenThisRun.add(name.toLowerCase());
 
 		const html = fs.readFileSync(path.join(gamesDir, f), "utf8");
 		if (Buffer.byteLength(html) > PKG_MAX - 4096) continue;
 		if (BLOCKED.some((p) => html.includes(p))) continue;
+		const packageContent = JSON.stringify({ format: "mathlabos-app-2", html, css: "", js: "", permissions: [] });
+
+		const existing = byName.get(name.toLowerCase());
+		if (existing) {
+			// Already in the store. If this seeded game's code changed in the repo, publish it as a new version.
+			// Apps an admin or developer submitted by hand are never touched.
+			if (existing.submittedBy !== SUBMITTER) continue;
+			const version = VERSION + "-" + crypto.createHash("sha256").update(packageContent).digest("hex").slice(0, 8);
+			if (existing.version === version) continue;
+			db.store.packages[existing.id + "@" + version] = packageContent;
+			existing.version = version;
+			existing.versions ||= [];
+			existing.versions.push({ version, createdAt: Date.now(), packageId: version, changelog: "Updated from NitroMath" });
+			existing.status = "approved";
+			added++;
+			continue;
+		}
 
 		const iconFile = ["png", "jpg"].map((e) => path.join(iconDir, stem + "." + e)).find((p) => fs.existsSync(p));
 		if (!iconFile) continue;
@@ -42,9 +62,9 @@ export function seedNitroMathApps(db, dir) {
 
 		const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 		const now = Date.now();
-		const packageContent = JSON.stringify({ format: "mathlabos-app-2", html, css: "", js: "", permissions: [] });
-		db.store.packages[id + "@" + VERSION] = packageContent;
-		db.store.apps[id] = {
+		const version = VERSION + "-" + crypto.createHash("sha256").update(packageContent).digest("hex").slice(0, 8);
+		db.store.packages[id + "@" + version] = packageContent;
+		const app = {
 			id,
 			name,
 			developer: "NitroMath",
@@ -53,14 +73,15 @@ export function seedNitroMathApps(db, dir) {
 			description: `${name} from NitroMath, added to the App Store.`,
 			icon,
 			screenshots: [],
-			version: VERSION,
-			versions: [{ version: VERSION, createdAt: now, packageId: VERSION, changelog: "Initial import from NitroMath" }],
+			version,
+			versions: [{ version, createdAt: now, packageId: version, changelog: "Initial import from NitroMath" }],
 			status: "approved",
 			privacy: { usesCamera: false, usesMic: false, usesFiles: false, usesNotifications: false },
 			submittedBy: SUBMITTER,
 			createdAt: now,
 		};
-		existing.add(name.toLowerCase());
+		db.store.apps[id] = app;
+		byName.set(name.toLowerCase(), app);
 		added++;
 	}
 	return added;
