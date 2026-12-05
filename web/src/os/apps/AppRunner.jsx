@@ -311,7 +311,7 @@ function handleCall(iframe, msg, appId, manifest) {
 		console.info("[app-net] request", appId, url.slice(0, 160));
 		proxyFetch(data || {}).then(
 			(res) => {
-				console.info("[app-net] response", res?.status, url.slice(0, 160));
+				console.info("[app-net] response", res?.status, (res?.buffer?.byteLength ?? -1) + " bytes", url.slice(0, 160));
 				sendReply(iframe, id, res, null);
 			},
 			(err) => {
