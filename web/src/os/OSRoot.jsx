@@ -176,8 +176,8 @@ function DesktopLayer({ account }) {
 	}
 
 	return (
-		<NotificationsProvider>
-			<Desktop
+			<>
+				<Desktop
 				openApp={handleOpenApp}
 				wallpaper={wallpaper}
 				onChangeWallpaper={changeWallpaper}
@@ -209,8 +209,8 @@ function DesktopLayer({ account }) {
 			<StorageWatch />
 
 			{tourOpen && <Tour account={account} onDone={() => setTourOpen(false)} />}
-		</NotificationsProvider>
-	);
+		</>
+		);
 }
 
 // ---------------------------------------------------------------------------
@@ -284,6 +284,7 @@ function OSRootInner({ account, isAdmin, onExit }) {
 
 	return (
 		<div className={rootClass} data-theme="dark">
+			<NotificationsProvider>
 			<WindowManagerProvider>
 				{phase === "safe" && (
 					<SafeMode onStart={startWithMode} />
@@ -302,6 +303,7 @@ function OSRootInner({ account, isAdmin, onExit }) {
 					<DesktopLayer account={account} />
 				)}
 			</WindowManagerProvider>
+			</NotificationsProvider>
 		</div>
 	);
 }
