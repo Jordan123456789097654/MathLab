@@ -866,6 +866,32 @@ async function handleApi(req, res, pathname) {
 		}
 	}
 
+	// ----- per-app game/app data, saved under the account -----
+	// Store apps keep their storage.* data here (localStorage on the device is only a cache).
+	const appDataMatch = pathname.match(/^\/api\/appdata\/([a-f0-9]{8,64})$/);
+	if (appDataMatch) {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const user = db.users[session.email];
+		if (!user) return sendJson(res, 401, { error: "Not signed in." });
+		const appId = appDataMatch[1];
+		if (req.method === "GET") {
+			return sendJson(res, 200, { data: (user.appData && user.appData[appId]) || {} });
+		}
+		if (req.method === "PUT") {
+			if (!body || typeof body.data !== "object" || body.data === null || Array.isArray(body.data)) {
+				return sendJson(res, 400, { error: "Expected a data object." });
+			}
+			if (JSON.stringify(body.data).length > 200 * 1024) {
+				return sendJson(res, 413, { error: "App data exceeds 200 KB." });
+			}
+			user.appData ||= {};
+			user.appData[appId] = body.data;
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+	}
+
 	// ----- account deletion -----
 
 	if (req.method === "DELETE" && pathname === "/api/account") {

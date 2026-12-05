@@ -228,6 +228,28 @@ function sendReply(iframe, id, result, error) {
 	);
 }
 
+// Store apps save their data under the signed-in account, so it follows the user to other devices.
+// localStorage stays as a local cache; the server copy wins when the app opens.
+const STORE_APP_ID = /^[a-f0-9]{8,64}$/;
+let saveTimers = {};
+
+function syncAppDataToAccount(appId) {
+	if (!STORE_APP_ID.test(appId)) return;
+	clearTimeout(saveTimers[appId]);
+	saveTimers[appId] = setTimeout(() => {
+		api("PUT", "/api/appdata/" + appId, { data: readAppData(appId) }).catch(() => {});
+	}, 400);
+}
+
+// Load the account copy into the local cache before the app runs. Signed-out users keep local data.
+export async function loadAppDataFromAccount(appId) {
+	if (!STORE_APP_ID.test(appId)) return;
+	try {
+		const res = await api("GET", "/api/appdata/" + appId);
+		if (res && res.data && typeof res.data === "object") writeAppData(appId, res.data);
+	} catch {}
+}
+
 function handleCall(iframe, msg, appId, manifest) {
 	const { id, type, data } = msg;
 	const perms = Array.isArray(manifest?.permissions) ? manifest.permissions : [];
@@ -246,12 +268,14 @@ function handleCall(iframe, msg, appId, manifest) {
 			return;
 		}
 		writeAppData(appId, store);
+		syncAppDataToAccount(appId);
 		sendReply(iframe, id, true, null);
 
 	} else if (type === "storage.remove") {
 		const store = readAppData(appId);
 		delete store[data.key];
 		writeAppData(appId, store);
+		syncAppDataToAccount(appId);
 		sendReply(iframe, id, true, null);
 
 	} else if (type === "files.pick") {
@@ -343,6 +367,7 @@ export default function AppRunner({ appId, windowId }) {
 			return;
 		}
 		let cancelled = false;
+		loadAppDataFromAccount(appId);
 		api("GET", `/api/store/apps/${encodeURIComponent(appId)}/package/${encodeURIComponent(record.version)}`)
 			.then((pkg) => {
 				if (cancelled) return;
