@@ -68,6 +68,7 @@ window.fetch=function(input,init){
   var abs;
   try{abs=new URL(url);}catch(e){return Promise.reject(new TypeError('Use a full web address that starts with https://'));}
   if(abs.protocol==='blob:'||abs.protocol==='data:'){return _nativeFetch(input,init);}
+  if(abs.hostname==='cdn.jsdelivr.net'||abs.hostname==='raw.githubusercontent.com'){return _nativeFetch(input,init);}
   var method=String(init.method||(input&&input.method)||'GET').toUpperCase();
   var h={};
   var src=init.headers||(input&&input.headers);
