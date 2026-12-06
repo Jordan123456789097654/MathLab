@@ -10,6 +10,7 @@ const BLOCKED = ["document.cookie", "localStorage", "eval(", "new Function", "im
 const PKG_MAX = 512 * 1024;
 const VERSION = "1.0.0";
 const SUBMITTER = "nitromath-seed";
+const REMOVED_GAMES = ["granny 2"]; // lowercase names; the game files were deleted from seed/nitromath
 
 const titleOf = (stem) => stem.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
 const cleanName = (s) => s.replace(/[/\\:.]|\.\./g, "").slice(0, 100).trim();
@@ -24,6 +25,16 @@ export function seedNitroMathApps(db, dir) {
 	db.store.apps ||= {};
 	db.store.packages ||= {};
 	const existing = new Set(Object.values(db.store.apps).map((a) => a.name.toLowerCase()));
+
+	// Games taken out of the store on purpose. Their store entry is set to removed on every start.
+	for (const name of REMOVED_GAMES) {
+		const app = Object.values(db.store.apps).find((a) => a.name.toLowerCase() === name && a.submittedBy === SUBMITTER);
+		if (app && app.status !== "removed") {
+			app.status = "removed";
+			app.featured = false;
+			app.rejectionReason = "Removed: does not load.";
+		}
+	}
 
 	let added = 0;
 	const byName = new Map(Object.values(db.store.apps).map((a) => [a.name.toLowerCase(), a]));
