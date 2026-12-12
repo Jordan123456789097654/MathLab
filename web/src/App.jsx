@@ -251,7 +251,7 @@ export default function App() {
 		return () => clearInterval(timer);
 	}, [auth, activeInternal]);
 
-	// Counts chat messages that mention you since the chat was last open. Checked every 20 seconds.
+	// Counts new chat messages since the chat was last open. Checked every 20 seconds.
 	const [chatUnread, setChatUnread] = useState(0);
 	useEffect(() => {
 		if (auth !== "ok" || !account) return;
@@ -260,9 +260,10 @@ export default function App() {
 			try {
 				const d = await api("GET", "/api/chat");
 				if (!alive) return;
-				const seen = Number(localStorage.getItem("chat-last-seen") || 0);
+				// Use server-side lastReadAt when available, fall back to localStorage
+				const seen = d.lastReadAt || Number(localStorage.getItem("chat-last-seen") || 0);
 				const me = account.toLowerCase();
-				setChatUnread(d.messages.filter((m) => !m.deleted && m.author !== me && (m.mentions || []).includes(me) && m.createdAt > seen).length);
+				setChatUnread(d.messages.filter((m) => !m.deleted && m.author !== me && m.createdAt > seen).length);
 			} catch {}
 		}
 		check();
@@ -826,8 +827,9 @@ export default function App() {
 					</div>
 				</form>
 
-				<button className="icon-btn" title="Chat" onClick={() => openInternal("chat")}>
+				<button className="icon-btn chat-btn" title={chatUnread ? `Chat (${chatUnread} new)` : "Chat"} onClick={() => openInternal("chat")}>
 					<Icon name="chat" />
+					{chatUnread > 0 && <span className="dm-badge">{chatUnread > 9 ? "9+" : chatUnread}</span>}
 				</button>
 				<button className="icon-btn dm-button" title={dmUnread ? `Direct messages (${dmUnread} unread)` : "Direct messages"} onClick={() => openInternal("messages")}>
 					✉{dmUnread > 0 && <span className="dm-badge">{dmUnread > 9 ? "9+" : dmUnread}</span>}

@@ -2,6 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, timeAgo } from "../lib/api.js";
 
 const QUICK_EMOJI = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
+const EMOJI_PICKER = [
+	"😀","😁","😂","🤣","😊","😍","🥰","😎","🤔","🙄",
+	"😮","😢","😡","🥳","😴","🤯","😬","😱","💀","🫡",
+	"👍","👎","❤️","🔥","✅","❌","🎉","🚀","💯","⭐",
+	"🙌","👀","😭","🫶","🤝","😤","🤩","😌","🙏","🎊",
+];
 const PRESENCE = [
 	["online", "Online", "#23a55a"],
 	["idle", "Idle", "#f0b232"],
@@ -25,7 +31,6 @@ export function renderMarkdown(text) {
 
 	const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
 
-	// Turns a run of plain lines into HTML, handling headings, lists, tables, quotes and subtext.
 	function block(lines) {
 		const out = [];
 		let i = 0;
@@ -71,7 +76,6 @@ export function renderMarkdown(text) {
 		return out.join("");
 	}
 
-	// Code blocks first, so their contents are not formatted.
 	return esc(text)
 		.split(/```/)
 		.map((part, i) => (i % 2 === 1 ? `<pre class="codeblock"><code>${part.replace(/^\w*\n/, "")}</code></pre>` : block(part.split("\n"))))
@@ -86,6 +90,16 @@ function colorFor(name) {
 
 function fileUrl(a) {
 	return `/api/chat/files/${a.id}`;
+}
+
+function formatDateSep(ts) {
+	const d = new Date(ts);
+	const today = new Date();
+	const yesterday = new Date(today);
+	yesterday.setDate(yesterday.getDate() - 1);
+	if (d.toDateString() === today.toDateString()) return "Today";
+	if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+	return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
 }
 
 export default function Chat({ account, onSignIn }) {
@@ -111,14 +125,19 @@ export default function Chat({ account, onSignIn }) {
 	const [adminMod, setAdminMod] = useState("");
 	const [pendingFiles, setPendingFiles] = useState([]);
 	const [uploading, setUploading] = useState(false);
-	const [recording, setRecording] = useState(null); // { seconds }
+	const [recording, setRecording] = useState(null);
+	const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+
 	const wsRef = useRef(null);
 	const listRef = useRef(null);
 	const fileRef = useRef(null);
+	const textareaRef = useRef(null);
 	const recorderRef = useRef(null);
 	const recordTimer = useRef(null);
 	const typingTimers = useRef({});
 	const lastTypingSent = useRef(0);
+	const atBottomRef = useRef(true);
+	const lastReadSentRef = useRef(0);
 
 	function load() {
 		api("GET", "/api/chat")
@@ -136,12 +155,42 @@ export default function Chat({ account, onSignIn }) {
 
 	useEffect(load, []);
 
-	// Being on the chat page marks mentions as read.
+	// Smart auto-scroll: track scroll position
 	useEffect(() => {
-		localStorage.setItem("chat-last-seen", String(Date.now()));
+		const el = listRef.current;
+		if (!el) return;
+		function onScroll() {
+			atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+		}
+		el.addEventListener("scroll", onScroll, { passive: true });
+		return () => el.removeEventListener("scroll", onScroll);
+	}, []);
+
+	// Scroll when new messages arrive only if already at bottom
+	useEffect(() => {
+		if (results || !listRef.current) return;
+		if (atBottomRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
 	}, [messages.length]);
 
-	// Live updates over a WebSocket, reconnecting if it drops.
+	// Scroll to bottom when clearing search
+	useEffect(() => {
+		if (results === null && listRef.current) {
+			atBottomRef.current = true;
+			listRef.current.scrollTop = listRef.current.scrollHeight;
+		}
+	}, [results]);
+
+	// Mark as read (rate-limited to once per 5 s)
+	useEffect(() => {
+		if (!me) return;
+		const now = Date.now();
+		if (now - lastReadSentRef.current < 5000) return;
+		lastReadSentRef.current = now;
+		api("POST", "/api/chat/read").catch(() => {});
+		localStorage.setItem("chat-last-seen", String(now));
+	}, [messages.length, me]);
+
+	// Live updates over WebSocket, reconnecting if it drops.
 	useEffect(() => {
 		let closed = false;
 		let retry = null;
@@ -192,13 +241,8 @@ export default function Chat({ account, onSignIn }) {
 		if (msg.type === "purge") load();
 	}
 
-	useEffect(() => {
-		if (!results && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-	}, [messages.length, results]);
-
 	const typingNames = Object.keys(typing).filter((u) => u !== me);
 
-	// Uploads one file or voice recording. The server checks the type and size.
 	async function uploadBlob(blob, name) {
 		setUploading(true);
 		setError("");
@@ -264,6 +308,7 @@ export default function Chat({ account, onSignIn }) {
 		const value = text.trim();
 		if (!value && pendingFiles.length === 0) return;
 		setError("");
+		setShowEmojiPicker(false);
 		try {
 			await api("POST", "/api/chat", { text: value, replyTo: replyTo?.id ?? null, attachments: pendingFiles.map((f) => f.id) });
 			setText("");
@@ -340,17 +385,57 @@ export default function Chat({ account, onSignIn }) {
 		}
 	}
 
+	function insertEmoji(emoji) {
+		const ta = textareaRef.current;
+		if (ta) {
+			const start = ta.selectionStart;
+			const end = ta.selectionEnd;
+			const next = text.slice(0, start) + emoji + text.slice(end);
+			setText(next);
+			setTimeout(() => {
+				ta.selectionStart = ta.selectionEnd = start + [...emoji].length;
+				ta.focus();
+			}, 0);
+		} else {
+			setText((t) => t + emoji);
+		}
+		setShowEmojiPicker(false);
+	}
+
 	const pinned = useMemo(() => messages.filter((m) => m.pinned && !m.deleted), [messages]);
 
+	// Build display list with date separators and grouping
+	const displayMessages = useMemo(() => {
+		const src = results ?? messages;
+		if (results) return src.map((m) => ({ ...m, _dateSep: null, _grouped: false }));
+		const out = [];
+		let lastDate = null;
+		let lastAuthor = null;
+		let lastTime = 0;
+		for (const m of src) {
+			const d = new Date(m.createdAt).toDateString();
+			const dateSep = d !== lastDate ? formatDateSep(m.createdAt) : null;
+			const isGroupable = !m.system && !m.deleted && !m.hidden;
+			const grouped = !dateSep && isGroupable && m.author === lastAuthor && m.createdAt - lastTime < 5 * 60 * 1000;
+			if (isGroupable) {
+				lastAuthor = m.author;
+				lastTime = m.createdAt;
+			}
+			lastDate = d;
+			out.push({ ...m, _dateSep: dateSep, _grouped: grouped });
+		}
+		return out;
+	}, [messages, results]);
+
 	return (
-		<div className="chat">
+		<div className="chat" onClick={() => showEmojiPicker && setShowEmojiPicker(false)}>
 			<div className="chat-main">
 				<header className="chat-head">
 					<span className="chat-title">
 						<span className="hash">#</span> global
 					</span>
 					<form className="chat-search" onSubmit={runSearch}>
-						<input type="text" placeholder="Search (from:name, has:image, in:reply, before:2026-01-01)" value={search} onChange={(e) => setSearch(e.target.value)} />
+						<input type="text" placeholder="Search (from:name, has:image, before:2026-01-01)" value={search} onChange={(e) => setSearch(e.target.value)} />
 						{results && (
 							<button type="button" className="text" onClick={() => { setResults(null); setSearch(""); }}>
 								Clear
@@ -367,38 +452,48 @@ export default function Chat({ account, onSignIn }) {
 				)}
 
 				<div className="chat-list" ref={listRef}>
-					{(results ?? messages).map((m) => (
-						<Message
-							key={m.id}
-							m={m}
-							me={me}
-							isMod={isMod}
-							editing={editing === m.id}
-							editText={editText}
-							setEditText={setEditText}
-							onStartEdit={() => {
-								setEditing(m.id);
-								setEditText(m.text || "");
-							}}
-							onCancelEdit={() => setEditing(null)}
-							onSaveEdit={() => saveEdit(m.id)}
-							onReply={() => setReplyTo(m)}
-							onReact={(emoji) => react(m.id, emoji)}
-							onDelete={() => remove(m.id)}
-							onPin={() => togglePin(m.id)}
-							onReport={() => report(m.id)}
-							onMute={() => {
-								const minutes = prompt("Mute " + m.author + " for how many minutes? (0 unmutes)", "10");
-								if (minutes === null) return;
-								api("POST", "/api/chat/mute", { username: m.author, minutes: Number(minutes) }).catch((e) => alert(e.message));
-							}}
-						/>
+					{displayMessages.map((m) => (
+						<div key={m.id}>
+							{m._dateSep && <div className="date-sep"><span>{m._dateSep}</span></div>}
+							<Message
+								m={m}
+								me={me}
+								isMod={isMod}
+								editing={editing === m.id}
+								grouped={m._grouped}
+								editText={editText}
+								setEditText={setEditText}
+								onStartEdit={() => {
+									setEditing(m.id);
+									setEditText(m.text || "");
+								}}
+								onCancelEdit={() => setEditing(null)}
+								onSaveEdit={() => saveEdit(m.id)}
+								onReply={() => setReplyTo(m)}
+								onReact={(emoji) => react(m.id, emoji)}
+								onDelete={() => remove(m.id)}
+								onPin={() => togglePin(m.id)}
+								onReport={() => report(m.id)}
+								onMute={() => {
+									const minutes = prompt("Mute " + m.author + " for how many minutes? (0 unmutes)", "10");
+									if (minutes === null) return;
+									api("POST", "/api/chat/mute", { username: m.author, minutes: Number(minutes) }).catch((e) => alert(e.message));
+								}}
+							/>
+						</div>
 					))}
 					{results && results.length === 0 && <p className="empty-note">No messages match.</p>}
 					{!results && messages.length === 0 && <p className="empty-note">No messages yet. Say hello.</p>}
 				</div>
 
-				<div className="chat-typing">{typingNames.length > 0 && `${typingNames.join(", ")} ${typingNames.length > 1 ? "are" : "is"} typing…`}</div>
+				<div className="chat-typing">
+					{typingNames.length > 0 && (
+						<span>
+							<span className="typing-dots"><span /><span /><span /></span>
+							{" "}{typingNames.join(", ")} {typingNames.length > 1 ? "are" : "is"} typing…
+						</span>
+					)}
+				</div>
 				{error && (
 					<p className="chat-error" onClick={() => setError("")}>
 						{error}
@@ -423,12 +518,33 @@ export default function Chat({ account, onSignIn }) {
 								))}
 							</div>
 						)}
-						<div className="composer-row">
+						<div className="composer-row" onClick={(e) => e.stopPropagation()}>
+							{showEmojiPicker && (
+								<div className="emoji-picker">
+									<div className="emoji-grid">
+										{EMOJI_PICKER.map((e) => (
+											<button key={e} type="button" title={e} onClick={() => insertEmoji(e)}>
+												{e}
+											</button>
+										))}
+									</div>
+								</div>
+							)}
+							<button
+								type="button"
+								className="icon-btn"
+								title="Emoji"
+								onClick={() => setShowEmojiPicker((v) => !v)}
+								disabled={!!recording}
+							>
+								😊
+							</button>
 							<button type="button" className="icon-btn" title="Attach a file (images, video, PDF)" onClick={() => fileRef.current?.click()} disabled={uploading || !!recording}>
 								📎
 							</button>
 							<input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime,application/pdf" onChange={onPickFile} hidden />
 							<textarea
+								ref={textareaRef}
 								value={text}
 								onChange={(e) => {
 									setText(e.target.value);
@@ -439,8 +555,9 @@ export default function Chat({ account, onSignIn }) {
 										e.preventDefault();
 										send();
 									}
+									if (e.key === "Escape") setShowEmojiPicker(false);
 								}}
-								placeholder={recording ? `Recording… ${recording.seconds}s / ${VOICE_SECONDS}s` : "Message #global"}
+								placeholder={recording ? `Recording… ${recording.seconds}s / ${VOICE_SECONDS}s` : "Message #global  (Shift+Enter for new line)"}
 								rows={1}
 								maxLength={500}
 								disabled={!!recording}
@@ -569,7 +686,7 @@ export function Attachment({ a }) {
 	);
 }
 
-function Message({ m, me, isMod, editing, editText, setEditText, onStartEdit, onCancelEdit, onSaveEdit, onReply, onReact, onDelete, onPin, onReport, onMute }) {
+function Message({ m, me, isMod, editing, grouped, editText, setEditText, onStartEdit, onCancelEdit, onSaveEdit, onReply, onReact, onDelete, onPin, onReport, onMute }) {
 	const mine = me && m.author === me;
 
 	if (m.system) {
@@ -579,20 +696,26 @@ function Message({ m, me, isMod, editing, editText, setEditText, onStartEdit, on
 			</div>
 		);
 	}
+
 	if (m.deleted) {
 		return (
-			<div className="msg deleted">
-				<span className="avatar-dot" style={{ background: colorFor(m.author) }}>{m.author.charAt(0).toUpperCase()}</span>
+			<div className={`msg deleted${mine ? " mine" : ""}`}>
+				<span className="avatar-dot" style={{ background: colorFor(m.author), visibility: mine ? "hidden" : "visible" }}>
+					{m.author.charAt(0).toUpperCase()}
+				</span>
 				<div className="msg-body">
 					<em>Message deleted {m.deletedBy === "moderator" ? "by a moderator" : "by the author"}.</em>
 				</div>
 			</div>
 		);
 	}
+
 	if (m.hidden && !isMod) {
 		return (
-			<div className="msg hidden-msg">
-				<span className="avatar-dot" style={{ background: colorFor(m.author) }}>{m.author.charAt(0).toUpperCase()}</span>
+			<div className={`msg hidden-msg${mine ? " mine" : ""}`}>
+				<span className="avatar-dot" style={{ background: colorFor(m.author), visibility: mine ? "hidden" : "visible" }}>
+					{m.author.charAt(0).toUpperCase()}
+				</span>
 				<div className="msg-body">
 					<em>This message is hidden while moderators review it.</em>
 				</div>
@@ -601,17 +724,31 @@ function Message({ m, me, isMod, editing, editText, setEditText, onStartEdit, on
 	}
 
 	const mentionsMe = me && (m.mentions || []).includes(me.toLowerCase());
+	const cls = ["msg", mine && "mine", grouped && "grouped", m.pinned && "pinned", mentionsMe && "mentioned"].filter(Boolean).join(" ");
+
 	return (
-		<div className={"msg" + (m.pinned ? " pinned" : "") + (mentionsMe ? " mentioned" : "")}>
-			<span className="avatar-dot" style={{ background: colorFor(m.author) }}>{m.author.charAt(0).toUpperCase()}</span>
+		<div className={cls}>
+			<span
+				className="avatar-dot"
+				style={{ background: colorFor(m.author), visibility: (mine || grouped) ? "hidden" : "visible" }}
+				title={m.author}
+			>
+				{m.author.charAt(0).toUpperCase()}
+				{!mine && !grouped && <i style={{ background: PRESENCE.find((p) => p[0] === "online")?.[2] }} />}
+			</span>
 			<div className="msg-body">
-				<div className="msg-head">
-					<strong style={{ color: colorFor(m.author) }}>{m.author}</strong>
-					<span className="time">{new Date(m.createdAt).toLocaleString([], { hour: "2-digit", minute: "2-digit" })}</span>
-					{m.editedAt && <span className="edited">(edited)</span>}
-					{m.pinned && <span className="pin-tag">📌</span>}
-					{m.hidden && <span className="hidden-tag">hidden (mods)</span>}
-				</div>
+				{!grouped && (
+					<div className="msg-head">
+						{!mine && <strong style={{ color: colorFor(m.author) }}>{m.author}</strong>}
+						<span className="time">{new Date(m.createdAt).toLocaleString([], { hour: "2-digit", minute: "2-digit" })}</span>
+						{m.editedAt && <span className="edited">(edited)</span>}
+						{m.pinned && <span className="pin-tag">📌</span>}
+						{m.hidden && <span className="hidden-tag">hidden (mods)</span>}
+					</div>
+				)}
+				{grouped && (
+					<span className="grouped-time">{new Date(m.createdAt).toLocaleString([], { hour: "2-digit", minute: "2-digit" })}</span>
+				)}
 				{m.replyTo && (
 					<div className="reply-quote">
 						↪ <strong>{m.replyTo.author}</strong>: {m.replyTo.text}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api.js";
 import { proxyFetch } from "../../lib/appNet.js";
 import { useWindows } from "../windows/WindowManager.jsx";
+import { AD_SELECTORS, ADBLOCK_THROTTLE_MS } from "./adblock-rules.js";
 import "./appRunner.css";
 
 const INSTALLED_KEY = "mathlabos-installed-v1";
@@ -60,13 +61,15 @@ function escapeScriptClose(code) {
 
 // Makes fetch() go through the proxy: the request is sent to the desktop, which fetches it via wisp.
 // Needs _call (defined by the bridge that wraps it).
+// Fix: use new URL(url, location.href) so relative URLs (e.g. "/api/data") are resolved correctly.
+// Fix: handle URLSearchParams body by converting to string and setting Content-Type automatically.
 const FETCH_SHIM = `
 var _nativeFetch=window.fetch.bind(window);
 window.fetch=function(input,init){
   init=init||{};
   var url=typeof input==='string'?input:(input&&input.url)||String(input);
   var abs;
-  try{abs=new URL(url);}catch(e){return Promise.reject(new TypeError('Use a full web address that starts with https://'));}
+  try{abs=new URL(url,location.href);}catch(e){return Promise.reject(new TypeError('Could not resolve URL: '+url));}
   if(abs.protocol==='blob:'||abs.protocol==='data:'){return _nativeFetch(input,init);}
   if(abs.hostname==='cdn.jsdelivr.net'||abs.hostname==='raw.githubusercontent.com'){return _nativeFetch(input,init);}
   var method=String(init.method||(input&&input.method)||'GET').toUpperCase();
@@ -78,7 +81,14 @@ window.fetch=function(input,init){
     else{Object.keys(src).forEach(function(k){h[k]=String(src[k]);});}
   }
   var body=null;
-  if(init.body!=null){body=typeof init.body==='string'?init.body:String(init.body);}
+  if(init.body!=null){
+    if(typeof init.body==='string'){body=init.body;}
+    else if(typeof URLSearchParams!=='undefined'&&init.body instanceof URLSearchParams){
+      body=init.body.toString();
+      if(!h['content-type']&&!h['Content-Type'])h['content-type']='application/x-www-form-urlencoded';
+    }
+    else{body=String(init.body);}
+  }
   return _call('net.fetch',{url:abs.href,method:method,headers:h,body:body}).then(function(r){
     var noBody=[101,204,205,304].indexOf(r.status)>=0;
     return new Response(noBody?null:r.buffer,{status:r.status,statusText:r.statusText,headers:r.headers});
@@ -91,9 +101,39 @@ const CALL_PRELUDE = "var _p={},_n=1;function _post(m){parent.postMessage(m,'*')
 	+ "function _call(type,data){return new Promise(function(resolve,reject){var id=String(_n++);_p[id]={resolve:resolve,reject:reject};_post({_sj:true,id:id,type:type,data:data||{}});});}"
 	+ "window.addEventListener('message',function(e){var m=e.data;if(!m||!m._sj_reply)return;var cb=_p[m.id];if(!cb)return;delete _p[m.id];if(m.error)cb.reject(new Error(m.error));else cb.resolve(m.result);});";
 
+// Ad-blocking script: hides known ad elements on load and watches for new ones.
+// Built once from adblock-rules.js so the selector list lives in one place.
+const ADBLOCK_SCRIPT = (function () {
+	const sel = JSON.stringify(AD_SELECTORS);
+	const ms = ADBLOCK_THROTTLE_MS;
+	return (
+		"(function(){"
+		+ "var S=" + sel + ";"
+		+ "var T=" + ms + ";"
+		+ "function w(){for(var i=0;i<S.length;i++){try{var e=document.querySelectorAll(S[i]);for(var j=0;j<e.length;j++)e[j].style.setProperty('display','none','important');}catch(x){}}}"
+		+ "var t=null;"
+		+ "function s(){if(!t)t=setTimeout(function(){t=null;w();},T);}"
+		+ "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',w);else w();"
+		+ "new MutationObserver(s).observe(document.documentElement,{childList:true,subtree:true});"
+		+ "})();"
+	);
+})();
+
+// Read the adblock setting from OS shell prefs (default: enabled).
+function isAdblockEnabled() {
+	try {
+		const shell = JSON.parse(localStorage.getItem("mathlabos-shell-v1") ?? "{}");
+		return shell.adblockEnabled !== false;
+	} catch {
+		return true;
+	}
+}
+
 // HTML apps from the App Builder: the network shim goes in first, then the app's own HTML runs unchanged.
 function buildHtmlSrcdoc(html) {
-	const shim = "<script>(function(){" + CALL_PRELUDE + FETCH_SHIM + "})();</script>";
+	const adblock = isAdblockEnabled();
+	const adblockTag = adblock ? "<script>" + ADBLOCK_SCRIPT + "</script>" : "";
+	const shim = "<script>(function(){" + CALL_PRELUDE + FETCH_SHIM + "})();</script>" + adblockTag;
 	const head = /<head[^>]*>/i.exec(html);
 	if (head) {
 		const at = head.index + head[0].length;
@@ -144,13 +184,15 @@ function insertAfterHead(html, insert) {
 
 // An app made of HTML, CSS and JavaScript (format mathlabos-app-2). Used by the App Builder and the store.
 function buildProjectSrcdoc(pkg, perms) {
+	const adblock = isAdblockEnabled();
 	let html = String(pkg.html || "");
 	if (!html.trim()) html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body></body></html>";
 	const css = String(pkg.css || "").replace(/<\/style/gi, "<\\/style");
 	const js = escapeScriptClose(String(pkg.js || ""));
 	const bridge = "<script>(function(){" + bridgeSource(Array.isArray(perms) ? perms : []) + "})();</script>";
+	const adblockTag = adblock ? "<script>" + ADBLOCK_SCRIPT + "</script>" : "";
 	const styles = "<style>" + css + "</style>";
-	const withHead = insertAfterHead(html, bridge + styles);
+	const withHead = insertAfterHead(html, bridge + adblockTag + styles);
 	const userScript = "<script>" + js + "</script>";
 	const bodyEnd = withHead.search(/<\/body\s*>/i);
 	return bodyEnd >= 0
@@ -159,6 +201,7 @@ function buildProjectSrcdoc(pkg, perms) {
 }
 
 function buildSrcdoc(code, manifest) {
+	const adblock = isAdblockEnabled();
 	const perms = Array.isArray(manifest?.permissions) ? manifest.permissions : [];
 	const canFiles = perms.includes("files-pick");
 	const canNotify = perms.includes("notifications");
@@ -208,7 +251,7 @@ function buildSrcdoc(code, manifest) {
 		+ "  notify:" + notifyFn + ",\n"
 		+ "  window:{close:function(){_post({_sj:true,id:null,type:'window.close',data:{}});}}\n"
 		+ "};\n"
-		+ FETCH_SHIM + "try{\n"
+		+ FETCH_SHIM + (adblock ? ADBLOCK_SCRIPT : "") + "try{\n"
 		+ "  (function(sj){\n"
 		+ escaped + "\n"
 		+ "  })(sj);\n"
@@ -360,13 +403,7 @@ export default function AppRunner({ appId, windowId }) {
 				try { project = JSON.parse(side.packageContent || "{}"); } catch {}
 				setSrcdoc(buildProjectSrcdoc(project, manifestRef.current.permissions));
 			} else {
-				if (side.kind === "project") {
-				let project = {};
-				try { project = JSON.parse(side.packageContent || "{}"); } catch {}
-				setSrcdoc(buildProjectSrcdoc(project, manifestRef.current.permissions));
-			} else {
 				setSrcdoc(side.kind === "html" ? buildHtmlSrcdoc(String(side.html || "")) : buildSrcdoc(side.code || "", manifestRef.current));
-			}
 			}
 			setStatus("ready");
 			return;

@@ -73,7 +73,7 @@ export const GROUPS = [
 	{ id: "notifications",     label: "Notifications",        keywords: "notifications dnd do not disturb toast groups alerts bell" },
 	{ id: "shelf",             label: "Shelf",                keywords: "shelf taskbar dock auto-hide autohide pinned running apps position bottom" },
 	{ id: "privacy",           label: "Security and Privacy", keywords: "privacy security clear data local storage delete sign out every device sessions" },
-	{ id: "apps",              label: "Apps",                 keywords: "apps launcher visibility show hide applications store" },
+	{ id: "apps",              label: "Apps",                 keywords: "apps launcher visibility show hide applications store adblock ad block ads" },
 	{ id: "accessibility",     label: "Accessibility",        keywords: "motion contrast font text scale a11y accessibility reduce larger cursor sticky shelf screen reader" },
 	{ id: "advanced",          label: "Advanced",             keywords: "advanced developer debug developer-mode sideload reset" },
 	{ id: "about",             label: "About MathLabOS",      keywords: "about version credits changelog mathlabos libraries" },
@@ -859,6 +859,7 @@ function AppsSection() {
 	const { openApp } = useWindows();
 
 	const [visibility, setVisibility] = useState(() => readJson("mathlabos-app-visibility-v1") ?? {});
+	const [adblockEnabled, setAdblockEnabled] = useState(() => readShell().adblockEnabled !== false);
 
 	function isVisible(app) {
 		if (app.id in visibility) return visibility[app.id];
@@ -872,8 +873,27 @@ function AppsSection() {
 		window.dispatchEvent(new CustomEvent("mathlabos-app-visibility", { detail: next }));
 	}
 
+	function handleAdblock(val) {
+		setAdblockEnabled(val);
+		writeShell({ adblockEnabled: val });
+	}
+
 	return (
 		<>
+			<SettingsCard title="Ad blocker">
+				<SettingsRow
+					label="Block ads in apps"
+					description="Remove ad elements from installed apps after they load. Takes effect the next time an app opens."
+					control={
+						<Toggle
+							id="adblock-enabled"
+							checked={adblockEnabled}
+							onChange={handleAdblock}
+						/>
+					}
+				/>
+			</SettingsCard>
+
 			<SettingsCard title="Launcher">
 				{visibleApps.map(app => (
 					<SettingsRow

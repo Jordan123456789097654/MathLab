@@ -11,6 +11,13 @@ import { WebSocketServer } from "ws";
 const MAX_MESSAGES = 2000;
 const TEXT_MAX = 500;
 const REPORTS_TO_HIDE = 5;
+const ALLOWED_REACTIONS = new Set([
+	"👍","👎","❤️","😂","😮","😢","🎉","🔥","🙌","👀",
+	"✅","❌","🤔","😍","😭","🤣","😱","😬","🤯","💀",
+	"🎊","🚀","💯","⭐","😄","😆","😅","😊","😉","😎",
+	"🥳","🫡","🫶","🙏","😤","🤩","😌","😡","😴","🤝",
+	"😀","😁","🙄","😡","🫡",
+]);
 const UPLOAD_MAX = 25 * 1024 * 1024;
 const VOICE_MAX = 8 * 1024 * 1024; // two minutes of compressed audio is well under this
 const STORAGE_CAP = 5 * 1024 * 1024 * 1024; // 5 GB for all uploads together
@@ -222,6 +229,7 @@ export function createChat(ctx) {
 				isAdmin: admin,
 				online: onlineList(),
 				visitors: [...clients].filter((x) => !x.user).length,
+				lastReadAt: me ? (getDb().users[me]?.lastChatReadAt ?? 0) : 0,
 			});
 		}
 
@@ -327,7 +335,7 @@ export function createChat(ctx) {
 			if (req.method === "POST" && action === "/react") {
 				const who = me || visitorId(req);
 				const emoji = typeof body?.emoji === "string" ? body.emoji.trim() : "";
-				if (!emoji || emoji.length > 16) return sendJson(res, 400, { error: "Choose an emoji." });
+				if (!ALLOWED_REACTIONS.has(emoji)) return sendJson(res, 400, { error: "Pick an allowed reaction emoji." });
 				const list = (message.reactions[emoji] ||= []);
 				const i = list.indexOf(who);
 				if (i === -1) list.push(who);
@@ -458,6 +466,16 @@ export function createChat(ctx) {
 			if (body?.confirm !== "PURGE") return sendJson(res, 400, { error: "Type PURGE to confirm." });
 			const removed = purge(me, "by an admin");
 			return sendJson(res, 200, { ok: true, removed });
+		}
+
+		if (req.method === "POST" && pathname === "/api/chat/read") {
+			if (!me) return sendJson(res, 401, { error: "Sign in first." });
+			const user = getDb().users[me];
+			if (user) {
+				user.lastChatReadAt = Date.now();
+				saveDb();
+			}
+			return sendJson(res, 200, { ok: true });
 		}
 
 		return false;

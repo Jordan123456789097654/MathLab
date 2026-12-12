@@ -5,6 +5,7 @@ import LibcurlClient from "@mercuryworkshop/libcurl-transport";
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024; // 64 MB per response (Unity game builds are large)
 const MAX_BODY_CHARS = 1024 * 1024; // 1 MB per request body
+const FETCH_TIMEOUT_MS = 30 * 1000; // 30 s — prevents a stalled server from blocking the queue forever
 
 let client = null;
 let starting = null;
@@ -30,9 +31,40 @@ async function readyClient() {
 	return c;
 }
 
+// ---------- simple per-hostname cookie jar ----------
+// Stores name=value pairs keyed by hostname. No path/expiry/secure matching —
+// good enough for session cookies set during a login flow.
+const cookieJar = new Map(); // hostname → { name: value }
+
+function storeCookies(hostname, rawHeaders) {
+	// rawHeaders is the array of [name, value] pairs from the libcurl response,
+	// BEFORE the merge step that would concatenate multiple Set-Cookie values.
+	for (const [k, v] of rawHeaders) {
+		if (k.toLowerCase() !== "set-cookie") continue;
+		// A Set-Cookie value looks like: name=val; Path=/; HttpOnly; ...
+		const semi = v.indexOf(";");
+		const pair = semi >= 0 ? v.slice(0, semi) : v;
+		const eq = pair.indexOf("=");
+		if (eq < 0) continue;
+		const name = pair.slice(0, eq).trim();
+		const value = pair.slice(eq + 1).trim();
+		if (!cookieJar.has(hostname)) cookieJar.set(hostname, {});
+		cookieJar.get(hostname)[name] = value;
+	}
+}
+
+function getCookieHeader(hostname) {
+	const jar = cookieJar.get(hostname);
+	if (!jar) return null;
+	const entries = Object.entries(jar);
+	if (!entries.length) return null;
+	return entries.map(([n, v]) => n + "=" + v).join("; ");
+}
+// ----------------------------------------------------
+
 /**
  * Makes one request through the proxy. Returns a plain object the app side can rebuild as a Response.
- * Only http and https addresses are allowed, and responses are capped at 5 MB.
+ * Only http and https addresses are allowed, and responses are capped at 64 MB.
  */
 // One request at a time: concurrent requests on one proxy client got their responses mixed up.
 let queue = Promise.resolve();
@@ -42,7 +74,15 @@ export function proxyFetch(args) {
 	return run;
 }
 
-async function proxyFetchOne({ url, method = "GET", headers = {}, body = null }) {
+// Wraps the actual fetch with a hard timeout so a stalled server cannot block the queue forever.
+async function proxyFetchOne(args) {
+	const timer = new Promise((_, reject) =>
+		setTimeout(() => reject(new Error("Request timed out after 30 s")), FETCH_TIMEOUT_MS),
+	);
+	return Promise.race([proxyFetchInner(args), timer]);
+}
+
+async function proxyFetchInner({ url, method = "GET", headers = {}, body = null }) {
 	let target;
 	try {
 		target = new URL(String(url));
@@ -59,8 +99,19 @@ async function proxyFetchOne({ url, method = "GET", headers = {}, body = null })
 	}
 
 	const raw = Object.entries(headers || {}).map(([k, v]) => [String(k), String(v)]);
+
+	// Inject stored cookies for this hostname if the app did not supply a Cookie header.
+	const hasCookieHeader = raw.some(([k]) => k.toLowerCase() === "cookie");
+	if (!hasCookieHeader) {
+		const cookieStr = getCookieHeader(target.hostname);
+		if (cookieStr) raw.push(["Cookie", cookieStr]);
+	}
+
 	const c = await readyClient();
 	const res = await c.request(target, verb, body, raw, undefined);
+
+	// Store any cookies from the response before merging headers.
+	storeCookies(target.hostname, res.headers || []);
 
 	// Read the body, but stop at the size cap.
 	let buffer = new ArrayBuffer(0);
