@@ -22,7 +22,7 @@ const BOOKS = [
 // Which api.bible Bible each version id means. The id is matched against the Bible names api.bible returns.
 const VERSIONS = {
 	nkjv: (name) => /new king james/i.test(name),
-	kjv: (name) => /king james/i.test(name) && /(400|anniversary)/i.test(name),
+	kjv: (name) => /king james \(authorised\) version/i.test(name),
 };
 
 let bibleCache = null; // { list: [...], at }
