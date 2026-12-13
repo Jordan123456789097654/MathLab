@@ -599,6 +599,12 @@ export function createChatV2(ctx) {
 			return sendJson(res, 200, { user: userShape(target) });
 		}
 
+		// ----- GET /me/profile and /users/me: the signed-in user, with role -----
+		if (req.method === "GET" && (path === "/me/profile" || path === "/users/me")) {
+			if (!db().users?.[me]) return sendJson(res, 404, { error: "User not found." });
+			return sendJson(res, 200, { user: userShape(me) });
+		}
+
 		// ----- PUT /me/profile -----
 		if (req.method === "PUT" && path === "/me/profile") {
 			const user = db().users?.[me];
