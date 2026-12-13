@@ -25,7 +25,12 @@ import {
 
 // Re-applies the built-in blocklist plus admin-added hosts to the Wisp server. Called on startup and after changes.
 function refreshBlocklist() {
-	wisp.options.hostname_blacklist = buildPatterns(BLOCKED_HOSTNAME_PATTERNS, db.blocklist || []);
+	// A blocklist problem must never stop the server: log it and keep the last working list.
+	try {
+		wisp.options.hostname_blacklist = buildPatterns(BLOCKED_HOSTNAME_PATTERNS, db.blocklist || []);
+	} catch (err) {
+		console.error("[blocklist] could not apply the blocklist:", err);
+	}
 }
 import { createChatV2 } from "./server/chat-v2/index.js";
 
