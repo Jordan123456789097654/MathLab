@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { getPerfMode, setPerfMode } from "../perf.js";
 import { APPS } from "./registry.js";
 import { useWindows } from "../windows/WindowManager.jsx";
+import { WALLPAPER_NAMES } from "../shell/Desktop.jsx";
 import "./settingsApp.css";
 
 // ── storage helpers ───────────────────────────────────────────────
@@ -54,14 +55,8 @@ function accentColor(id) {
 	return ACCENT_OPTIONS.find(a => a.id === id)?.color ?? ACCENT_OPTIONS[0].color;
 }
 
-// ── wallpapers ────────────────────────────────────────────────────
-const WALLPAPERS = [
-	"Default (gradient)",
-	"Mesh gradient",
-	"Solid colour",
-	"Aurora",
-	"Night sky",
-];
+// ── wallpapers — derived from Desktop.jsx so there is one source of truth ──
+const WALLPAPERS = WALLPAPER_NAMES;
 
 // ── sidebar groups (ChromeOS order) ──────────────────────────────
 export const GROUPS = [
