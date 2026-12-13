@@ -38,6 +38,24 @@ const NEW_TAB = "New Tab";
 const INTERNAL = { settings: "Settings", history: "History", downloads: "Downloads", bookmarks: "Bookmarks", admin: "Admin", extensions: "Extensions", chat: "Chat", messages: "Direct messages" };
 const GROUP_COLORS = ["#8ab4f8", "#81c995", "#fdd663", "#f28b82", "#c58af9", "#78d9ec"];
 
+// Admin-made pages (mathlab://<name>), filled from /api/pages. Each one is also added to INTERNAL.
+const CUSTOM_PAGES = {};
+
+function CustomPage({ data, onOpen }) {
+	return (
+		<ul className="custom-links">
+			{data.links.map((l) => (
+				<li key={l.url}>
+					<button type="button" className="custom-link" onClick={() => onOpen(l.url)}>
+						<span className="custom-link-title">{l.title}</span>
+						<span className="custom-link-url">{new URL(l.url).hostname}</span>
+					</button>
+				</li>
+			))}
+		</ul>
+	);
+}
+
 const GLOBE = (
 	<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
 		<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.93 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26zm.81 2h2.95a15.65 15.65 0 0 0 1.38 3.56A8.03 8.03 0 0 1 5.07 16zM8 8H5.07a8.03 8.03 0 0 1 4.33-3.56A15.65 15.65 0 0 0 8 8zm4 11.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66a14.8 14.8 0 0 1 0-4h4.68a14.8 14.8 0 0 1 0 4zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4h-3.38z" />
@@ -353,6 +371,19 @@ export default function App() {
 	useEffect(() => {
 		// The window title always says New Tab, so a site's own title never shows.
 		document.title = NEW_TAB;
+	}, []);
+
+	// Load the admin-made pages so mathlab://<name> opens them.
+	useEffect(() => {
+		fetch("/api/pages", { credentials: "same-origin" })
+			.then((r) => (r.ok ? r.json() : { pages: [] }))
+			.then((d) => {
+				for (const p of d.pages || []) {
+					CUSTOM_PAGES[p.slug] = p;
+					INTERNAL[p.slug] = p.title;
+				}
+			})
+			.catch(() => {});
 	}, []);
 
 	useEffect(() => applyTheme(stateRef.current.settings.theme), []);
@@ -1378,6 +1409,7 @@ function TabPage({
 					{page === "downloads" && <DownloadsPage />}
 					{page === "bookmarks" && <BookmarkManager state={state} onChange={change} onOpen={(url) => onNavigate(url)} setStatus={() => {}} />}
 					{page === "admin" && <Admin isAdmin={isAdmin} />}
+					{CUSTOM_PAGES[page] && <CustomPage data={CUSTOM_PAGES[page]} onOpen={(url) => onNavigate(url)} />}
 					{page === "extensions" && <Extensions state={state} account={account} change={change} onSignIn={onSignIn} />}
 					{page === "chat" && <Chat account={account} onSignIn={onSignIn} />}
 					{page === "messages" && <DirectMessages account={account} />}

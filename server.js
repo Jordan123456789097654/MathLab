@@ -33,6 +33,7 @@ function refreshBlocklist() {
 	}
 }
 import { createChatV2 } from "./server/chat-v2/index.js";
+import { validPage } from "./server/custom-pages.js";
 
 // Refuse connections to blocked sites (adult sites etc). Checked on every Wisp stream.
 // The Wisp blacklist is set by refreshBlocklist() once the database is ready.
@@ -103,6 +104,7 @@ function normalize(parsed) {
 		contacts: parsed.contacts || [],
 		blocklist: parsed.blocklist || [],
 		bypassCode: parsed.bypassCode || null,
+		customPages: parsed.customPages || [],
 		// Empty lists are not stored, so each part starts from its full defaults.
 		chat: { messages: [], reports: [], filter: [], files: [], lastPurgeWeek: null, ...(parsed.chat || {}) },
 		dm: { threads: {}, messages: [], reports: [], ...(parsed.dm || {}) },
@@ -1046,6 +1048,9 @@ async function handleApi(req, res, pathname) {
 			unlocked: unlockedList(),
 		});
 	}
+	if (req.method === "GET" && pathname === "/api/pages") {
+		return sendJson(res, 200, { pages: db.customPages || [] });
+	}
 	if (req.method === "POST" && pathname === "/api/blocklist/bypass") {
 		const session = sessionFor(req);
 		if (!session) return sendJson(res, 401, { error: "Sign in to unblock a site." });
@@ -1074,6 +1079,26 @@ async function handleApi(req, res, pathname) {
 		if (!session.isAdmin) return sendJson(res, 403, { error: "Admins only." });
 		const actor = session.email;
 
+		if (pathname === "/api/admin/pages") {
+			db.customPages ||= [];
+			if (req.method === "POST") {
+				const v = validPage(body);
+				if (v.error) return sendJson(res, 400, { error: v.error });
+				db.customPages = db.customPages.filter((p) => p.slug !== v.slug);
+				db.customPages.push({ ...v, addedBy: actor, addedAt: Date.now() });
+				saveDb();
+				audit(actor, "page-add", v.slug);
+				return sendJson(res, 201, { ok: true });
+			}
+		}
+		if (req.method === "DELETE" && pathname.startsWith("/api/admin/pages/")) {
+			db.customPages ||= [];
+			const slug = decodeURIComponent(pathname.slice("/api/admin/pages/".length)).toLowerCase();
+			db.customPages = db.customPages.filter((p) => p.slug !== slug);
+			saveDb();
+			audit(actor, "page-remove", slug);
+			return sendJson(res, 200, { ok: true });
+		}
 		if (req.method === "POST" && pathname === "/api/admin/blocklist/bypass-code") {
 			const code = typeof body?.code === "string" ? body.code : "";
 			if (code.length < 6 || code.length > 100) return sendJson(res, 400, { error: "Use a code of 6 to 100 characters." });

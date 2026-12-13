@@ -14,7 +14,7 @@ import { useState, useEffect, useCallback } from "react";
 import { api, timeAgo } from "../../lib/api.js";
 import "./adminOs.css";
 
-const TABS = ["Storage", "Users", "Apps", "Store Review", "Safety", "Crashes", "Access Log", "Blocked sites"];
+const TABS = ["Storage", "Users", "Apps", "Store Review", "Safety", "Crashes", "Access Log", "Blocked sites", "Built-in pages"];
 
 // ── Reason prompt modal ──────────────────────────────────────────────────────
 // Optional prop: extraField = { label, type, name, min, placeholder }
@@ -410,6 +410,111 @@ function BlockedSitesTab() {
 	);
 }
 
+// ── Built-in pages tab ───────────────────────────────────────────
+
+function PagesTab() {
+	const [pages, setPages] = useState(null);
+	const [slug, setSlug] = useState("");
+	const [title, setTitle] = useState("");
+	const [links, setLinks] = useState("");
+	const [err, setErr] = useState("");
+	const [ok, setOk] = useState("");
+
+	function load() {
+		fetch("/api/pages", { credentials: "same-origin" })
+			.then((r) => r.json())
+			.then((d) => setPages(d.pages || []))
+			.catch((e) => setErr(e.message));
+	}
+
+	useEffect(load, []);
+
+	// One link per line: "Title | https://example.com", or just the URL.
+	function parseLinks(text) {
+		return text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+			const bar = line.indexOf("|");
+			if (bar === -1) return { title: "", url: line };
+			return { title: line.slice(0, bar).trim(), url: line.slice(bar + 1).trim() };
+		});
+	}
+
+	async function add(e) {
+		e.preventDefault();
+		setErr("");
+		setOk("");
+		try {
+			await api("POST", "/api/admin/pages", { slug, title, links: parseLinks(links) });
+			setSlug("");
+			setTitle("");
+			setLinks("");
+			setOk("Saved. Open mathlab://" + slug.trim().toLowerCase() + " in the browser.");
+			load();
+		} catch (ex) {
+			setErr(ex.message);
+		}
+	}
+
+	async function remove(s) {
+		setErr("");
+		try {
+			await api("DELETE", "/api/admin/pages/" + encodeURIComponent(s));
+			load();
+		} catch (ex) {
+			setErr(ex.message);
+		}
+	}
+
+	return (
+		<div className="bs">
+			<section className="bs-card">
+				<h3 className="bs-title">Add a built-in page</h3>
+				<p className="bs-sub">A page is a list of links. It opens at mathlab://name in the browser.</p>
+				<form onSubmit={add} className="bs-grid">
+					<label className="bs-field">
+						<span>Address name</span>
+						<input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="games" required minLength={2} maxLength={24} />
+					</label>
+					<label className="bs-field">
+						<span>Page title</span>
+						<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Games" required maxLength={80} />
+					</label>
+					<label className="bs-field bs-wide">
+						<span>Links, one per line: Title | https://...</span>
+						<textarea value={links} onChange={(e) => setLinks(e.target.value)} rows={6} placeholder={"Chess | https://example.com/chess\nhttps://example.org"} required />
+					</label>
+					<div className="bs-actions">
+						<button type="submit" className="bs-btn primary">Save page</button>
+					</div>
+				</form>
+				{err && <p className="bs-error" role="alert">{err}</p>}
+				{ok && <p className="bs-sub" role="status">{ok}</p>}
+			</section>
+
+			<section className="bs-card">
+				<h3 className="bs-title">Built-in pages {pages ? <span className="bs-count">{pages.length}</span> : null}</h3>
+				{!pages ? <p className="bs-sub">Loading…</p> : pages.length === 0 ? (
+					<p className="bs-sub">No pages yet.</p>
+				) : (
+					<table className="bs-table">
+						<thead><tr><th>Address</th><th>Title</th><th>Links</th><th>Added by</th><th></th></tr></thead>
+						<tbody>
+							{pages.map((p) => (
+								<tr key={p.slug}>
+									<td className="bs-host">mathlab://{p.slug}</td>
+									<td>{p.title}</td>
+									<td>{p.links.length}</td>
+									<td>{p.addedBy}</td>
+									<td><button type="button" className="bs-btn small" onClick={() => remove(p.slug)} aria-label={"Delete " + p.slug}>Delete</button></td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				)}
+			</section>
+		</div>
+	);
+}
+
 // ── Access Log tab ────────────────────────────────────────────────────────────
 
 function AccessLogTab() {
@@ -491,6 +596,7 @@ export default function AdminOsApp({ windowId, props }) {
 				{tab === "Safety" && <SafetyTab />}
 				{tab === "Access Log" && <AccessLogTab />}
 				{tab === "Blocked sites" && <BlockedSitesTab />}
+				{tab === "Built-in pages" && <PagesTab />}
 			</div>
 		</div>
 	);

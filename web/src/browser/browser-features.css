@@ -184,3 +184,10 @@
 .see-why { margin-top: 6px; background: rgba(138, 180, 248, 0.18); border-color: transparent; color: var(--accent, #8ab4f8); }
 .blocked-details { width: min(520px, 94%); }
 .blocked-details .blocked-lead { font-size: 15px; }
+
+.custom-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.custom-link { width: 100%; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.custom-link:hover { background: rgba(255,255,255,0.08); }
+.custom-link:focus-visible { outline: 2px solid var(--accent, #8ab4f8); outline-offset: 2px; }
+.custom-link-title { font-weight: 600; }
+.custom-link-url { font-size: 12px; opacity: 0.6; }
