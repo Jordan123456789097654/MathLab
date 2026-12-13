@@ -53,6 +53,19 @@ export const SHAPE = {
 	"adminOs.killList": "list",
 	"browserState": "map",
 	"adminOs.userLimits": "map",
+	"chatV2.channels": "list",
+	"chatV2.messages": "list",
+	"chatV2.dmMessages": "list",
+	"chatV2.dms": "map",
+	"chatV2.files": "list",
+	"chatV2.friends": "map",
+	"chatV2.friendRequests": "list",
+	"chatV2.reports": "list",
+	"chatV2.auditLog": "list",
+	"chatV2.mutes": "map",
+	"chatV2.bans": "map",
+	"chatV2.readReceipts": "map",
+	"chatV2.lastPurgeWeek": "single",
 };
 
 const SEP = "\u0000";

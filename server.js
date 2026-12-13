@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { BLOCKED_HOSTNAME_PATTERNS } from "./web/src/lib/blockedSites.js";
 import { handle as handleBible } from "./server/bible.js";
+import { createChatV2 } from "./server/chat-v2/index.js";
 
 // Refuse connections to blocked sites (adult sites etc). Checked on every Wisp stream.
 wisp.options.hostname_blacklist = BLOCKED_HOSTNAME_PATTERNS;
@@ -214,6 +215,17 @@ const storeApi = createStore(osContext);
 const forum = createForum(osContext);
 const adminTerminal = createAdminTerminal(osContext);
 const adminTools = createAdminTools(osContext);
+
+const chatV2 = createChatV2({
+	getDb: () => db,
+	saveDb,
+	sessionFor,
+	isAdminAccount,
+	isModerator: (name) => isAdminAccount(name) || db.users[name]?.role === "mod",
+	sendJson,
+	rateLimited,
+	audit,
+});
 
 // Writes what changed to PostgreSQL. Callers don't wait for it; failures are logged and retried on the next save.
 function saveDb() {
@@ -541,6 +553,10 @@ async function handleApi(req, res, pathname) {
 		return chat.handleUpload(req, res);
 	}
 
+	if (req.method === "POST" && pathname === "/api/v2/chat/files") {
+		return chatV2.handleUpload(req, res);
+	}
+
 	let body = null;
 	if (req.method === "POST" || req.method === "PUT") {
 		try {
@@ -580,6 +596,11 @@ async function handleApi(req, res, pathname) {
 	if (pathname.startsWith("/api/bible")) {
 		const handled = await handleBible(req, res, url, sendJson);
 		if (handled) return;
+	}
+
+	if (pathname.startsWith("/api/v2/chat")) {
+		const handled = await chatV2.handle(req, res, pathname, body);
+		if (handled !== false) return;
 	}
 
 	if (pathname.startsWith("/api/chat")) {
@@ -1296,6 +1317,10 @@ const server = http.createServer((req, res) => {
 });
 
 server.on("upgrade", (req, socket, head) => {
+	if (req.url.startsWith("/ws/chat")) {
+		chatV2.wss.handleUpgrade(req, socket, head, (ws) => chatV2.wss.emit("connection", ws, req));
+		return;
+	}
 	if (req.url.startsWith("/chat-ws")) {
 		chat.wss.handleUpgrade(req, socket, head, (ws) => chat.wss.emit("connection", ws, req));
 		return;

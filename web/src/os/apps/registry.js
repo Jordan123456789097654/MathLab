@@ -7,7 +7,7 @@ import BrowserApp from "./BrowserApp.jsx";
 import BibleApp from "./BibleApp.jsx";
 import CalculatorApp from "./CalculatorApp.jsx";
 import CameraApp from "./CameraApp.jsx";
-import ChatApp from "./ChatApp.jsx";
+import ChatApp from "../../chat2/ChatV2App.jsx";
 import ClockApp from "./ClockApp.jsx";
 import DevDocsApp from "./DevDocsApp.jsx";
 import FilesApp from "./FilesApp.jsx";
