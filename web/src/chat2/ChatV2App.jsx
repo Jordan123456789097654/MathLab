@@ -152,12 +152,8 @@ export default function ChatV2App({ windowId, props }) {
 			} else if (type === "disconnected") {
 				setConnected(false);
 			} else if (type === "presence") {
-				setOnlineUsers((prev) => {
-					const next = new Set(prev);
-					if (event.online) next.add(event.userId);
-					else next.delete(event.userId);
-					return next;
-				});
+				// Server sends a full snapshot: { type: "presence", online: [userId, ...] }
+				setOnlineUsers(new Set(Array.isArray(event.online) ? event.online : []));
 			} else if (type === "typing") {
 				const key = event.channelId || event.dmId;
 				const setter = event.channelId ? setTypingInChannel : setTypingInDm;
@@ -438,7 +434,7 @@ export default function ChatV2App({ windowId, props }) {
 									style={{ padding: "3px 10px", fontSize: 12 }}
 									onClick={() => {
 										const existing = dms.find((d) => d.with?.id === f.id);
-										if (existing) selectDm(existing);
+										selectDm(existing || { id: null, with: f, lastMessageAt: 0, unread: 0 });
 										setShowFriends(false);
 									}}
 								>

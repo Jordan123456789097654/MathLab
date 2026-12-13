@@ -45,7 +45,8 @@ Message shape:
 - GET /users/:id -> { user: { id, name, displayName, status, pronouns, avatarFileId, role, online } }
 - PUT /me/profile { displayName, status, pronouns, avatarFileId } -> { user }
 - WebSocket /ws/chat (the existing WS path) events:
-  message, edit, delete, reaction, pin, typing { channelId|dmId, userId }, presence { userId, online }, read { dmId, userId, messageId }
+  message, edit, delete, reaction, pin, typing { channelId|dmId, userId }, presence { online: [userId, ...] } (full snapshot on each change), read { dmId, userId, messageId }
+  All events that carry a message send { type, message: Message }. The message field holds the full message shape.
 
 ## Moderation
 - POST /messages/:id/report { reason } -> { report }

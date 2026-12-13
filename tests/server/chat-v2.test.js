@@ -431,6 +431,113 @@ describe("audit log", () => {
 	});
 });
 
+// ---- tests: avatar upload and permissions ----
+
+// Helper: simulate a raw upload request and return the res.
+async function uploadRaw(chatV2, mime, name, content, user) {
+	const buf = typeof content === "string" ? Buffer.from(content) : content;
+	let dataCallback, endCallback;
+	const mockReq = {
+		headers: { "content-type": mime, "x-file-name": name },
+		_session: session(user),
+		on: (event, cb) => {
+			if (event === "data") dataCallback = cb;
+			if (event === "end") endCallback = cb;
+			if (event === "error") {}
+		},
+		destroy: () => {},
+	};
+	const res = makeRes();
+	const p = chatV2.handleUpload(mockReq, res);
+	if (dataCallback && buf) dataCallback(buf);
+	if (endCallback) endCallback();
+	await p;
+	return res;
+}
+
+// Helper: make a res that supports writeHead + end (for GET /files/:id).
+function makeFileRes() {
+	return {
+		_status: null,
+		_body: null,
+		_headers: null,
+		_data: null,
+		writeHead(status, headers) { this._status = status; this._headers = headers; },
+		end(buf) { this._data = buf; },
+	};
+}
+
+describe("avatar upload and permissions", () => {
+	it("uploading an image file returns kind=image", async () => {
+		const { chatV2 } = await withChat({ users: ["alice"] });
+		const res = await uploadRaw(chatV2, "image/png", "avatar.png", Buffer.alloc(100), "alice");
+		assert.equal(res._status, 201);
+		assert.equal(res._body.file.kind, "image");
+	});
+
+	it("uploading a non-image allowed type returns its kind", async () => {
+		const { chatV2 } = await withChat({ users: ["alice"] });
+		const res = await uploadRaw(chatV2, "application/pdf", "doc.pdf", Buffer.alloc(100), "alice");
+		assert.equal(res._status, 201);
+		assert.equal(res._body.file.kind, "document");
+	});
+
+	it("setting avatarFileId with an image file succeeds", async () => {
+		const { chatV2 } = await withChat({ users: ["alice"] });
+		const upRes = await uploadRaw(chatV2, "image/png", "avatar.png", Buffer.alloc(100), "alice");
+		const fileId = upRes._body.file.id;
+		const profRes = await reqAs(chatV2, "PUT", "/api/v2/chat/me/profile", { avatarFileId: fileId }, "alice");
+		assert.equal(profRes._status, 200);
+		assert.equal(profRes._body.user.avatarFileId, fileId);
+	});
+
+	it("setting avatarFileId with a non-image file returns 404", async () => {
+		const { chatV2 } = await withChat({ users: ["alice"] });
+		const upRes = await uploadRaw(chatV2, "application/pdf", "doc.pdf", Buffer.alloc(100), "alice");
+		const fileId = upRes._body.file.id;
+		const profRes = await reqAs(chatV2, "PUT", "/api/v2/chat/me/profile", { avatarFileId: fileId }, "alice");
+		assert.equal(profRes._status, 404);
+	});
+
+	it("setting avatarFileId to another user's file returns 404", async () => {
+		const { chatV2 } = await withChat({ users: ["alice", "bob"] });
+		const upRes = await uploadRaw(chatV2, "image/png", "avatar.png", Buffer.alloc(100), "bob");
+		const fileId = upRes._body.file.id;
+		// alice tries to claim bob's file
+		const profRes = await reqAs(chatV2, "PUT", "/api/v2/chat/me/profile", { avatarFileId: fileId }, "alice");
+		assert.equal(profRes._status, 404);
+	});
+
+	it("any authenticated user can read a file set as avatar", async () => {
+		const { chatV2 } = await withChat({ users: ["alice", "bob"] });
+		// alice uploads an image
+		const upRes = await uploadRaw(chatV2, "image/png", "avatar.png", Buffer.alloc(50, 0x89), "alice");
+		assert.equal(upRes._status, 201);
+		const fileId = upRes._body.file.id;
+		// alice sets it as her avatar
+		const profRes = await reqAs(chatV2, "PUT", "/api/v2/chat/me/profile", { avatarFileId: fileId }, "alice");
+		assert.equal(profRes._status, 200);
+		// bob reads the file
+		const bobReq = makeReq("GET", `/api/v2/chat/files/${fileId}`, session("bob"));
+		bobReq.url = `/api/v2/chat/files/${fileId}`;
+		const bobRes = makeFileRes();
+		await chatV2.handle(bobReq, bobRes, `/api/v2/chat/files/${fileId}`, null);
+		assert.equal(bobRes._status, 200);
+	});
+
+	it("non-owner cannot read a file not set as avatar and not in a message", async () => {
+		const { chatV2 } = await withChat({ users: ["alice", "bob"] });
+		const upRes = await uploadRaw(chatV2, "image/png", "pic.png", Buffer.alloc(50), "alice");
+		const fileId = upRes._body.file.id;
+		// alice does NOT set it as avatar; bob tries to read it
+		const bobReq = makeReq("GET", `/api/v2/chat/files/${fileId}`, session("bob"));
+		bobReq.url = `/api/v2/chat/files/${fileId}`;
+		const bobRes = makeFileRes();
+		await chatV2.handle(bobReq, bobRes, `/api/v2/chat/files/${fileId}`, null);
+		assert.equal(bobRes._status, 403);
+	});
+});
+
 // ---- tests: profile ----
 
 describe("profile updates", () => {

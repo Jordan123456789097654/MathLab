@@ -564,20 +564,24 @@ export function createChatV2(ctx) {
 			const f = store.files.find((x) => x.id === fileMatch[1]);
 			if (!f) return sendJson(res, 404, { error: "File not found." });
 
-			// Access check: file must be attached to a message/DM the caller can see.
+			// Access check: file must be attached to a message/DM the caller can see,
+			// OR be in use as a profile avatar (accessible to any authenticated user).
 			if (f.ownerId !== me && !mod) {
-				// Check channel message access (all authenticated users can see public channels).
-				const channelMsg = f.messageId ? store.messages.find((m) => m.id === f.messageId) : null;
-				const dmMsg = f.messageId ? store.dmMessages.find((m) => m.id === f.messageId) : null;
-				if (!channelMsg && !dmMsg && !f.messageId) {
-					// File not yet attached — only owner can access.
-					return sendJson(res, 403, { error: "Access denied." });
+				const isAvatar = Object.values(db().users || {}).some((u) => u.chatV2AvatarFileId === f.id);
+				if (!isAvatar) {
+					// Check channel message access (all authenticated users can see public channels).
+					const channelMsg = f.messageId ? store.messages.find((m) => m.id === f.messageId) : null;
+					const dmMsg = f.messageId ? store.dmMessages.find((m) => m.id === f.messageId) : null;
+					if (!channelMsg && !dmMsg && !f.messageId) {
+						// File not yet attached — only owner can access.
+						return sendJson(res, 403, { error: "Access denied." });
+					}
+					if (dmMsg) {
+						const dm = store.dms[dmMsg.dmId];
+						if (!dm || !dm.members.includes(me)) return sendJson(res, 403, { error: "Access denied." });
+					}
+					if (!channelMsg && !dmMsg && f.messageId) return sendJson(res, 403, { error: "Access denied." });
 				}
-				if (dmMsg) {
-					const dm = store.dms[dmMsg.dmId];
-					if (!dm || !dm.members.includes(me)) return sendJson(res, 403, { error: "Access denied." });
-				}
-				if (!channelMsg && !dmMsg && f.messageId) return sendJson(res, 403, { error: "Access denied." });
 			}
 
 			const buf = Buffer.from(f.data, "base64");

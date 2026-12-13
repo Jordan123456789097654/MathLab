@@ -404,12 +404,15 @@ export default function ChatMessages({
 	// WebSocket event handler
 	useEffect(() => {
 		if (!wsEvents) return;
+		// Compute the canonical DM key (server uses sorted join) so we only show
+		// messages that belong to the currently-open conversation.
+		const dmId = (dmUserId && myId) ? [myId, dmUserId].sort().join(":") : null;
 		return wsEvents((event) => {
 			if (!event) return;
 			const { type } = event;
 			const isHere = (m) =>
 				(channelId && m.channelId === channelId) ||
-				(dmUserId && m.dmId !== undefined);
+				(dmId && m.dmId === dmId);
 
 			if (type === "message" && isHere(event.message)) {
 				setMessages((prev) => {
@@ -424,18 +427,21 @@ export default function ChatMessages({
 					prev.map((m) => (m.id === event.message.id ? { ...m, ...event.message } : m))
 				);
 			} else if (type === "delete") {
-				setMessages((prev) => prev.filter((m) => m.id !== event.messageId));
+				// Server sends { type: "delete", message: { id, ... } }
+				setMessages((prev) => prev.filter((m) => m.id !== event.message?.id));
 			} else if (type === "reaction") {
+				// Server sends { type: "reaction", message: { id, reactions, ... } }
 				setMessages((prev) =>
-					prev.map((m) => (m.id === event.messageId ? { ...m, reactions: event.reactions } : m))
+					prev.map((m) => (m.id === event.message?.id ? { ...m, reactions: event.message.reactions } : m))
 				);
 			} else if (type === "pin") {
+				// Server sends { type: "pin", message: { id, pinned, ... } }
 				setMessages((prev) =>
-					prev.map((m) => (m.id === event.messageId ? { ...m, pinned: event.pinned } : m))
+					prev.map((m) => (m.id === event.message?.id ? { ...m, pinned: event.message.pinned } : m))
 				);
 			}
 		});
-	}, [wsEvents, channelId, dmUserId]);
+	}, [wsEvents, channelId, dmUserId, myId]);
 
 	const loadMore = async () => {
 		if (loadingMore || !hasMore || messages.length === 0) return;
