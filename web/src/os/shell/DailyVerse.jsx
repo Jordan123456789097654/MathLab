@@ -5,12 +5,16 @@ import { useEffect, useState } from "react";
 
 // A fixed list of well-known verses. The day of the year picks one.
 const VERSES = [
-	"John 3:16", "Psalm 23:1", "Philippians 4:13", "Proverbs 3:5", "Romans 8:28",
-	"Isaiah 40:31", "Joshua 1:9", "Psalm 46:1", "Matthew 11:28", "Jeremiah 29:11",
-	"Psalm 119:105", "Romans 12:2", "Galatians 5:22", "Ephesians 2:8", "Colossians 3:23",
-	"1 Corinthians 13:4", "Psalm 118:24", "Micah 6:8", "Matthew 6:34", "Proverbs 16:3",
-	"Hebrews 11:1", "2 Timothy 1:7", "Lamentations 3:22", "Psalm 37:4", "James 1:5",
-	"Matthew 5:16", "Deuteronomy 31:6", "Psalm 27:1", "1 Peter 5:7", "Romans 15:13",
+	"John 3:16", "Jeremiah 29:11", "Philippians 4:13", "Psalm 23:1", "Genesis 1:1",
+	"Proverbs 3:5-6", "Romans 8:28", "Philippians 4:6-7", "Isaiah 41:10", "1 Corinthians 13:4-5",
+	"Romans 3:23", "Romans 6:23", "John 14:6", "Joshua 1:9", "Isaiah 40:31",
+	"Ephesians 2:8-9", "Romans 5:8", "Romans 12:2", "Matthew 6:33", "2 Corinthians 5:17",
+	"Galatians 5:22-23", "2 Timothy 1:7", "1 Peter 5:7", "Hebrews 11:1", "Matthew 11:28",
+	"1 John 1:9", "Psalm 46:1", "Psalm 119:105", "Deuteronomy 31:6", "Micah 6:8",
+	"Isaiah 53:5", "2 Corinthians 5:21", "Galatians 2:20", "John 15:13", "1 Peter 2:24",
+	"Mark 8:36", "Matthew 7:21", "James 4:14", "Hebrews 4:12", "Proverbs 14:12",
+	"Galatians 6:7", "Matthew 10:28", "Romans 8:31", "Romans 8:38-39", "John 16:33",
+	"1 Corinthians 16:13", "Ephesians 6:12", "Psalm 34:18", "2 Corinthians 4:17-18", "Revelation 21:4",
 ];
 
 function dayOfYear(date) {
