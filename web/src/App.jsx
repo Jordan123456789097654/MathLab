@@ -42,26 +42,40 @@ const GROUP_COLORS = ["#8ab4f8", "#81c995", "#fdd663", "#f28b82", "#c58af9", "#7
 const CUSTOM_PAGES = {};
 
 function CustomPage({ data, onOpen, controller }) {
-	const linked = data.links.filter((l) => !l.embed);
-	const embedded = data.links.filter((l) => l.embed);
+	const [viewing, setViewing] = useState(null);
+
+	// An embedded link opens inside the page, like the chat does. A list link opens in a tab.
+	function open(l) {
+		if (l.embed) setViewing(l);
+		else onOpen(l.url);
+	}
+
+	if (viewing) {
+		return (
+			<div className="custom-viewer">
+				<div className="custom-viewer-bar">
+					<button type="button" className="blocked-btn" onClick={() => setViewing(null)}>Back</button>
+					<span className="custom-viewer-title">{viewing.title}</span>
+				</div>
+				<EmbedFrame key={viewing.url} url={viewing.url} title={viewing.title} controller={controller} />
+			</div>
+		);
+	}
+
 	return (
-		<>
-			{linked.length > 0 && (
-				<ul className="custom-links">
-					{linked.map((l) => (
-						<li key={l.url}>
-							<button type="button" className="custom-link" onClick={() => onOpen(l.url)}>
-								<span className="custom-link-title">{l.title}</span>
-								<span className="custom-link-url">{new URL(l.url).hostname}</span>
-							</button>
-						</li>
-					))}
-				</ul>
-			)}
-			{embedded.map((l) => (
-				<EmbedFrame key={l.url} url={l.url} title={l.title} controller={controller} />
+		<ul className="custom-links">
+			{data.links.map((l) => (
+				<li key={l.url}>
+					<button type="button" className="custom-link" onClick={() => open(l)}>
+						<span className="custom-link-title">{l.title}</span>
+						<span className="custom-link-url">
+							{new URL(l.url).hostname}
+							{l.embed ? " · opens inside MathLab" : ""}
+						</span>
+					</button>
+				</li>
 			))}
-		</>
+		</ul>
 	);
 }
 
@@ -80,12 +94,7 @@ function EmbedFrame({ url, title, controller }) {
 	if (blocked) {
 		return <p className="custom-embed-blocked">{title}: {host} is blocked.</p>;
 	}
-	return (
-		<section className="custom-embed">
-			<h2 className="custom-embed-title">{title}</h2>
-			<iframe ref={ref} title={title} className="custom-embed-frame" />
-		</section>
-	);
+	return <iframe ref={ref} title={title} className="custom-embed-frame custom-viewer-frame" />;
 }
 
 const GLOBE = (

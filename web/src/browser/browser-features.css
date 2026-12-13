@@ -196,3 +196,8 @@
 .custom-embed-title { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
 .custom-embed-frame { width: 100%; height: 70vh; min-height: 360px; border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; background: #fff; }
 .custom-embed-blocked { margin-top: 18px; opacity: 0.8; }
+
+.custom-viewer { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; }
+.custom-viewer-bar { display: flex; align-items: center; gap: 12px; }
+.custom-viewer-title { font-weight: 600; }
+.custom-viewer-frame { flex: 1; width: 100%; height: auto; min-height: 480px; }
