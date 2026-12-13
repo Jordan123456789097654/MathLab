@@ -959,10 +959,10 @@ export default function App() {
 			/>
 
 			<main id="views">
-				{blockedHostOf(tab.url) && (
+				{activeTab && blockedHostOf(activeTab.url) && (
 					<BlockedPage
-						host={blockedHostOf(tab.url)}
-						onStartPage={() => dispatch({ type: "navigate", id: tab.id, url: "", title: "New tab" })}
+						host={blockedHostOf(activeTab.url)}
+						onStartPage={() => dispatch({ type: "navigate", id: activeTab.id, url: "", title: "New tab" })}
 					/>
 				)}
 				<div id="findbar" hidden={!find.open}>
