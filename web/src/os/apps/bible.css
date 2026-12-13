@@ -1,0 +1,130 @@
+/* Bible app: a clean reader in MathLab's dark style. */
+.bible-app {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	background: var(--surface, #1b1c20);
+	color: var(--text, #e8eaed);
+	font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+.bible-top {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+	padding: 10px 12px;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.bible-title { display: flex; gap: 6px; align-items: center; font-weight: 600; font-size: 15px; }
+.bible-search {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	flex: 1 1 220px;
+	min-width: 0;
+	padding: 0 10px;
+	height: 34px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid transparent;
+}
+.bible-search:focus-within { border-color: var(--accent, #8ab4f8); }
+.bible-search input {
+	flex: 1;
+	min-width: 0;
+	background: transparent;
+	border: none;
+	outline: none;
+	color: inherit;
+	font: inherit;
+}
+.bible-select, .bible-btn {
+	height: 32px;
+	padding: 0 10px;
+	border-radius: 8px;
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	background: rgba(255, 255, 255, 0.04);
+	color: inherit;
+	font: inherit;
+	font-size: 13px;
+	cursor: pointer;
+}
+.bible-btn:hover, .bible-select:hover { background: rgba(255, 255, 255, 0.08); }
+.bible-btn.ghost { border-color: transparent; }
+.bible-btn:focus-visible, .bible-select:focus-visible, .bible-tab:focus-visible, .bible-mini:focus-visible {
+	outline: 2px solid var(--accent, #8ab4f8);
+	outline-offset: 2px;
+}
+.bible-tabs { display: flex; gap: 4px; padding: 6px 12px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.bible-tab {
+	padding: 8px 12px;
+	background: none;
+	border: none;
+	border-bottom: 2px solid transparent;
+	color: var(--muted, #9aa0a6);
+	font: inherit;
+	font-size: 13px;
+	cursor: pointer;
+}
+.bible-tab.on { color: var(--text, #e8eaed); border-bottom-color: var(--accent, #8ab4f8); }
+.bible-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; }
+.bible-notice {
+	margin: 8px 12px 0;
+	padding: 8px 12px;
+	border-radius: 8px;
+	background: rgba(242, 139, 130, 0.12);
+	color: #f2b8b5;
+	font-size: 13px;
+}
+.bible-columns { flex: 1; min-height: 0; display: flex; gap: 12px; padding: 0 12px 12px; }
+.bible-columns.two .bible-col { flex: 1 1 0; }
+.bible-col { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
+.bible-col-head {
+	position: sticky;
+	top: 0;
+	padding: 6px 0;
+	font-size: 12px;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--muted, #9aa0a6);
+	background: var(--surface, #1b1c20);
+}
+.bible-passage { line-height: 1.75; font-size: 16px; padding-bottom: 24px; }
+.bible-verse { margin: 0 0 6px; padding: 2px 6px; border-radius: 6px; position: relative; }
+.bible-verse:hover { background: rgba(255, 255, 255, 0.03); }
+.bible-verse.hl { background: rgba(253, 214, 99, 0.14); }
+.bible-num { color: var(--accent, #8ab4f8); font-size: 11px; margin-right: 6px; font-weight: 600; }
+.bible-tools { display: none; margin-left: 8px; }
+.bible-verse:hover .bible-tools, .bible-verse:focus-within .bible-tools { display: inline-flex; gap: 4px; }
+.bible-mini {
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	border: none;
+	background: rgba(255, 255, 255, 0.06);
+	color: inherit;
+	cursor: pointer;
+	font-size: 12px;
+}
+.bible-list { padding: 12px; overflow-y: auto; flex: 1; min-height: 0; }
+.bible-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+.bible-link { background: none; border: none; color: var(--accent, #8ab4f8); font: inherit; cursor: pointer; text-align: left; }
+.bible-muted, .bible-empty { color: var(--muted, #9aa0a6); font-size: 13px; }
+.bible-loading, .bible-error { padding: 16px 0; color: var(--muted, #9aa0a6); }
+.bible-error { color: #f2b8b5; }
+@media (max-width: 640px) {
+	.bible-columns.two { flex-direction: column; }
+	.bible-tools { display: inline-flex; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.bible-search { transition: none; }
+}
