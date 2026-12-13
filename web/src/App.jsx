@@ -44,6 +44,12 @@ const CUSTOM_PAGES = {};
 function CustomPage({ data, onOpen, controller }) {
 	const [viewing, setViewing] = useState(null);
 
+	// A page with one embedded link is that site: it fills the page, with no cards.
+	if (data.links.length === 1 && data.links[0].embed) {
+		const only = data.links[0];
+		return <EmbedFrame key={only.url} url={only.url} title={only.title} controller={controller} full />;
+	}
+
 	// An embedded link opens inside the page, like the chat does. A list link opens in a tab.
 	function open(l) {
 		if (l.embed) setViewing(l);
@@ -80,7 +86,7 @@ function CustomPage({ data, onOpen, controller }) {
 }
 
 // A site shown inside a built-in page. It loads through the same proxy as the browser tabs.
-function EmbedFrame({ url, title, controller }) {
+function EmbedFrame({ url, title, controller, full = false }) {
 	const ref = useRef(null);
 	const host = new URL(url).hostname;
 	const blocked = isBlockedHostname(host);
@@ -94,7 +100,7 @@ function EmbedFrame({ url, title, controller }) {
 	if (blocked) {
 		return <p className="custom-embed-blocked">{title}: {host} is blocked.</p>;
 	}
-	return <iframe ref={ref} title={title} className="custom-embed-frame custom-viewer-frame" />;
+	return <iframe ref={ref} title={title} className={"custom-embed-frame custom-viewer-frame" + (full ? " custom-embed-full" : "")} />;
 }
 
 const GLOBE = (
