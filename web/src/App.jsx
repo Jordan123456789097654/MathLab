@@ -351,8 +351,9 @@ export default function App() {
 	}, [activeTab?.url, tabs.activeId]);
 
 	useEffect(() => {
-		document.title = activeTab && activeTab.url ? `${activeTab.title} - MathLabOS` : `${NEW_TAB} - MathLabOS`;
-	}, [activeTab?.title, activeTab?.url]);
+		// The window title always says New Tab, so a site's own title never shows.
+		document.title = NEW_TAB;
+	}, []);
 
 	useEffect(() => applyTheme(stateRef.current.settings.theme), []);
 
