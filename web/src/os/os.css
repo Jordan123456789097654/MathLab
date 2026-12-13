@@ -1186,3 +1186,36 @@
 @media (max-width: 640px) {
 	.os-daily-verse { left: 16px; right: 16px; max-width: none; bottom: 16px; }
 }
+
+
+/* Admin: Blocked sites tab */
+.bs { display: flex; flex-direction: column; gap: 14px; padding: 4px 2px; }
+.bs-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 16px; }
+.bs-title { margin: 0 0 12px; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.bs-count { font-size: 11px; background: rgba(138,180,248,0.2); color: #8ab4f8; border-radius: 999px; padding: 1px 8px; }
+.bs-sub { margin: 0 0 10px; font-size: 13px; opacity: 0.75; }
+.bs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.bs-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; opacity: 0.95; }
+.bs-field > span { font-weight: 600; letter-spacing: 0.02em; }
+.bs-field input, .bs-field select, .bs-inline input {
+	padding: 9px 11px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14);
+	background: rgba(0,0,0,0.25); color: inherit; font: inherit; font-size: 13px; min-width: 0;
+}
+.bs-field input:focus, .bs-field select:focus, .bs-inline input:focus { outline: 2px solid #8ab4f8; outline-offset: 1px; }
+.bs-field select option { background: #1c1f26; }
+.bs-wide { grid-column: 1 / -1; }
+.bs-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+.bs-inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bs-inline input { flex: 1; min-width: 200px; max-width: 320px; }
+.bs-btn { padding: 9px 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.06); color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.bs-btn.primary { background: #8ab4f8; color: #0b0c10; border-color: transparent; font-weight: 600; }
+.bs-btn.small { padding: 5px 11px; font-size: 12px; }
+.bs-btn:disabled { opacity: 0.45; cursor: default; }
+.bs-btn:focus-visible { outline: 2px solid #8ab4f8; outline-offset: 2px; }
+.bs-error { color: #ff8a8a; font-size: 13px; margin: 10px 0 0; }
+.bs-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.bs-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.6; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.bs-table td { padding: 10px; border-bottom: 1px solid rgba(255,255,255,0.05); vertical-align: middle; }
+.bs-host { font-weight: 600; }
+.bs-pill { font-size: 11px; background: rgba(229,72,77,0.18); color: #ff9a9d; border-radius: 999px; padding: 2px 9px; }
+.bs-muted { opacity: 0.5; }

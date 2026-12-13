@@ -274,6 +274,8 @@ function CrashesTab() {
 
 // ── Blocked sites tab ─────────────────────────────────────────────
 
+const CATEGORIES = ["Adult content", "Gambling", "Gaming", "Social media", "Violence", "Malware", "Other"];
+
 function BlockedSitesTab() {
 	const [entries, setEntries] = useState(null);
 	const [hasCode, setHasCode] = useState(false);
@@ -282,8 +284,8 @@ function BlockedSitesTab() {
 	const [host, setHost] = useState("");
 	const [reason, setReason] = useState("");
 	const [policyName, setPolicyName] = useState("");
-	const [ruleType, setRuleType] = useState("");
-	const [category, setCategory] = useState("");
+	const [ruleType, setRuleType] = useState("Standard filtering");
+	const [category, setCategory] = useState(CATEGORIES[0]);
 	const [err, setErr] = useState("");
 
 	function load() {
@@ -305,8 +307,6 @@ function BlockedSitesTab() {
 			setHost("");
 			setReason("");
 			setPolicyName("");
-			setRuleType("");
-			setCategory("");
 			load();
 		} catch (ex) {
 			setErr(ex.message);
@@ -323,59 +323,89 @@ function BlockedSitesTab() {
 		}
 	}
 
+	async function saveCode(e) {
+		e.preventDefault();
+		setCodeMsg("");
+		try {
+			await api("POST", "/api/admin/blocklist/bypass-code", { code: newCode });
+			setNewCode("");
+			setCodeMsg("Saved. The code unblocks a site for everyone for 30 minutes.");
+			load();
+		} catch (ex) {
+			setCodeMsg(ex.message);
+		}
+	}
+
 	return (
-		<div>
-			<form onSubmit={add} className="os-adminOs-row" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-				<input value={host} onChange={(e) => setHost(e.target.value)} placeholder="example.com" aria-label="Domain to block" required />
-				<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason shown to users (optional)" aria-label="Reason" maxLength={120} style={{ flex: 1, minWidth: 200 }} />
-				<input value={policyName} onChange={(e) => setPolicyName(e.target.value)} placeholder="Policy name (e.g. School filtering)" aria-label="Policy name" maxLength={80} />
-				<input value={ruleType} onChange={(e) => setRuleType(e.target.value)} placeholder="Rule type (e.g. Standard filtering)" aria-label="Rule type" maxLength={80} />
-				<input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category (e.g. Adult content)" aria-label="Category" maxLength={80} />
-				<button type="submit">Block site</button>
-			</form>
-			{err && <p className="os-adminOs-error">{err}</p>}
-			<form
-				onSubmit={async (e) => {
-					e.preventDefault();
-					setCodeMsg("");
-					try {
-						await api("POST", "/api/admin/blocklist/bypass-code", { code: newCode });
-						setNewCode("");
-						setCodeMsg("Bypass code saved. Anyone with it can unblock a blocked site for 30 minutes.");
-						load();
-					} catch (ex) {
-						setCodeMsg(ex.message);
-					}
-				}}
-				style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}
-			>
-				<strong>Bypass code</strong>
-				<span>{hasCode ? "A code is set." : "No code set yet."}</span>
-				<input type="password" value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="New code (6+ characters)" aria-label="New bypass code" autoComplete="new-password" minLength={6} />
-				<button type="submit" disabled={newCode.length < 6}>Save code</button>
-				{codeMsg && <span role="status">{codeMsg}</span>}
-			</form>
-			{!entries ? <p className="os-adminOs-loading">Loading…</p> : entries.length === 0 ? (
-				<p className="os-adminOs-empty">No sites added yet. The built-in list still applies.</p>
-			) : (
-				<table className="os-adminOs-table">
-					<thead><tr><th>Domain</th><th>Policy</th><th>Rule</th><th>Category</th><th>Reason</th><th>Added by</th><th>When</th><th></th></tr></thead>
-					<tbody>
-						{entries.map((en) => (
-							<tr key={en.host}>
-								<td>{en.host}</td>
-								<td>{en.policyName || "MathLab blocklist"}</td>
-								<td>{en.ruleType || "Standard filtering"}</td>
-								<td>{en.category || ""}</td>
-								<td>{en.reason}</td>
-								<td>{en.addedBy}</td>
-								<td>{timeAgo(en.addedAt)}</td>
-								<td><button type="button" onClick={() => remove(en.host)} aria-label={"Unblock " + en.host}>Unblock</button></td>
-							</tr>
-						))}
-					</tbody>
-				</table>
-			)}
+		<div className="bs">
+			<section className="bs-card">
+				<h3 className="bs-title">Block a site</h3>
+				<form onSubmit={add} className="bs-grid">
+					<label className="bs-field">
+						<span>Domain</span>
+						<input value={host} onChange={(e) => setHost(e.target.value)} placeholder="example.com" required />
+					</label>
+					<label className="bs-field">
+						<span>Category</span>
+						<select value={category} onChange={(e) => setCategory(e.target.value)}>
+							{CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+						</select>
+					</label>
+					<label className="bs-field">
+						<span>Policy name</span>
+						<input value={policyName} onChange={(e) => setPolicyName(e.target.value)} placeholder="e.g. School filtering" maxLength={80} />
+					</label>
+					<label className="bs-field">
+						<span>Rule type</span>
+						<input value={ruleType} onChange={(e) => setRuleType(e.target.value)} placeholder="e.g. Standard filtering" maxLength={80} />
+					</label>
+					<label className="bs-field bs-wide">
+						<span>Reason shown to users</span>
+						<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional. Leave blank for the default." maxLength={120} />
+					</label>
+					<div className="bs-actions">
+						<button type="submit" className="bs-btn primary">Block site</button>
+					</div>
+				</form>
+				{err && <p className="bs-error" role="alert">{err}</p>}
+			</section>
+
+			<section className="bs-card">
+				<h3 className="bs-title">Bypass code</h3>
+				<p className="bs-sub">
+					{hasCode ? "A code is set. Users can enter it on a blocked screen to open the site for 30 minutes." : "No code is set yet. Users cannot unblock a site until you set one."}
+				</p>
+				<form onSubmit={saveCode} className="bs-inline">
+					<input type="password" value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="New code (6+ characters)" aria-label="New bypass code" autoComplete="new-password" minLength={6} />
+					<button type="submit" className="bs-btn" disabled={newCode.length < 6}>{hasCode ? "Change code" : "Save code"}</button>
+				</form>
+				{codeMsg && <p className="bs-sub" role="status">{codeMsg}</p>}
+			</section>
+
+			<section className="bs-card">
+				<h3 className="bs-title">Blocked by admins {entries ? <span className="bs-count">{entries.length}</span> : null}</h3>
+				{!entries ? <p className="bs-sub">Loading…</p> : entries.length === 0 ? (
+					<p className="bs-sub">No sites added yet. The built-in list still applies.</p>
+				) : (
+					<table className="bs-table">
+						<thead><tr><th>Domain</th><th>Category</th><th>Policy</th><th>Rule</th><th>Reason</th><th>Added by</th><th>When</th><th></th></tr></thead>
+						<tbody>
+							{entries.map((en) => (
+								<tr key={en.host}>
+									<td className="bs-host">{en.host}</td>
+									<td>{en.category ? <span className="bs-pill">{en.category}</span> : <span className="bs-muted">None</span>}</td>
+									<td>{en.policyName || "MathLab blocklist"}</td>
+									<td>{en.ruleType || "Standard filtering"}</td>
+									<td>{en.reason}</td>
+									<td>{en.addedBy}</td>
+									<td>{timeAgo(en.addedAt)}</td>
+									<td><button type="button" className="bs-btn small" onClick={() => remove(en.host)} aria-label={"Unblock " + en.host}>Unblock</button></td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				)}
+			</section>
 		</div>
 	);
 }
