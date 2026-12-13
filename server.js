@@ -17,6 +17,7 @@ import net from "node:net";
 import { fileURLToPath } from "node:url";
 import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { BLOCKED_HOSTNAME_PATTERNS } from "./web/src/lib/blockedSites.js";
+import { handle as handleBible } from "./server/bible.js";
 
 // Refuse connections to blocked sites (adult sites etc). Checked on every Wisp stream.
 wisp.options.hostname_blacklist = BLOCKED_HOSTNAME_PATTERNS;
@@ -575,6 +576,11 @@ async function handleApi(req, res, pathname) {
 
 	const ip = clientIp(req);
 	const url = new URL(req.url, "http://x");
+
+	if (pathname.startsWith("/api/bible")) {
+		const handled = await handleBible(req, res, url, sendJson);
+		if (handled) return;
+	}
 
 	if (pathname.startsWith("/api/chat")) {
 		const handled = await chat.handle(req, res, pathname, body);

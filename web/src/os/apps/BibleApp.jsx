@@ -4,10 +4,12 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Icon } from "../../components/Icons.jsx";
 import "./bible.css";
 
+// kjv and nkjv come from api.bible (through our server). web and bbe come from bible-api.com (free, no key).
 export const BIBLE_VERSIONS = [
-	{ id: "kjv", name: "King James Version (KJV)" },
-	{ id: "web", name: "World English Bible (WEB)" },
-	{ id: "bbe", name: "Bible in Basic English (BBE)" },
+	{ id: "nkjv", name: "New King James Version (NKJV)", source: "api" },
+	{ id: "kjv", name: "King James Version, 400th Anniversary (KJV)", source: "api" },
+	{ id: "web", name: "World English Bible (WEB)", source: "free" },
+	{ id: "bbe", name: "Bible in Basic English (BBE)", source: "free" },
 ];
 
 // Book name, number of chapters, in canonical order.
@@ -68,6 +70,13 @@ export function planForDay(day) {
 }
 
 async function fetchChapter(book, chapter, version) {
+	const source = BIBLE_VERSIONS.find((v) => v.id === version)?.source;
+	if (source === "api") {
+		const res = await fetch(`/api/bible/chapter?version=${version}&book=${encodeURIComponent(book)}&chapter=${chapter}`);
+		const data = await res.json().catch(() => ({}));
+		if (!res.ok) throw new Error(data.error || "Could not load that chapter.");
+		return data.verses || [];
+	}
 	const res = await fetch(`https://bible-api.com/${encodeURIComponent(book + " " + chapter)}?translation=${version}`);
 	if (!res.ok) throw new Error("Could not load that chapter. Check your connection and try again.");
 	const data = await res.json();
@@ -280,6 +289,7 @@ export default function BibleApp({ windowId, props, defaultVersion = "kjv" }) {
 }
 
 // One app per translation, as requested. Each opens the same reader preset to that version.
+export function BibleNKJVApp(props) { return <BibleApp {...props} defaultVersion="nkjv" />; }
 export function BibleKJVApp(props) { return <BibleApp {...props} defaultVersion="kjv" />; }
 export function BibleWEBApp(props) { return <BibleApp {...props} defaultVersion="web" />; }
 export function BibleBBEApp(props) { return <BibleApp {...props} defaultVersion="bbe" />; }

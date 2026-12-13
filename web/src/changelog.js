@@ -4,10 +4,10 @@ export const CHANGELOG = [
 		version: "1.6",
 		date: "2026-12-13",
 		changes: [
-			"New Bible app, in three versions: Bible (KJV), Bible (WEB) and Bible (BBE). Each version can also be switched inside the app.",
+			"New Bible app, with four versions: Bible (NKJV), Bible (KJV), Bible (WEB) and Bible (BBE). Each version can also be switched inside the app.",
 			"Bible: go to a passage such as 'John 3:16', move between chapters, and compare two versions side by side.",
 			"Bible: highlight and bookmark verses, and keep a daily reading plan with progress. Highlights and bookmarks are saved on this device.",
-			"Bible: the text comes from public domain translations. Keyword search is not included yet.",
+			"Bible: the New King James Version (NKJV) and King James 400th Anniversary (KJV) come from api.bible. WEB and BBE are public domain. Keyword search is not included yet.",
 		],
 	},
 	{

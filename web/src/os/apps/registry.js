@@ -4,7 +4,7 @@ import AppRunner from "./AppRunner.jsx";
 import AdminOsApp from "./AdminOsApp.jsx";
 import AdminTerminalApp from "./AdminTerminalApp.jsx";
 import BrowserApp from "./BrowserApp.jsx";
-import { BibleKJVApp, BibleWEBApp, BibleBBEApp } from "./BibleApp.jsx";
+import { BibleNKJVApp, BibleKJVApp, BibleWEBApp, BibleBBEApp } from "./BibleApp.jsx";
 import CalculatorApp from "./CalculatorApp.jsx";
 import CameraApp from "./CameraApp.jsx";
 import ChatApp from "./ChatApp.jsx";
@@ -52,6 +52,7 @@ import "./comingSoon.css";
 
 export const APPS = [
 	{ id: "browser", title: "Browser", icon: "globe", component: BrowserApp, pinned: true, launcher: true },
+	{ id: "bible-nkjv", title: "Bible (NKJV)", icon: "book", component: BibleNKJVApp, pinned: false, launcher: true },
 	{ id: "bible-kjv", title: "Bible (KJV)", icon: "book", component: BibleKJVApp, pinned: false, launcher: true },
 	{ id: "bible-web", title: "Bible (WEB)", icon: "book", component: BibleWEBApp, pinned: false, launcher: true },
 	{ id: "bible-bbe", title: "Bible (BBE)", icon: "book", component: BibleBBEApp, pinned: false, launcher: true },
