@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { Icon } from "../icons/OsIcon.jsx";
 import "./vsstudio.css";
 
 const LANGUAGES = ["JavaScript", "HTML", "CSS", "Python"];
@@ -331,7 +332,7 @@ export default function VsStudioApp({ windowId, props }) {
 						onClick={handleRun}
 						disabled={pyLoading}
 					>
-						{pyLoading ? "Loading…" : "▶ Run"}
+						{pyLoading ? "Loading…" : <><Icon name="play" size={14} /> Run</>}
 					</button>
 				)}
 				{isRunning && (
@@ -339,7 +340,7 @@ export default function VsStudioApp({ windowId, props }) {
 						className="os-vsstudio-btn os-vsstudio-btn--stop"
 						onClick={handleStop}
 					>
-						■ Stop
+						<Icon name="stop" size={14} /> Stop
 					</button>
 				)}
 				{statusMsg && (
@@ -409,7 +410,7 @@ export default function VsStudioApp({ windowId, props }) {
 					{output.length > 0 && (
 						<span className="os-vsstudio-output-badge">{output.length}</span>
 					)}
-					<span className="os-vsstudio-output-toggle">{outputOpen ? "▼" : "▲"}</span>
+					<span className="os-vsstudio-output-toggle">{outputOpen ? <Icon name="arrowDown" size={14} /> : <Icon name="arrowUp" size={14} />}</span>
 					{outputOpen && output.length > 0 && (
 						<button
 							className="os-vsstudio-btn os-vsstudio-btn--clear"
@@ -471,9 +472,7 @@ export default function VsStudioApp({ windowId, props }) {
 								className="os-vsstudio-btn"
 								aria-label="Close"
 								onClick={() => setOpenDialog(false)}
-							>
-								✕
-							</button>
+							><Icon name="close" size={14} /></button>
 						</div>
 						<div className="os-vsstudio-dialog-list">
 							{fileListLoading && (

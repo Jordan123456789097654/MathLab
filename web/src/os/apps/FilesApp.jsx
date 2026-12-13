@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { Icon } from "../icons/OsIcon.jsx";
 import "./files.css";
 
 // ---- Helpers ----------------------------------------------------------------
@@ -17,14 +18,14 @@ function formatDate(ts) {
 }
 
 function fileIcon(item) {
-	if (item.type === "folder") return "📁";
+	if (item.type === "folder") return <Icon name="folder" size={20} />;
 	const m = item.mime ?? "";
-	if (m.startsWith("image/")) return "🖼️";
-	if (m.startsWith("video/")) return "🎬";
-	if (m.startsWith("audio/")) return "🎵";
-	if (m === "application/pdf") return "📄";
-	if (m.startsWith("text/") || m === "application/json" || m === "application/javascript") return "📝";
-	return "📎";
+	if (m.startsWith("image/")) return <Icon name="image" size={20} />;
+	if (m.startsWith("video/")) return <Icon name="video" size={20} />;
+	if (m.startsWith("audio/")) return <Icon name="music" size={20} />;
+	if (m === "application/pdf") return <Icon name="file" size={20} />;
+	if (m.startsWith("text/") || m === "application/json" || m === "application/javascript") return <Icon name="fileText" size={20} />;
+	return <Icon name="attach" size={20} />;
 }
 
 function sortItems(items, sortBy, sortDir) {
@@ -75,7 +76,7 @@ function Dialog({ title, onClose, children }) {
 			<div className="os-files-dialog" role="dialog" aria-modal="true" aria-label={title}>
 				<div className="os-files-dialog-header">
 					<span className="os-files-dialog-title">{title}</span>
-					<button className="os-files-dialog-close" onClick={onClose} aria-label="Close">✕</button>
+					<button className="os-files-dialog-close" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button>
 				</div>
 				<div className="os-files-dialog-body">{children}</div>
 			</div>
@@ -650,7 +651,7 @@ export default function FilesApp({ windowId, props }) {
 
 	function sortArrow(col) {
 		if (sortBy !== col) return null;
-		return sortDir === "asc" ? " ▲" : " ▼";
+		return sortDir === "asc" ? <Icon name="arrowUp" size={12} /> : <Icon name="arrowDown" size={12} />;
 	}
 
 	// ---- Derived list ----
@@ -756,25 +757,19 @@ export default function FilesApp({ windowId, props }) {
 						onClick={() => setShowTrash((v) => !v)}
 						title={showTrash ? "Back to files" : "Trash"}
 						aria-label={showTrash ? "Back to files" : "Trash"}
-					>
-						🗑
-					</button>
+					><Icon name="trash" size={18} /></button>
 					<button
 						className={"os-files-view-btn" + (view === "grid" ? " active" : "")}
 						onClick={() => setView("grid")}
 						title="Grid view"
 						aria-label="Grid view"
-					>
-						⊞
-					</button>
+					><Icon name="grid" size={16} /></button>
 					<button
 						className={"os-files-view-btn" + (view === "list" ? " active" : "")}
 						onClick={() => setView("list")}
 						title="List view"
 						aria-label="List view"
-					>
-						≡
-					</button>
+					><Icon name="list" size={16} /></button>
 				</div>
 			</div>
 
@@ -790,9 +785,7 @@ export default function FilesApp({ windowId, props }) {
 						className="os-files-banner-close"
 						onClick={() => setError(null)}
 						aria-label="Dismiss error"
-					>
-						✕
-					</button>
+					><Icon name="close" size={16} /></button>
 				</div>
 			)}
 

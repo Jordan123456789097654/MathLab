@@ -115,8 +115,8 @@ function Passage({ version, book, chapter, highlights, bookmarks, onToggleHighli
 						{v.verse > 0 && <sup className="bible-num">{v.verse}</sup>}
 						{v.text}
 						<span className="bible-tools">
-							<button type="button" className="bible-mini" aria-pressed={highlighted} onClick={() => onToggleHighlight(key)} title="Highlight">✎</button>
-							<button type="button" className="bible-mini" aria-pressed={marked} onClick={() => onToggleBookmark(key)} title="Bookmark">{marked ? "★" : "☆"}</button>
+							<button type="button" className="bible-mini" aria-pressed={highlighted} onClick={() => onToggleHighlight(key)} title="Highlight"><Icon name="pencil" size={14} /></button>
+							<button type="button" className="bible-mini" aria-pressed={marked} onClick={() => onToggleBookmark(key)} title="Bookmark"><Icon name={marked ? "starFilled" : "starOutline"} size={14} /></button>
 						</span>
 					</p>
 				);

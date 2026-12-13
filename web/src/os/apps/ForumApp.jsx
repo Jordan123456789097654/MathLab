@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { Icon } from "../icons/OsIcon.jsx";
 import "./forum.css";
 
 const API = "/api/forum";
@@ -277,7 +278,7 @@ export default function ForumApp({ windowId, props }) {
 			{error && (
 				<div className="os-forum-banner os-forum-banner-error" role="alert">
 					{error}
-					<button className="os-forum-dismiss-btn" onClick={() => setError(null)} aria-label="Dismiss">✕</button>
+					<button className="os-forum-dismiss-btn" onClick={() => setError(null)} aria-label="Dismiss"><Icon name="close" size={16} /></button>
 				</div>
 			)}
 
@@ -309,7 +310,7 @@ export default function ForumApp({ windowId, props }) {
 								<li key={t.id} className={"os-forum-topic-item" + (t.hidden ? " os-forum-dimmed" : "")}>
 									<div className="os-forum-topic-row">
 										<button className="os-forum-topic-title-btn" onClick={() => openTopic(t)}>
-											{t.locked && <span className="os-forum-badge" title="Locked">🔒</span>}
+											{t.locked && <span className="os-forum-badge" title="Locked"><Icon name="lock" size={14} /></span>}
 											{t.hidden && <span className="os-forum-badge os-forum-badge-warn">hidden</span>}
 											{t.title}
 										</button>

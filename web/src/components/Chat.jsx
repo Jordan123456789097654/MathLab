@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, timeAgo } from "../lib/api.js";
+import { Icon } from "./Icons.jsx";
 
 const QUICK_EMOJI = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
 const EMOJI_PICKER = [
@@ -451,7 +452,7 @@ export default function Chat({ account, onSignIn }) {
 
 				{pinned.length > 0 && (
 					<div className="chat-pinned">
-						📌 {pinned.length} pinned: {(pinned[pinned.length - 1].text || "").slice(0, 80)}
+						<Icon name="pin" size={14} /> {pinned.length} pinned: {(pinned[pinned.length - 1].text || "").slice(0, 80)}
 					</div>
 				)}
 
@@ -509,15 +510,15 @@ export default function Chat({ account, onSignIn }) {
 						{replyTo && (
 							<div className="reply-bar">
 								Replying to <strong>{replyTo.author}</strong>
-								<button type="button" className="text" onClick={() => setReplyTo(null)}>✕</button>
+								<button type="button" className="text" onClick={() => setReplyTo(null)}><Icon name="close" size={14} /></button>
 							</div>
 						)}
 						{pendingFiles.length > 0 && (
 							<div className="pending-files">
 								{pendingFiles.map((f) => (
 									<span key={f.id} className="pending-chip">
-										{f.kind === "voice" ? "🎙 Voice message" : "📎 " + f.name}
-										<button type="button" className="text" onClick={() => setPendingFiles((l) => l.filter((x) => x.id !== f.id))}>✕</button>
+										{f.kind === "voice" ? <><Icon name="mic" size={14} /> Voice message</> : <><Icon name="attach" size={14} /> {f.name}</>}
+										<button type="button" className="text" onClick={() => setPendingFiles((l) => l.filter((x) => x.id !== f.id))}><Icon name="close" size={14} /></button>
 									</span>
 								))}
 							</div>
@@ -541,11 +542,9 @@ export default function Chat({ account, onSignIn }) {
 								onClick={() => setShowEmojiPicker((v) => !v)}
 								disabled={!!recording}
 							>
-								😊
+								<Icon name="emoji" size={18} />
 							</button>
-							<button type="button" className="icon-btn" title="Attach a file (images, video, PDF)" onClick={() => fileRef.current?.click()} disabled={uploading || !!recording}>
-								📎
-							</button>
+							<button type="button" className="icon-btn" title="Attach a file (images, video, PDF)" onClick={() => fileRef.current?.click()} disabled={uploading || !!recording}><Icon name="attach" size={18} /></button>
 							<input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime,application/pdf" onChange={onPickFile} hidden />
 							<textarea
 								ref={textareaRef}
@@ -569,9 +568,7 @@ export default function Chat({ account, onSignIn }) {
 							{recording ? (
 								<button type="button" className="button danger" onClick={stopVoice}>Stop and send</button>
 							) : (
-								<button type="button" className="icon-btn" title="Record a voice message (up to 2 minutes)" onClick={startVoice} disabled={uploading}>
-									🎙
-								</button>
+								<button type="button" className="icon-btn" title="Record a voice message (up to 2 minutes)" onClick={startVoice} disabled={uploading}><Icon name="mic" size={18} /></button>
 							)}
 							<button className="primary" type="submit" disabled={(!text.trim() && pendingFiles.length === 0) || uploading}>
 								{uploading ? "Uploading…" : "Send"}
@@ -685,7 +682,7 @@ export function Attachment({ a }) {
 	if (a.kind === "voice") return <audio className="att-voice" src={fileUrl(a)} controls preload="metadata" />;
 	return (
 		<a className="att-file" href={fileUrl(a)} target="_blank" rel="noreferrer noopener">
-			📄 {a.name} <span className="muted">({Math.round(a.size / 1024)} KB)</span>
+			<Icon name="file" size={14} /> {a.name} <span className="muted">({Math.round(a.size / 1024)} KB)</span>
 		</a>
 	);
 }
@@ -746,7 +743,7 @@ function Message({ m, me, isMod, editing, grouped, editText, setEditText, onStar
 						{!mine && <strong style={{ color: colorFor(m.author) }}>{m.author}</strong>}
 						<span className="time">{new Date(m.createdAt).toLocaleString([], { hour: "2-digit", minute: "2-digit" })}</span>
 						{m.editedAt && <span className="edited">(edited)</span>}
-						{m.pinned && <span className="pin-tag">📌</span>}
+						{m.pinned && <span className="pin-tag"><Icon name="pin" size={14} /></span>}
 						{m.hidden && <span className="hidden-tag">hidden (mods)</span>}
 					</div>
 				)}
@@ -807,12 +804,12 @@ function Message({ m, me, isMod, editing, grouped, editText, setEditText, onStar
 				{QUICK_EMOJI.map((e) => (
 					<button key={e} title={"React " + e} onClick={() => onReact(e)}>{e}</button>
 				))}
-				{me && <button title="Reply" onClick={onReply}>↩</button>}
-				{mine && <button title="Edit" onClick={onStartEdit}>✎</button>}
-				{(mine || isMod) && <button title="Delete" onClick={onDelete}>🗑</button>}
-				{(mine || isMod) && <button title={m.pinned ? "Unpin" : "Pin"} onClick={onPin}>📌</button>}
-				{isMod && <button title="Mute author" onClick={onMute}>🔇</button>}
-				<button title="Report" onClick={onReport}>⚑</button>
+				{me && <button title="Reply" onClick={onReply}><Icon name="reply" size={16} /></button>}
+				{mine && <button title="Edit" onClick={onStartEdit}><Icon name="pencil" size={16} /></button>}
+				{(mine || isMod) && <button title="Delete" onClick={onDelete}><Icon name="trash" size={16} /></button>}
+				{(mine || isMod) && <button title={m.pinned ? "Unpin" : "Pin"} onClick={onPin}><Icon name="pin" size={16} /></button>}
+				{isMod && <button title="Mute author" onClick={onMute}><Icon name="mute" size={16} /></button>}
+				<button title="Report" onClick={onReport}><Icon name="flag" size={16} /></button>
 			</div>
 		</div>
 	);

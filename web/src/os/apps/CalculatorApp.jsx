@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { Icon } from "../icons/OsIcon.jsx";
 import { evaluate, convertUnit, UNIT_GROUPS } from "./expression.js";
 import "./calc-clock.css";
 
@@ -10,7 +11,7 @@ const KEYPAD = [
 	{ label: "C",   val: "C",          cls: "os-calc-btn-clear" },
 	{ label: "(",   val: "(" },
 	{ label: ")",   val: ")" },
-	{ label: "⌫",  val: "BACKSPACE" },
+	{ label: <Icon name="backspace" size={16} />, val: "BACKSPACE" },
 	{ label: "7",   val: "7" },
 	{ label: "8",   val: "8" },
 	{ label: "9",   val: "9" },
@@ -231,7 +232,7 @@ export default function CalculatorApp({ windowId, props }) {
 						<div className="os-calc-keypad">
 							{KEYPAD.map((btn) => (
 								<button
-									key={btn.label}
+									key={btn.val}
 									className={`os-calc-btn${btn.cls ? ` ${btn.cls}` : ""}`}
 									onClick={() => handleKey(btn.val)}
 								>

@@ -142,7 +142,7 @@ function Attachment({ file }) {
 	}
 	return (
 		<a className="c2-attach-file" href={fileUrl(id)} target="_blank" rel="noreferrer">
-			📎 {name}
+			<Icon name="attach" size={14} /> {name}
 		</a>
 	);
 }
@@ -234,7 +234,7 @@ function Message({
 							</span>
 						)}
 						<span className="c2-msg-time">{formatTime(msg.createdAt)}</span>
-						{msg.pinned && <span className="c2-msg-pinned-badge" title="Pinned">📌</span>}
+						{msg.pinned && <span className="c2-msg-pinned-badge" title="Pinned"><Icon name="pin" size={14} /></span>}
 					</div>
 				)}
 

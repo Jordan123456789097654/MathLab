@@ -236,7 +236,7 @@ function Detail({ appId, installed, onChange, onBack, onOpenApp }) {
 function BackButton({ onBack }) {
 	return (
 		<button className="st-back" onClick={onBack}>
-			<span aria-hidden="true">←</span> Back
+			<Icon name="back" size={16} /> Back
 		</button>
 	);
 }

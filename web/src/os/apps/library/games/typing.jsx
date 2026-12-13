@@ -216,7 +216,7 @@ export default function TypingGame({ windowId, props }) {
 							<div className="typ-results-wpm-label">words per minute</div>
 						</div>
 						{isNewBest && (
-							<div className="typ-results-new-best">★ New best!</div>
+							<div className="typ-results-new-best"><Icon name="starFilled" size={16} /> New best!</div>
 						)}
 						<div className="typ-results-grid">
 							<div className="typ-results-cell">

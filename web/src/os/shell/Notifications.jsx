@@ -2,6 +2,7 @@
 // Exports: NotificationsProvider, useNotifications, NotificationsPanel
 
 import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from "react";
+import { Icon } from "../icons/OsIcon.jsx";
 import "./notifications.css";
 
 const SHELL_KEY = "mathlabos-shell-v1";
@@ -134,7 +135,7 @@ export function NotificationsProvider({ children }) {
 								className="os-toast-dismiss"
 								onClick={() => dismissToast(t.id)}
 								aria-label="Dismiss notification"
-							>✕</button>
+							><Icon name="close" size={14} /></button>
 						</div>
 					))}
 				</div>
@@ -195,9 +196,7 @@ export function NotificationsPanel({ onClose }) {
 						</button>
 					)}
 				</div>
-				<button className="os-notifications-close" onClick={onClose} aria-label="Close notifications">
-					✕
-				</button>
+				<button className="os-notifications-close" onClick={onClose} aria-label="Close notifications"><Icon name="close" size={16} /></button>
 			</div>
 
 			{items.length === 0 ? (
@@ -229,7 +228,7 @@ export function NotificationsPanel({ onClose }) {
 											className="os-notification-dismiss"
 											onClick={() => dismissOne(n.id)}
 											aria-label="Dismiss"
-										>✕</button>
+										><Icon name="close" size={14} /></button>
 									</li>
 								))}
 							</ul>

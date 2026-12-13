@@ -166,7 +166,7 @@ export default function App() {
 		setMenu({
 			x: Math.max(8, window.innerWidth / 2 - 160),
 			y: 90,
-			items: tabs.tabs.map((t) => ({ label: (t.pinned ? "📌 " : "") + (t.title || t.url || "New tab"), run: () => dispatch({ type: "activate", id: t.id }) })),
+			items: tabs.tabs.map((t) => ({ label: t.pinned ? <><Icon name="pin" size={12} /> {t.title || t.url || "New tab"}</> : (t.title || t.url || "New tab"), run: () => dispatch({ type: "activate", id: t.id }) })),
 		});
 	}
 	const [account, setAccount] = useState(null);

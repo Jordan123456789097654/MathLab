@@ -92,7 +92,7 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 							: <span style={{ color }}>{initials}</span>
 						}
 					</div>
-					<div className="c2-profile-avatar-change">✎</div>
+					<div className="c2-profile-avatar-change"><Icon name="pencil" size={16} /></div>
 				</div>
 				<input
 					ref={avatarInputRef}

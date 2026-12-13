@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { Icon } from "../icons/OsIcon.jsx";
 import "./photos.css";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -220,7 +221,7 @@ export default function PhotosApp({ windowId, props }) {
 						onClick={closeViewer}
 						aria-label="Back to gallery"
 					>
-						← Gallery
+						<Icon name="back" size={16} /> Gallery
 					</button>
 					<span className="os-photos-viewer-name">{item ? item.name : ""}</span>
 					<div className="os-photos-viewer-btns">
@@ -316,7 +317,7 @@ export default function PhotosApp({ windowId, props }) {
 										) : (
 											<div className="os-photos-tile-placeholder" aria-hidden="true" />
 										)}
-										<span className="os-photos-tile-play" aria-hidden="true">▶</span>
+										<span className="os-photos-tile-play" aria-hidden="true"><Icon name="play" size={20} /></span>
 									</>
 								) : (
 									url ? (

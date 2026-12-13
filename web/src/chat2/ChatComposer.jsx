@@ -307,9 +307,9 @@ export default function ChatComposer({
 				<div className="c2-pending-files">
 					{pendingFiles.map((p) => (
 						<div key={p.key} className="c2-pending-file">
-							{p.uploading && "⏳ "}
-							{p.error ? <span style={{ color: "#ed4245" }}>❌ {p.error}</span> : p.name}
-							<button onClick={() => removePending(p.key)} title="Remove">×</button>
+							{p.uploading && <Icon name="reload" size={12} />}
+							{p.error ? <span style={{ color: "#ed4245" }}><Icon name="close" size={12} /> {p.error}</span> : p.name}
+							<button onClick={() => removePending(p.key)} title="Remove"><Icon name="close" size={12} /></button>
 						</div>
 					))}
 				</div>
@@ -351,9 +351,7 @@ export default function ChatComposer({
 				<button className="c2-toolbar-btn" title="Link" onClick={() => {
 					const url = window.prompt("URL:");
 					if (url) insertFormatting("[", `](${url})`);
-				}}>
-					🔗
-				</button>
+				}}><Icon name="link" size={16} /></button>
 			</div>
 
 			{/* Recording state */}
@@ -425,25 +423,19 @@ export default function ChatComposer({
 						className="c2-composer-action"
 						title="Emoji"
 						onClick={() => setShowEmoji((v) => !v)}
-					>
-						😊
-					</button>
+					><Icon name="emoji" size={18} /></button>
 
 					<button
 						className="c2-composer-action"
 						title="Attach file"
 						onClick={() => fileInputRef.current?.click()}
-					>
-						📎
-					</button>
+					><Icon name="attach" size={18} /></button>
 
 					<button
 						className="c2-composer-action"
 						title="Voice message"
 						onClick={startRecording}
-					>
-						🎙️
-					</button>
+					><Icon name="mic" size={18} /></button>
 
 					<input
 						ref={fileInputRef}

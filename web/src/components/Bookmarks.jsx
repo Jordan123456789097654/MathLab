@@ -139,9 +139,7 @@ export function BookmarkManager({ state, onChange, setStatus, onOpen }) {
 								setEditing(editing === index ? null : index);
 								setEditTitle(b.title || "");
 							}}
-						>
-							✏️
-						</button>
+						><Icon name="pencil" size={14} /></button>
 						<select
 							value={b.folder || ""}
 							onChange={(e) => onChange((draft) => (draft.bookmarks[index].folder = e.target.value))}
@@ -180,7 +178,7 @@ export function BookmarkBar({ bookmarks, showBookmarks, onOpen, chatUnread, chat
 			{showBookmarks && folders.map((folder) => (
 				<div key={folder} className="bookmark-folder">
 					<button className="bookmark" onClick={() => setOpenFolder(openFolder === folder ? null : folder)}>
-						📁 {folder}
+						<Icon name="folder" size={16} /> {folder}
 					</button>
 					{openFolder === folder && (
 						<div className="bookmark-menu" onMouseLeave={() => setOpenFolder(null)}>

@@ -301,7 +301,7 @@ export default function SnakeGame({ windowId, props }) {
 						aria-label={state === "paused" ? "Resume" : "Pause"}
 						title={state === "paused" ? "Resume (P)" : "Pause (P)"}
 					>
-						{state === "paused" ? "▶" : "⏸"}
+						{state === "paused" ? <Icon name="play" size={18} /> : <Icon name="pause" size={18} />}
 					</button>
 				)}
 			</div>
@@ -327,7 +327,7 @@ export default function SnakeGame({ windowId, props }) {
 							<div className="snk-overlay-icon">💀</div>
 						)}
 						{state === "paused" && (
-							<div className="snk-overlay-icon">⏸</div>
+							<div className="snk-overlay-icon"><Icon name="pause" size={32} /></div>
 						)}
 						<div className={`os-game-overlay-title${state === "dead" ? " snk-gameover-title" : ""}`}>
 							{state === "idle" ? "Snake" : state === "dead" ? "Game Over" : "Paused"}
@@ -364,10 +364,10 @@ export default function SnakeGame({ windowId, props }) {
 			{/* Direction pad for mouse / touch */}
 			<div className="snk-dpad">
 				<div className="snk-dpad-row">
-					<button className="snk-dpad-btn" onClick={() => steer("UP")} aria-label="Up">▲</button>
+					<button className="snk-dpad-btn" onClick={() => steer("UP")} aria-label="Up"><Icon name="arrowUp" size={18} /></button>
 				</div>
 				<div className="snk-dpad-row">
-					<button className="snk-dpad-btn" onClick={() => steer("LEFT")} aria-label="Left">◀</button>
+					<button className="snk-dpad-btn" onClick={() => steer("LEFT")} aria-label="Left"><Icon name="arrowLeft" size={18} /></button>
 					<button
 						className="snk-dpad-btn snk-dpad-center"
 						onClick={() => {
@@ -377,12 +377,12 @@ export default function SnakeGame({ windowId, props }) {
 						}}
 						aria-label={state === "paused" ? "Resume" : state === "running" ? "Pause" : "Start"}
 					>
-						{state === "running" ? "⏸" : "▶"}
+						{state === "running" ? <Icon name="pause" size={18} /> : <Icon name="play" size={18} />}
 					</button>
-					<button className="snk-dpad-btn" onClick={() => steer("RIGHT")} aria-label="Right">▶</button>
+					<button className="snk-dpad-btn" onClick={() => steer("RIGHT")} aria-label="Right"><Icon name="arrowRight" size={18} /></button>
 				</div>
 				<div className="snk-dpad-row">
-					<button className="snk-dpad-btn" onClick={() => steer("DOWN")} aria-label="Down">▼</button>
+					<button className="snk-dpad-btn" onClick={() => steer("DOWN")} aria-label="Down"><Icon name="arrowDown" size={18} /></button>
 				</div>
 			</div>
 		</div>

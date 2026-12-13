@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, timeAgo } from "../lib/api.js";
 import { renderMarkdown, Attachment } from "./Chat.jsx";
+import { Icon } from "./Icons.jsx";
 
 const QUICK_EMOJI = ["👍", "❤️", "😂", "😮"];
 const VOICE_SECONDS = 120;
@@ -418,7 +419,7 @@ export default function DirectMessages({ account }) {
 											{QUICK_EMOJI.map((e) => (
 												<button key={e} title={"React " + e} onClick={() => act(() => api("POST", `/api/dm/message/${m.id}/react`, { emoji: e }))}>{e}</button>
 											))}
-											<button title="Reply" onClick={() => setReplyTo(m)}>↩</button>
+											<button title="Reply" onClick={() => setReplyTo(m)}><Icon name="reply" size={16} /></button>
 											{mine && (
 												<button
 													title="Edit"
@@ -426,14 +427,12 @@ export default function DirectMessages({ account }) {
 														setEditing(m.id);
 														setEditText(m.text || "");
 													}}
-												>
-													✎
-												</button>
+												><Icon name="pencil" size={16} /></button>
 											)}
 											{mine && (
-												<button title="Delete" onClick={() => confirm("Delete this message?") && act(() => api("DELETE", `/api/dm/message/${m.id}`))}>🗑</button>
+												<button title="Delete" onClick={() => confirm("Delete this message?") && act(() => api("DELETE", `/api/dm/message/${m.id}`))}><Icon name="trash" size={16} /></button>
 											)}
-											{!mine && <button title="Report" onClick={() => report(m.id)}>⚑</button>}
+											{!mine && <button title="Report" onClick={() => report(m.id)}><Icon name="flag" size={16} /></button>}
 										</div>
 									</div>
 								);
@@ -450,23 +449,21 @@ export default function DirectMessages({ account }) {
 							{replyTo && (
 								<div className="reply-bar">
 									Replying to <strong>{replyTo.author}</strong>
-									<button type="button" className="text" onClick={() => setReplyTo(null)}>✕</button>
+									<button type="button" className="text" onClick={() => setReplyTo(null)}><Icon name="close" size={14} /></button>
 								</div>
 							)}
 							{pendingFiles.length > 0 && (
 								<div className="pending-files">
 									{pendingFiles.map((f) => (
 										<span key={f.id} className="pending-chip">
-											{f.kind === "voice" ? "🎙 Voice message" : "📎 " + f.name}
-											<button type="button" className="text" onClick={() => setPendingFiles((l) => l.filter((x) => x.id !== f.id))}>✕</button>
+											{f.kind === "voice" ? <><Icon name="mic" size={14} /> Voice message</> : <><Icon name="attach" size={14} /> {f.name}</>}
+											<button type="button" className="text" onClick={() => setPendingFiles((l) => l.filter((x) => x.id !== f.id))}><Icon name="close" size={14} /></button>
 										</span>
 									))}
 								</div>
 							)}
 							<div className="composer-row">
-								<button type="button" className="icon-btn" title="Attach a file (images, video, PDF)" onClick={() => fileRef.current?.click()} disabled={uploading || !!recording}>
-									📎
-								</button>
+								<button type="button" className="icon-btn" title="Attach a file (images, video, PDF)" onClick={() => fileRef.current?.click()} disabled={uploading || !!recording}><Icon name="attach" size={18} /></button>
 								<input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime,application/pdf" onChange={onPickFile} hidden />
 								<textarea
 									value={text}
@@ -485,9 +482,7 @@ export default function DirectMessages({ account }) {
 								{recording ? (
 									<button type="button" className="button danger" onClick={stopVoice}>Stop and send</button>
 								) : (
-									<button type="button" className="icon-btn" title="Record a voice message (up to 2 minutes)" onClick={startVoice} disabled={uploading}>
-										🎙
-									</button>
+									<button type="button" className="icon-btn" title="Record a voice message (up to 2 minutes)" onClick={startVoice} disabled={uploading}><Icon name="mic" size={18} /></button>
 								)}
 								<button className="primary" type="submit" disabled={(!text.trim() && pendingFiles.length === 0) || uploading}>
 									{uploading ? "Uploading…" : "Send"}
