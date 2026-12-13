@@ -1,6 +1,15 @@
 // What changed in each version of MathLab, newest first. Add a new entry at the top for every release.
 export const CHANGELOG = [
 	{
+		version: "1.5",
+		date: "2026-12-13",
+		changes: [
+			"Browser redesign: rounded tabs with a clear active state and a close button on hover, round toolbar buttons, a rounded address bar with a lock icon for secure sites, a compact bookmarks row, and tidier menus.",
+			"Browser resizing: the page now fills the window exactly, so resizing no longer breaks it, and tabs shrink to fit narrow windows.",
+			"Browser: the 'runs as its own app' label is gone from the top of the window.",
+		],
+	},
+	{
 		version: "1.4",
 		date: "2026-12-13",
 		changes: [

@@ -5,15 +5,12 @@
 
 export default function BrowserApp({ windowId, props }) {
 	return (
-		<div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
-			<div style={{ padding: "4px 8px", fontSize: "0.75rem", opacity: 0.7, flexShrink: 0 }}>
-				The browser runs as its own app inside MathLabOS.
-			</div>
+		<div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", minHeight: 0, minWidth: 0, overflow: "hidden" }}>
 			<iframe
 				title="Browser"
 				src="/?embed=browser"
 				sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-downloads"
-				style={{ flex: 1, border: "none", width: "100%", display: "block" }}
+				style={{ flex: "1 1 auto", minHeight: 0, minWidth: 0, border: "none", width: "100%", height: "100%", display: "block" }}
 			/>
 		</div>
 	);

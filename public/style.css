@@ -69,6 +69,17 @@ button:disabled { opacity: 0.38; cursor: default; }
 	display: flex;
 	flex-direction: column;
 	height: 100%;
+	width: 100%;
+	min-height: 0;
+	min-width: 0;
+	overflow: hidden;
+}
+
+/* When the browser runs inside the Browser app's frame, the page must fill the frame exactly. */
+html:has(#browser), body:has(#browser) {
+	height: 100%;
+	margin: 0;
+	overflow: hidden;
 }
 
 /* ---------- Tab strip ---------- */
@@ -102,8 +113,10 @@ button:disabled { opacity: 0.38; cursor: default; }
 	display: flex;
 	align-items: center;
 	gap: 8px;
+	flex: 0 1 240px;
 	width: 240px;
 	min-width: 48px;
+	max-width: 240px;
 	height: 32px;
 	padding: 0 8px 0 10px;
 	border-radius: 8px 8px 0 0;
@@ -1889,3 +1902,143 @@ a.button { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* ---------- New tab page: recently visited ---------- */
 .landing-section { margin: 24px 0 8px; font-size: 13px; font-weight: 500; color: var(--muted); text-align: center; }
+
+/* ============================================================
+   Browser redesign (MathLab 1.5)
+   Visual layer over the browser chrome. Behaviour is unchanged.
+   ============================================================ */
+
+#browser {
+	background: var(--frame);
+	font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+
+/* Tab strip */
+#tabstrip {
+	height: 42px;
+	padding: 8px 10px 0 10px;
+	gap: 4px;
+	background: var(--frame);
+	border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.06));
+}
+#tabs { gap: 2px; }
+.tab {
+	height: 34px;
+	padding: 0 10px 0 12px;
+	border-radius: 12px 12px 0 0;
+	font-size: 12.5px;
+	letter-spacing: 0.01em;
+	transition: background-color 160ms ease, width 160ms ease;
+}
+.tab.active {
+	background: var(--toolbar);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.tab .title { font-weight: 500; }
+.tab .close { width: 20px; height: 20px; border-radius: 50%; }
+#new-tab {
+	width: 30px;
+	height: 30px;
+	border-radius: 50%;
+	margin-left: 2px;
+	transition: background-color 150ms ease;
+}
+#new-tab:hover { background: var(--hover); }
+
+/* Toolbar */
+#toolbar {
+	gap: 6px;
+	padding: 6px 10px;
+	background: var(--toolbar);
+	border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+#toolbar .icon-btn,
+#toolbar > button {
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
+	transition: background-color 140ms ease, transform 120ms ease;
+}
+#toolbar .icon-btn:active:not(:disabled),
+#toolbar > button:active:not(:disabled) { transform: scale(0.94); }
+#toolbar .icon-btn:disabled,
+#toolbar > button:disabled { opacity: 0.38; cursor: default; }
+
+/* Address bar */
+#omnibox {
+	height: 36px;
+	border-radius: 999px;
+	padding: 0 10px 0 14px;
+	background: var(--frame);
+	border: 1px solid transparent;
+	transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+#omnibox:hover { background: rgba(255, 255, 255, 0.04); }
+#omnibox:focus-within {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px rgba(138, 180, 248, 0.18);
+	background: var(--frame);
+}
+#address {
+	font-size: 14px;
+	color: var(--text);
+}
+#site-icon { color: var(--muted); }
+#star {
+	width: 30px;
+	height: 30px;
+	border-radius: 50%;
+	transition: color 140ms ease, background-color 140ms ease;
+}
+#star:hover { background: var(--hover); }
+
+/* Menus */
+#menu {
+	border-radius: 12px;
+	padding: 6px;
+	border: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+	box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+	background: var(--toolbar);
+}
+#menu button {
+	border-radius: 8px;
+	padding: 8px 12px;
+	font-size: 13px;
+}
+#menu button:focus-visible,
+#toolbar button:focus-visible,
+.tab:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+/* Bookmarks row: one compact, scrollable line that never pushes the page down */
+#bookmarks {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 10px;
+	overflow-x: auto;
+	overflow-y: hidden;
+	white-space: nowrap;
+	scrollbar-width: thin;
+	background: var(--toolbar);
+	border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+	flex: none;
+}
+
+/* Narrow windows: the tab strip scrolls instead of overflowing */
+@media (max-width: 720px) {
+	#tabs { overflow-x: auto; scrollbar-width: none; }
+	.tab { width: 180px; }
+	#toolbar { padding: 6px 6px; gap: 4px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tab,
+	#new-tab,
+	#omnibox,
+	#star,
+	#toolbar .icon-btn,
+	#toolbar > button { transition: none; }
+}
