@@ -137,6 +137,35 @@ function internalPageFor(input) {
 }
 
 
+// Error pages from the proxy are short and contain one of these phrases. Real pages are much longer.
+const PAGE_ERROR_RE = /Service Worker Error|Internal Service Worker|SSL connect error|Request failed with error code|ERR_[A-Z_]+|This site can.t be reached|Failed to fetch|Proxy error/i;
+
+// Returns the error line if the loaded frame shows a proxy or network error page, otherwise null.
+function pageErrorOf(iframe) {
+	try {
+		const text = (iframe.contentDocument?.body?.innerText || "").trim();
+		if (!text || text.length > 1500 || !PAGE_ERROR_RE.test(text)) return null;
+		const line = text.split("\n").map((l) => l.trim()).find((l) => PAGE_ERROR_RE.test(l));
+		return line || text.slice(0, 200);
+	} catch {
+		return null;
+	}
+}
+
+// The screen shown when a page fails to load, in place of the proxy's own error page.
+function PageErrorScreen({ detail, onRetry }) {
+	return (
+		<div className="blocked-page" role="alert">
+			<div className="blocked-icon" aria-hidden="true"><Icon name="info" size={56} /></div>
+			<h1>This page could not load</h1>
+			<p className="blocked-note">{detail}</p>
+			<div className="blocked-actions">
+				<button type="button" className="blocked-btn primary" onClick={onRetry}>Try again</button>
+			</div>
+		</div>
+	);
+}
+
 // The screen shown instead of a blocked site.
 function BlockedPage({ host, onStartPage }) {
 	const [open, setOpen] = useState(false);
@@ -1109,6 +1138,8 @@ function TabPage({
 	const isInternal = tab.url.startsWith("mathlab://");
 	const page = isInternal ? tab.url.slice("mathlab://".length) : null;
 
+	const [pageError, setPageError] = useState(null);
+
 	// Create the Scramjet frame once the proxy is ready.
 	useEffect(() => {
 		if (!controller || !iframeRef.current) return;
@@ -1121,6 +1152,7 @@ function TabPage({
 	useEffect(() => {
 		if (!frame || !tab.url || isInternal || lastUrl.current === tab.url || blockedHostOf(tab.url)) return;
 		lastUrl.current = tab.url;
+		setPageError(null);
 		frame.go(tab.url);
 	}, [frame, tab.url]);
 
@@ -1133,6 +1165,12 @@ function TabPage({
 			return;
 		}
 		if (!href || href === "about:blank") return;
+		const failure = pageErrorOf(iframeRef.current);
+		if (failure) {
+			setPageError(failure);
+			return;
+		}
+		setPageError(null);
 		let url;
 		try {
 			url = realUrl(href, frame);
@@ -1172,6 +1210,15 @@ function TabPage({
 	return (
 		<>
 			<iframe ref={iframeRef} title="Page" onLoad={handleLoad} className={showWeb ? "active" : ""} />
+			{showWeb && pageError && (
+				<PageErrorScreen
+					detail={pageError}
+					onRetry={() => {
+						setPageError(null);
+						frame?.go(tab.url);
+					}}
+				/>
+			)}
 			{showNewTab && (
 				<div className="landing active">
 					<div className="landing-hero">
