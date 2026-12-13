@@ -416,7 +416,7 @@ function PagesTab() {
 	const [pages, setPages] = useState(null);
 	const [slug, setSlug] = useState("");
 	const [title, setTitle] = useState("");
-	const [links, setLinks] = useState("");
+	const [links, setLinks] = useState([{ title: "", url: "", embed: false }]);
 	const [err, setErr] = useState("");
 	const [ok, setOk] = useState("");
 
@@ -429,15 +429,8 @@ function PagesTab() {
 
 	useEffect(load, []);
 
-	// One link per line: "Title | https://example.com", optionally "| embed" at the end to show the site inside the page.
-	function parseLinks(text) {
-		return text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
-			const parts = line.split("|").map((p) => p.trim());
-			const embed = parts.length > 2 && parts[parts.length - 1].toLowerCase() === "embed";
-			const body = embed ? parts.slice(0, -1) : parts;
-			if (body.length === 1) return { title: "", url: body[0], embed };
-			return { title: body[0], url: body.slice(1).join("|"), embed };
-		});
+	function setLink(i, patch) {
+		setLinks((list) => list.map((l, n) => (n === i ? { ...l, ...patch } : l)));
 	}
 
 	async function add(e) {
@@ -445,10 +438,11 @@ function PagesTab() {
 		setErr("");
 		setOk("");
 		try {
-			await api("POST", "/api/admin/pages", { slug, title, links: parseLinks(links) });
+			const clean = links.filter((l) => l.url.trim()).map((l) => ({ title: l.title, url: l.url.trim(), embed: l.embed }));
+			await api("POST", "/api/admin/pages", { slug, title, links: clean });
 			setSlug("");
 			setTitle("");
-			setLinks("");
+			setLinks([{ title: "", url: "", embed: false }]);
 			setOk("Saved. Open mathlab://" + slug.trim().toLowerCase() + " in the browser.");
 			load();
 		} catch (ex) {
@@ -480,10 +474,23 @@ function PagesTab() {
 						<span>Page title</span>
 						<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Games" required maxLength={80} />
 					</label>
-					<label className="bs-field bs-wide">
-						<span>Links, one per line: Title | https://... | embed (optional)</span>
-						<textarea value={links} onChange={(e) => setLinks(e.target.value)} rows={6} placeholder={"Chess | https://example.com/chess\nhttps://example.org"} required />
-					</label>
+					<div className="bs-wide bs-links">
+						<span className="bs-links-head">Links</span>
+						{links.map((l, i) => (
+							<div className="bs-link-row" key={i}>
+								<input value={l.title} onChange={(e) => setLink(i, { title: e.target.value })} placeholder="Title" aria-label={"Link " + (i + 1) + " title"} maxLength={80} />
+								<input value={l.url} onChange={(e) => setLink(i, { url: e.target.value })} placeholder="https://example.com" aria-label={"Link " + (i + 1) + " address"} required={i === 0} />
+								<select value={l.embed ? "embed" : "list"} onChange={(e) => setLink(i, { embed: e.target.value === "embed" })} aria-label={"Link " + (i + 1) + " style"}>
+									<option value="list">List link</option>
+									<option value="embed">Embedded page</option>
+								</select>
+								<button type="button" className="bs-btn small" onClick={() => setLinks((list) => list.filter((_, n) => n !== i))} disabled={links.length === 1} aria-label={"Remove link " + (i + 1)}>Remove</button>
+							</div>
+						))}
+						<div>
+							<button type="button" className="bs-btn small" onClick={() => setLinks((list) => [...list, { title: "", url: "", embed: false }])} disabled={links.length >= 50}>Add link</button>
+						</div>
+					</div>
 					<div className="bs-actions">
 						<button type="submit" className="bs-btn primary">Save page</button>
 					</div>

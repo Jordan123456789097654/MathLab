@@ -1219,3 +1219,10 @@
 .bs-host { font-weight: 600; }
 .bs-pill { font-size: 11px; background: rgba(229,72,77,0.18); color: #ff9a9d; border-radius: 999px; padding: 2px 9px; }
 .bs-muted { opacity: 0.5; }
+
+.bs-links { display: flex; flex-direction: column; gap: 8px; }
+.bs-links-head { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+.bs-link-row { display: grid; grid-template-columns: 1fr 1.5fr auto auto; gap: 8px; align-items: center; }
+.bs-link-row input, .bs-link-row select { padding: 9px 11px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.25); color: inherit; font: inherit; font-size: 13px; min-width: 0; }
+.bs-link-row select option { background: #1c1f26; }
+@media (max-width: 640px) { .bs-link-row { grid-template-columns: 1fr; } }
