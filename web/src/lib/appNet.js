@@ -36,29 +36,57 @@ async function readyClient() {
 // good enough for session cookies set during a login flow.
 const cookieJar = new Map(); // hostname → { name: value }
 
+// Parses one Set-Cookie value into its name, value, path, and expiry.
+function parseSetCookie(value) {
+	const parts = value.split(";").map((p) => p.trim());
+	const eq = parts[0].indexOf("=");
+	if (eq < 0) return null;
+	const cookie = { name: parts[0].slice(0, eq).trim(), value: parts[0].slice(eq + 1).trim(), path: "/", expires: null };
+	for (const attr of parts.slice(1)) {
+		const i = attr.indexOf("=");
+		const key = (i < 0 ? attr : attr.slice(0, i)).trim().toLowerCase();
+		const val = i < 0 ? "" : attr.slice(i + 1).trim();
+		if (key === "path" && val) cookie.path = val;
+		if (key === "max-age") cookie.expires = Date.now() + Number(val) * 1000;
+		if (key === "expires" && cookie.expires === null) {
+			const t = Date.parse(val);
+			if (!Number.isNaN(t)) cookie.expires = t;
+		}
+	}
+	return cookie.name ? cookie : null;
+}
+
 function storeCookies(hostname, rawHeaders) {
 	// rawHeaders is the array of [name, value] pairs from the libcurl response,
 	// BEFORE the merge step that would concatenate multiple Set-Cookie values.
 	for (const [k, v] of rawHeaders) {
 		if (k.toLowerCase() !== "set-cookie") continue;
-		// A Set-Cookie value looks like: name=val; Path=/; HttpOnly; ...
-		const semi = v.indexOf(";");
-		const pair = semi >= 0 ? v.slice(0, semi) : v;
-		const eq = pair.indexOf("=");
-		if (eq < 0) continue;
-		const name = pair.slice(0, eq).trim();
-		const value = pair.slice(eq + 1).trim();
-		if (!cookieJar.has(hostname)) cookieJar.set(hostname, {});
-		cookieJar.get(hostname)[name] = value;
+		const c = parseSetCookie(String(v));
+		if (!c) continue;
+		if (!cookieJar.has(hostname)) cookieJar.set(hostname, new Map());
+		const jar = cookieJar.get(hostname);
+		const key = c.path + "|" + c.name;
+		// An expired cookie (Max-Age=0, or a past Expires date) deletes the stored one.
+		if (c.expires !== null && c.expires <= Date.now()) jar.delete(key);
+		else jar.set(key, c);
 	}
 }
 
-function getCookieHeader(hostname) {
+// Returns the Cookie header for a request, sending only cookies whose path matches and that have not expired.
+function getCookieHeader(hostname, requestPath) {
 	const jar = cookieJar.get(hostname);
 	if (!jar) return null;
-	const entries = Object.entries(jar);
-	if (!entries.length) return null;
-	return entries.map(([n, v]) => n + "=" + v).join("; ");
+	const now = Date.now();
+	const pairs = [];
+	for (const [key, c] of jar) {
+		if (c.expires !== null && c.expires <= now) {
+			jar.delete(key);
+			continue;
+		}
+		if (!requestPath.startsWith(c.path)) continue;
+		pairs.push(c.name + "=" + c.value);
+	}
+	return pairs.length ? pairs.join("; ") : null;
 }
 // ----------------------------------------------------
 
@@ -82,7 +110,22 @@ async function proxyFetchOne(args) {
 	return Promise.race([proxyFetchInner(args), timer]);
 }
 
-async function proxyFetchInner({ url, method = "GET", headers = {}, body = null }) {
+// GET and HEAD are safe to repeat, so a network error on them gets one more try after a short pause.
+// Timeouts and bad input are not retried.
+async function proxyFetchInner(args) {
+	const verb = String(args.method || "GET").toUpperCase();
+	try {
+		return await proxyFetchAttempt(args);
+	} catch (err) {
+		const retryable = (verb === "GET" || verb === "HEAD") && err && err.name !== "TimeoutError" && !String(err.message).startsWith("Request timed out");
+		const networkError = err && /network|could not connect|connection/i.test(String(err.message));
+		if (!retryable || !networkError) throw err;
+		await new Promise((r) => setTimeout(r, 500));
+		return proxyFetchAttempt(args);
+	}
+}
+
+async function proxyFetchAttempt({ url, method = "GET", headers = {}, body = null }) {
 	let target;
 	try {
 		target = new URL(String(url));
@@ -103,7 +146,7 @@ async function proxyFetchInner({ url, method = "GET", headers = {}, body = null 
 	// Inject stored cookies for this hostname if the app did not supply a Cookie header.
 	const hasCookieHeader = raw.some(([k]) => k.toLowerCase() === "cookie");
 	if (!hasCookieHeader) {
-		const cookieStr = getCookieHeader(target.hostname);
+		const cookieStr = getCookieHeader(target.hostname, target.pathname || "/");
 		if (cookieStr) raw.push(["Cookie", cookieStr]);
 	}
 

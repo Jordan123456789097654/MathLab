@@ -106,8 +106,14 @@
 }
 
 .os-window-btn--close:hover {
-	background: #d93025;
+	background: #c5221f;
 	color: #fff;
+}
+
+/* ChromeOS keeps the max button subtle */
+.os-window-btn--max:hover {
+	background: var(--os-surface2);
+	color: var(--os-text);
 }
 
 /* ── Content area ─────────────────────────────────────────────────────────── */

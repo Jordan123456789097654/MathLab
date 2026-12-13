@@ -22,6 +22,7 @@ import "./chrome-look.css";
 import "./chrome-v2.css";
 import OsErrorBoundary from "./shell/OsErrorBoundary.jsx";
 import { autoUpdateInstalledApps } from "./apps/autoUpdate.js";
+import { initCloseWarning } from "./closeWarning.js";
 
 // Safe mode starts on request (?safe=1) or after three crashes in a row.
 const CRASH_LIMIT = 3;
@@ -220,6 +221,7 @@ function DesktopLayer({ account }) {
 
 function OSRootInner({ account, isAdmin, onExit }) {
 	useEffect(() => { autoUpdateInstalledApps().catch(() => {}); }, []);
+	useEffect(() => initCloseWarning(), []);
 	const [safeNeeded] = useState(() => new URLSearchParams(window.location.search).get("safe") === "1" || crashCount() >= CRASH_LIMIT);
 	const [phase, setPhase] = useState(() => (safeNeeded ? "safe" : "boot")); // "safe" | "boot" | "lock" | "desktop"
 

@@ -14,7 +14,8 @@ function AppIcon({ icon, size = 36 }) {
 // Every built-in wallpaper carries the MathLabOS logo. The custom upload is separate.
 const LOGO = "url(/mathlabos-logo.svg) center 42% / min(70vw, 720px) no-repeat";
 const BASE_WALLPAPERS = [
-	"#16181d",
+	/* Default: ChromeOS-inspired blue gradient */
+	"linear-gradient(135deg,#1a1f3c 0%,#1a3a5c 40%,#1a5276 100%)",
 	"linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%)",
 	"linear-gradient(135deg,#0d1117 0%,#2d1b69 50%,#4a2080 100%)",
 	"linear-gradient(135deg,#0a1628 0%,#1b4332 50%,#2d6a4f 100%)",

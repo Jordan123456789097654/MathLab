@@ -72,7 +72,7 @@ export const GROUPS = [
 	{ id: "sound",             label: "Sound",                keywords: "sound audio volume mute notification system master" },
 	{ id: "notifications",     label: "Notifications",        keywords: "notifications dnd do not disturb toast groups alerts bell" },
 	{ id: "shelf",             label: "Shelf",                keywords: "shelf taskbar dock auto-hide autohide pinned running apps position bottom" },
-	{ id: "privacy",           label: "Security and Privacy", keywords: "privacy security clear data local storage delete sign out every device sessions" },
+	{ id: "privacy",           label: "Security and Privacy", keywords: "privacy security clear data local storage delete sign out every device sessions close warning" },
 	{ id: "apps",              label: "Apps",                 keywords: "apps launcher visibility show hide applications store adblock ad block ads" },
 	{ id: "accessibility",     label: "Accessibility",        keywords: "motion contrast font text scale a11y accessibility reduce larger cursor sticky shelf screen reader" },
 	{ id: "advanced",          label: "Advanced",             keywords: "advanced developer debug developer-mode sideload reset" },
@@ -761,9 +761,16 @@ const PRIVACY_ITEMS = [
 ];
 
 function PrivacySection() {
+	const [closeWarning, setCloseWarning] = useState(() => !!readShell().closeWarning);
 	const [confirmed, setConfirmed] = useState(false);
 	const [signoutConfirm, setSignoutConfirm] = useState(false);
 	const [signoutMsg, setSignoutMsg] = useState(null);
+
+	function handleCloseWarning(val) {
+		setCloseWarning(val);
+		writeShell({ closeWarning: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { closeWarning: val } }));
+	}
 
 	function clearData() {
 		if (!confirmed) {
@@ -802,6 +809,20 @@ function PrivacySection() {
 
 	return (
 		<>
+			<SettingsCard title="Browser behaviour">
+				<SettingsRow
+					label="Warn before closing"
+					description="Shows a prompt each time you close MathLab"
+					control={
+						<Toggle
+							id="close-warning"
+							checked={closeWarning}
+							onChange={handleCloseWarning}
+						/>
+					}
+				/>
+			</SettingsCard>
+
 			<SettingsCard title="Stored on this device">
 				<SettingsRow
 					label="What MathLabOS keeps in your browser"

@@ -124,7 +124,8 @@ export function createChat(ctx) {
 	}
 
 	function mentionsIn(text) {
-		return [...new Set([...text.matchAll(/@([a-z0-9_.]{3,40})/gi)].map((m) => m[1].toLowerCase()))];
+		const users = getDb().users;
+		return [...new Set([...text.matchAll(/@([a-z0-9_.]{3,40})/gi)].map((m) => m[1].toLowerCase()).filter((u) => !!users[u]))];
 	}
 
 	function applyWordFilter(text) {
@@ -230,6 +231,7 @@ export function createChat(ctx) {
 				online: onlineList(),
 				visitors: [...clients].filter((x) => !x.user).length,
 				lastReadAt: me ? (getDb().users[me]?.lastChatReadAt ?? 0) : 0,
+				mentionCount: me ? (getDb().users[me]?.chatMentionCount ?? 0) : 0,
 			});
 		}
 
@@ -256,6 +258,7 @@ export function createChat(ctx) {
 
 		if (req.method === "GET" && pathname === "/api/chat/search") {
 			const q = url.searchParams.get("q") || "";
+			if (q.length > 200) return sendJson(res, 400, { error: "Search query is too long (max 200 characters)." });
 			return sendJson(res, 200, { results: searchMessages(q, me, mod).map((m) => publicMessage(m, me)) });
 		}
 
@@ -291,6 +294,12 @@ export function createChat(ctx) {
 			message.attachments = attachFiles(body?.attachments, me, message.id);
 			c.messages.push(message);
 			trimMessages();
+			for (const mentioned of message.mentions) {
+				if (mentioned !== me) {
+					const u = getDb().users[mentioned];
+					if (u) u.chatMentionCount = (u.chatMentionCount || 0) + 1;
+				}
+			}
 			saveDb();
 			broadcast({ type: "message", message: publicMessage(message) });
 			return sendJson(res, 201, { message: publicMessage(message, me) });
@@ -309,9 +318,17 @@ export function createChat(ctx) {
 				if (message.deleted) return sendJson(res, 400, { error: "This message was deleted." });
 				const raw = typeof body?.text === "string" ? body.text.trim() : "";
 				if (raw.length < 1 || raw.length > TEXT_MAX) return sendJson(res, 400, { error: `Messages must be 1 to ${TEXT_MAX} characters.` });
+				const prevMentions = new Set(message.mentions || []);
 				message.text = applyWordFilter(raw);
-				message.mentions = mentionsIn(raw);
+				const newMentions = mentionsIn(raw);
+				message.mentions = newMentions;
 				message.editedAt = Date.now();
+				for (const mentioned of newMentions) {
+					if (!prevMentions.has(mentioned) && mentioned !== me) {
+						const u = getDb().users[mentioned];
+						if (u) u.chatMentionCount = (u.chatMentionCount || 0) + 1;
+					}
+				}
 				saveDb();
 				broadcast({ type: "edit", message: publicMessage(message) });
 				return sendJson(res, 200, { message: publicMessage(message, me) });
@@ -347,7 +364,8 @@ export function createChat(ctx) {
 			}
 
 			if (req.method === "POST" && action === "/pin") {
-				if (!mod) return sendJson(res, 403, { error: "Moderators only." });
+				if (!me) return sendJson(res, 401, { error: "Sign in first." });
+				if (message.author !== me && !mod) return sendJson(res, 403, { error: "Only the author or a moderator can pin this message." });
 				message.pinned = !message.pinned;
 				audit(me, message.pinned ? "chat-pinned" : "chat-unpinned", id);
 				saveDb();
@@ -473,6 +491,7 @@ export function createChat(ctx) {
 			const user = getDb().users[me];
 			if (user) {
 				user.lastChatReadAt = Date.now();
+				user.chatMentionCount = 0;
 				saveDb();
 			}
 			return sendJson(res, 200, { ok: true });

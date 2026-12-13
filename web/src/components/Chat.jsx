@@ -116,6 +116,7 @@ export default function Chat({ account, onSignIn }) {
 	const [editText, setEditText] = useState("");
 	const [error, setError] = useState("");
 	const [connected, setConnected] = useState(false);
+	const [mentionCount, setMentionCount] = useState(0);
 	const [search, setSearch] = useState("");
 	const [results, setResults] = useState(null);
 	const [reports, setReports] = useState([]);
@@ -148,6 +149,7 @@ export default function Chat({ account, onSignIn }) {
 				setIsAdmin(d.isAdmin);
 				setOnline(d.online);
 				setVisitors(d.visitors);
+				setMentionCount(d.mentionCount ?? 0);
 				if (d.isMod) api("GET", "/api/chat/reports").then((r) => setReports(r.reports)).catch(() => {});
 			})
 			.catch((e) => setError(e.message));
@@ -187,6 +189,7 @@ export default function Chat({ account, onSignIn }) {
 		if (now - lastReadSentRef.current < 5000) return;
 		lastReadSentRef.current = now;
 		api("POST", "/api/chat/read").catch(() => {});
+		setMentionCount(0);
 		localStorage.setItem("chat-last-seen", String(now));
 	}, [messages.length, me]);
 
@@ -433,6 +436,7 @@ export default function Chat({ account, onSignIn }) {
 				<header className="chat-head">
 					<span className="chat-title">
 						<span className="hash">#</span> global
+						{mentionCount > 0 && <span className="chat-mention-badge">{mentionCount}</span>}
 					</span>
 					<form className="chat-search" onSubmit={runSearch}>
 						<input type="text" placeholder="Search (from:name, has:image, before:2026-01-01)" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -806,7 +810,7 @@ function Message({ m, me, isMod, editing, grouped, editText, setEditText, onStar
 				{me && <button title="Reply" onClick={onReply}>↩</button>}
 				{mine && <button title="Edit" onClick={onStartEdit}>✎</button>}
 				{(mine || isMod) && <button title="Delete" onClick={onDelete}>🗑</button>}
-				{isMod && <button title={m.pinned ? "Unpin" : "Pin"} onClick={onPin}>📌</button>}
+				{(mine || isMod) && <button title={m.pinned ? "Unpin" : "Pin"} onClick={onPin}>📌</button>}
 				{isMod && <button title="Mute author" onClick={onMute}>🔇</button>}
 				<button title="Report" onClick={onReport}>⚑</button>
 			</div>

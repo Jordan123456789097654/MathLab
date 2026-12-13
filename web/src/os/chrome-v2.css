@@ -1,7 +1,9 @@
 /* ChromeOS-style refresh: a full-width shelf, rounder windows, and calm open and press animations.
    Loads after chrome-look.css, so these rules take priority. Reduced motion turns the animations off. */
 
-/* Shelf: a full-width bar along the bottom edge, not a centred pill. */
+/* ── Shelf ───────────────────────────────────────────────────────────
+   Full-width frosted-glass bar; centred icon cluster; launcher left,
+   tray right — mirroring modern ChromeOS shelf layout.           */
 .os-shelf {
 	left: 0;
 	right: 0;
@@ -14,18 +16,122 @@
 	height: 56px;
 	transform: none;
 	border-radius: 0;
-	box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.06);
+	background: rgba(26, 27, 30, 0.90);
+	backdrop-filter: blur(32px);
+	-webkit-backdrop-filter: blur(32px);
+	box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.07);
 	padding: 0 12px;
+	gap: 2px;
 	justify-content: center;
 }
 
-/* Windows: rounder corners and a softer shadow. */
-.os-window {
+/* Launcher button: rounded circle, left anchor */
+.os-shelf-launcher {
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+	flex-shrink: 0;
+	margin-right: 4px;
+}
+
+.os-shelf-launcher:hover {
+	background: rgba(255, 255, 255, 0.10);
+	color: var(--os-text);
+}
+
+.os-shelf-launcher.active {
+	background: var(--os-accent-bg);
+	color: var(--os-accent);
+}
+
+/* App icon buttons: slightly larger, rounder */
+.os-shelf-app {
+	width: 46px;
+	height: 46px;
 	border-radius: 10px;
+}
+
+.os-shelf-app:hover {
+	background: rgba(255, 255, 255, 0.09);
+}
+
+.os-shelf-app.os-shelf-app-active {
+	background: rgba(138, 180, 248, 0.14);
+	color: var(--os-text);
+}
+
+/* Running-app indicator dot: white, centred below icon */
+.os-shelf-app-dot {
+	bottom: 4px;
+	left: 50%;
+	transform: translateX(-50%);
+	width: 4px;
+	height: 4px;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.85);
+}
+
+/* Separator: thinner */
+.os-shelf-sep {
+	width: 1px;
+	height: 20px;
+	margin: 0 4px;
+	background: rgba(255, 255, 255, 0.10);
+	flex-shrink: 0;
+}
+
+/* Overview and utility shelf buttons: circular */
+.os-shelf-btn {
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+}
+
+.os-shelf-btn:hover {
+	background: rgba(255, 255, 255, 0.09);
+	transform: none;
+}
+
+/* Tray area: a subtle unified pill, ChromeOS status-area style */
+.os-tray {
+	gap: 2px;
+	padding: 2px 8px;
+	border-radius: 12px;
+	background: rgba(255, 255, 255, 0.04);
+	border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* ── Windows ─────────────────────────────────────────────────────────
+   ChromeOS-style: rounded, soft shadow, focused/unfocused contrast.  */
+.os-window {
+	border-radius: 12px;
 	overflow: hidden;
-	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.06);
+	box-shadow:
+		0 2px 6px rgba(0, 0, 0, 0.14),
+		0 10px 28px rgba(0, 0, 0, 0.22),
+		0 0 0 1px rgba(255, 255, 255, 0.05);
 	animation: os-win-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	transform-origin: center bottom;
+	transition: box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+/* Focused window: stronger shadow + brighter border */
+.os-window--focused {
+	box-shadow:
+		0 4px 12px rgba(0, 0, 0, 0.22),
+		0 20px 56px rgba(0, 0, 0, 0.38),
+		0 0 0 1px rgba(255, 255, 255, 0.10);
+}
+
+/* Focused title bar: slightly elevated surface */
+.os-window--focused .os-window-titlebar {
+	background: var(--os-surface2);
+}
+
+/* Unfocused windows: dimmer title bar */
+.os-window:not(.os-window--focused) .os-window-titlebar {
+	background: var(--os-surface);
+	opacity: 0.90;
 }
 
 @keyframes os-win-in {
@@ -105,6 +211,48 @@
 	}
 }
 
+/* ── Launcher ────────────────────────────────────────────────────────
+   Large centred panel above the shelf (overrides chrome-look.css
+   left: 12px and transform: none).                                 */
+.os-launcher-panel {
+	position: fixed;
+	left: 50%;
+	bottom: calc(var(--os-shelf-h) + 10px);
+	transform: translateX(-50%);
+	width: min(880px, 95vw);
+	max-height: calc(100vh - var(--os-shelf-h) - 32px);
+	padding: 24px 28px;
+	border-radius: 20px;
+	background: rgba(26, 27, 30, 0.96);
+	backdrop-filter: blur(32px);
+	-webkit-backdrop-filter: blur(32px);
+	box-shadow:
+		0 24px 64px rgba(0, 0, 0, 0.60),
+		0 0 0 1px rgba(255, 255, 255, 0.07);
+	animation: os-launch-in 320ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+	transform-origin: center bottom;
+}
+
+/* Search box: rounded pill */
+.os-launcher-search-row {
+	border-radius: 28px;
+	background: rgba(255, 255, 255, 0.06);
+	border: 1px solid rgba(255, 255, 255, 0.10);
+	padding: 10px 20px;
+}
+
+/* More columns for the wider panel */
+.os-launcher-grid {
+	grid-template-columns: repeat(6, 1fr);
+	gap: 10px 6px;
+}
+
+/* Round icon shape */
+.os-launcher-app-icon {
+	border-radius: 16px;
+	background: rgba(255, 255, 255, 0.06);
+}
+
 /* Launcher: settings matches shown under the apps. */
 .os-launcher-settings-list {
 	display: flex;
@@ -157,10 +305,7 @@
 	to   { opacity: 1; transform: none; }
 }
 
-.os-launcher-panel {
-	animation: os-launch-in 320ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
-	transform-origin: center bottom;
-}
+/* (os-launcher-panel animation/transform-origin are set above in the launcher block) */
 
 .os-launcher-grid > .os-launcher-app,
 .os-launcher-recent-row > .os-launcher-app {
@@ -207,4 +352,38 @@
 /* Magnifier: the whole desktop zooms to 175%, on top of any display scaling. */
 html.os-magnifier .os-root {
 	zoom: calc(var(--os-font-scale, 1) * 1.75);
+}
+
+/* ── Responsive ──────────────────────────────────────────────────────
+   Narrow viewports: fewer launcher columns, tighter shelf.         */
+@media (max-width: 600px) {
+	.os-launcher-panel {
+		width: calc(100vw - 16px);
+		padding: 16px 12px;
+		border-radius: 16px;
+	}
+	.os-launcher-grid {
+		grid-template-columns: repeat(4, 1fr);
+	}
+	.os-shelf-app {
+		width: 40px;
+		height: 40px;
+	}
+}
+
+@media (max-width: 800px) {
+	.os-launcher-grid {
+		grid-template-columns: repeat(5, 1fr);
+	}
+}
+
+/* ── Reduced motion: disable new transitions too ─────────────────── */
+@media (prefers-reduced-motion: reduce) {
+	.os-window {
+		transition: none;
+	}
+	.os-window--focused .os-window-titlebar,
+	.os-window:not(.os-window--focused) .os-window-titlebar {
+		transition: none;
+	}
 }
