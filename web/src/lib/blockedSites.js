@@ -33,5 +33,31 @@ export const BLOCKED_HOSTNAME_PATTERNS = BLOCKED_NAMES.map(
 export function isBlockedHostname(hostname) {
 	const host = String(hostname || "").toLowerCase().replace(/\.$/, "");
 	if (!host) return false;
-	return BLOCKED_HOSTNAME_PATTERNS.some((re) => re.test(host));
+	if (BLOCKED_HOSTNAME_PATTERNS.some((re) => re.test(host))) return true;
+	return adminEntries.some((e) => host === e.host || host.endsWith("." + e.host));
+}
+
+// Hosts the admins added (from /api/blocklist), with the reason to show. Refreshed every five minutes.
+let adminEntries = [];
+export function blockedReason(hostname) {
+	const host = String(hostname || "").toLowerCase();
+	const hit = adminEntries.find((e) => host === e.host || host.endsWith("." + e.host));
+	return hit ? hit.reason : "This site is blocked by the MathLab administrators.";
+}
+export function setAdminBlocklist(entries) {
+	adminEntries = Array.isArray(entries) ? entries : [];
+}
+export async function refreshBlocklist() {
+	try {
+		const res = await fetch("/api/blocklist");
+		if (!res.ok) return;
+		const data = await res.json();
+		setAdminBlocklist(data.entries || []);
+	} catch {
+		/* keep the last list */
+	}
+}
+if (typeof window !== "undefined") {
+	refreshBlocklist();
+	setInterval(refreshBlocklist, 5 * 60 * 1000);
 }

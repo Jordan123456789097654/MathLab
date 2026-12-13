@@ -18,10 +18,16 @@ import { fileURLToPath } from "node:url";
 import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { BLOCKED_HOSTNAME_PATTERNS } from "./web/src/lib/blockedSites.js";
 import { handle as handleBible } from "./server/bible.js";
+import { buildPatterns, validEntryInput, normalizeHost } from "./server/blocklist.js";
+
+// Re-applies the built-in blocklist plus admin-added hosts to the Wisp server. Called on startup and after changes.
+function refreshBlocklist() {
+	wisp.options.hostname_blacklist = buildPatterns(BLOCKED_HOSTNAME_PATTERNS, db.blocklist || []);
+}
 import { createChatV2 } from "./server/chat-v2/index.js";
 
 // Refuse connections to blocked sites (adult sites etc). Checked on every Wisp stream.
-wisp.options.hostname_blacklist = BLOCKED_HOSTNAME_PATTERNS;
+// The Wisp blacklist is set by refreshBlocklist() once the database is ready.
 import { createChat } from "./chat.js";
 import { openStore } from "./db.js";
 import { createDm } from "./dm.js";
@@ -1024,11 +1030,40 @@ async function handleApi(req, res, pathname) {
 
 	// ----- admin (every request is checked on the server) -----
 
+	if (req.method === "GET" && pathname === "/api/blocklist") {
+		return sendJson(res, 200, { entries: (db.blocklist || []).map((e) => ({ host: e.host, reason: e.reason })) });
+	}
+
 	if (pathname.startsWith("/api/admin/")) {
 		const session = sessionFor(req);
 		if (!session) return sendJson(res, 401, { error: "Not signed in." });
 		if (!session.isAdmin) return sendJson(res, 403, { error: "Admins only." });
 		const actor = session.email;
+
+		if (pathname === "/api/admin/blocklist") {
+			db.blocklist ||= [];
+			if (req.method === "GET") return sendJson(res, 200, { entries: db.blocklist });
+			if (req.method === "POST") {
+				const v = validEntryInput(body);
+				if (v.error) return sendJson(res, 400, { error: v.error });
+				if (db.blocklist.some((e) => e.host === v.host)) return sendJson(res, 409, { error: "That site is already on the list." });
+				db.blocklist.push({ host: v.host, reason: v.reason, addedBy: actor, addedAt: Date.now() });
+				saveDb();
+				audit(actor, "blocklist-add", v.host);
+				refreshBlocklist();
+				return sendJson(res, 201, { ok: true });
+			}
+		}
+		if (req.method === "DELETE" && pathname.startsWith("/api/admin/blocklist/")) {
+			db.blocklist ||= [];
+			const host = normalizeHost(decodeURIComponent(pathname.slice("/api/admin/blocklist/".length)));
+			if (!host) return sendJson(res, 400, { error: "Unknown host." });
+			db.blocklist = db.blocklist.filter((e) => e.host !== host);
+			saveDb();
+			audit(actor, "blocklist-remove", host);
+			refreshBlocklist();
+			return sendJson(res, 200, { ok: true });
+		}
 
 		if (req.method === "GET" && pathname === "/api/admin/config") {
 			return sendJson(res, 200, { config: db.config });
@@ -1341,6 +1376,7 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
 }
 
 server.listen(PORT, HOST, () => {
+	refreshBlocklist();
 	console.log(`MathLab running at http://${HOST}:${PORT}`);
 	console.log(`Admin accounts: ${ADMIN_EMAILS.join(", ")}`);
 });

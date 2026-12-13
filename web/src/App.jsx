@@ -21,7 +21,7 @@ import SignInScreen from "./components/SignInScreen.jsx";
 import Maintenance from "./os/shell/Maintenance.jsx";
 import DownloadsPage from "./browser/DownloadsPage.jsx";
 import "./browser/browser-features.css";
-import { isBlockedHostname } from "./lib/blockedSites.js";
+import { isBlockedHostname, blockedReason } from "./lib/blockedSites.js";
 
 // The blocked host for a web address, or null. Used to show the blocked screen instead of loading the page.
 function blockedHostOf(url) {
@@ -134,6 +134,50 @@ function internalPageFor(input) {
 	const match = input.trim().toLowerCase().match(/^(?:mathlab|scramjet|chrome):\/\/(\w+)\/?$/);
 	const name = match ? match[1] : input.trim().toLowerCase();
 	return INTERNAL[name] ? name : null;
+}
+
+
+// The screen shown instead of a blocked site.
+function BlockedPage({ host, onStartPage }) {
+	const [open, setOpen] = useState(false);
+	const [note, setNote] = useState("");
+	const [status, setStatus] = useState("");
+
+	async function report() {
+		const message = `Blocked site report: ${host}${note.trim() ? " - " + note.trim() : ""}`;
+		setStatus("Sending…");
+		try {
+			const res = await fetch("/api/feedback", {
+				method: "POST",
+				credentials: "same-origin",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ message }),
+			});
+			setStatus(res.ok ? "Thanks. The admins will review it." : "Could not send. Try again.");
+		} catch {
+			setStatus("Could not send. Check your connection.");
+		}
+	}
+
+	return (
+		<div className="blocked-page" role="alert">
+			<div className="blocked-icon" aria-hidden="true"><Icon name="info" size={56} /></div>
+			<h1>This site is blocked</h1>
+			<p>MathLab does not open <strong>{host}</strong>.</p>
+			<p className="blocked-note">{blockedReason(host)}</p>
+			<div className="blocked-actions">
+				<button type="button" className="blocked-btn primary" onClick={onStartPage}>Start page</button>
+				<button type="button" className="blocked-btn" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Report a mistake</button>
+			</div>
+			{open && (
+				<div className="blocked-report">
+					<textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Why should this site be allowed? (optional)" aria-label="Why should this site be allowed" />
+					<button type="button" className="blocked-btn" onClick={report}>Send to admins</button>
+					{status && <p className="blocked-note">{status}</p>}
+				</div>
+			)}
+		</div>
+	);
 }
 
 export default function App() {
@@ -916,12 +960,10 @@ export default function App() {
 
 			<main id="views">
 				{blockedHostOf(tab.url) && (
-					<div className="blocked-page" role="alert">
-						<div className="blocked-icon" aria-hidden="true"><Icon name="info" size={56} /></div>
-						<h1>This site is blocked</h1>
-						<p>MathLab does not open <strong>{blockedHostOf(tab.url)}</strong>. It is on the list of sites that are blocked on this server.</p>
-						<p className="blocked-note">If you think this is a mistake, ask the admin of this MathLab.</p>
-					</div>
+					<BlockedPage
+						host={blockedHostOf(tab.url)}
+						onStartPage={() => dispatch({ type: "navigate", id: tab.id, url: "", title: "New tab" })}
+					/>
 				)}
 				<div id="findbar" hidden={!find.open}>
 					<input

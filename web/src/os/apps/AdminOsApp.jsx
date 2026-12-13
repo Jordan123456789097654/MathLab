@@ -14,7 +14,7 @@ import { useState, useEffect, useCallback } from "react";
 import { api, timeAgo } from "../../lib/api.js";
 import "./adminOs.css";
 
-const TABS = ["Storage", "Users", "Apps", "Store Review", "Safety", "Crashes", "Access Log"];
+const TABS = ["Storage", "Users", "Apps", "Store Review", "Safety", "Crashes", "Access Log", "Blocked sites"];
 
 // ── Reason prompt modal ──────────────────────────────────────────────────────
 // Optional prop: extraField = { label, type, name, min, placeholder }
@@ -271,6 +271,76 @@ function CrashesTab() {
 	);
 }
 
+
+// ── Blocked sites tab ─────────────────────────────────────────────
+
+function BlockedSitesTab() {
+	const [entries, setEntries] = useState(null);
+	const [host, setHost] = useState("");
+	const [reason, setReason] = useState("");
+	const [err, setErr] = useState("");
+
+	function load() {
+		api("GET", "/api/admin/blocklist")
+			.then((d) => setEntries(d.entries || []))
+			.catch((e) => setErr(e.message));
+	}
+
+	useEffect(load, []);
+
+	async function add(e) {
+		e.preventDefault();
+		setErr("");
+		try {
+			await api("POST", "/api/admin/blocklist", { host, reason });
+			setHost("");
+			setReason("");
+			load();
+		} catch (ex) {
+			setErr(ex.message);
+		}
+	}
+
+	async function remove(h) {
+		setErr("");
+		try {
+			await api("DELETE", "/api/admin/blocklist/" + encodeURIComponent(h));
+			load();
+		} catch (ex) {
+			setErr(ex.message);
+		}
+	}
+
+	return (
+		<div>
+			<form onSubmit={add} className="os-adminOs-row" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+				<input value={host} onChange={(e) => setHost(e.target.value)} placeholder="example.com" aria-label="Domain to block" required />
+				<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason shown to users (optional)" aria-label="Reason" maxLength={120} style={{ flex: 1, minWidth: 200 }} />
+				<button type="submit">Block site</button>
+			</form>
+			{err && <p className="os-adminOs-error">{err}</p>}
+			{!entries ? <p className="os-adminOs-loading">Loading…</p> : entries.length === 0 ? (
+				<p className="os-adminOs-empty">No sites added yet. The built-in list still applies.</p>
+			) : (
+				<table className="os-adminOs-table">
+					<thead><tr><th>Domain</th><th>Reason</th><th>Added by</th><th>When</th><th></th></tr></thead>
+					<tbody>
+						{entries.map((en) => (
+							<tr key={en.host}>
+								<td>{en.host}</td>
+								<td>{en.reason}</td>
+								<td>{en.addedBy}</td>
+								<td>{timeAgo(en.addedAt)}</td>
+								<td><button type="button" onClick={() => remove(en.host)} aria-label={"Unblock " + en.host}>Unblock</button></td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			)}
+		</div>
+	);
+}
+
 // ── Access Log tab ────────────────────────────────────────────────────────────
 
 function AccessLogTab() {
@@ -351,6 +421,7 @@ export default function AdminOsApp({ windowId, props }) {
 				{tab === "Store Review" && <StoreReviewTab />}
 				{tab === "Safety" && <SafetyTab />}
 				{tab === "Access Log" && <AccessLogTab />}
+				{tab === "Blocked sites" && <BlockedSitesTab />}
 			</div>
 		</div>
 	);

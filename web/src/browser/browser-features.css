@@ -109,3 +109,26 @@
 .blocked-page h1 { margin: 0; font-size: 24px; }
 .blocked-page p { margin: 0; max-width: 460px; color: var(--muted, #9aa0a6); line-height: 1.5; }
 .blocked-note { font-size: 13px; }
+.blocked-actions { display: flex; gap: 8px; margin-top: 8px; }
+.blocked-btn {
+	padding: 8px 14px;
+	border-radius: 999px;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	background: rgba(255, 255, 255, 0.06);
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.blocked-btn.primary { background: var(--accent, #8ab4f8); color: #0b0c10; border-color: transparent; }
+.blocked-btn:focus-visible { outline: 2px solid var(--accent, #8ab4f8); outline-offset: 2px; }
+.blocked-report { display: flex; flex-direction: column; gap: 8px; width: min(420px, 90%); }
+.blocked-report textarea {
+	min-height: 72px;
+	padding: 8px 10px;
+	border-radius: 12px;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	background: rgba(255, 255, 255, 0.04);
+	color: inherit;
+	font: inherit;
+	resize: vertical;
+}
