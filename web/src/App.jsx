@@ -13,7 +13,7 @@ import History from "./components/History.jsx";
 import Admin from "./components/Admin.jsx";
 import Extensions from "./components/Extensions.jsx";
 import { BookmarkBar, BookmarkManager } from "./components/Bookmarks.jsx";
-import Chat from "./components/Chat.jsx";
+import ChatV2App from "./chat2/ChatV2App.jsx";
 import DirectMessages from "./components/DirectMessages.jsx";
 import Pending from "./components/Pending.jsx";
 import OSRoot from "./os/OSRoot.jsx";
@@ -1443,7 +1443,7 @@ function TabPage({
 					{page === "admin" && <Admin isAdmin={isAdmin} />}
 					{CUSTOM_PAGES[page] && <CustomPage data={CUSTOM_PAGES[page]} onOpen={(url) => onNavigate(url)} controller={controller} />}
 					{page === "extensions" && <Extensions state={state} account={account} change={change} onSignIn={onSignIn} />}
-					{page === "chat" && <Chat account={account} onSignIn={onSignIn} />}
+					{page === "chat" && <ChatV2App windowId="browser-chat" />}
 					{page === "messages" && <DirectMessages account={account} />}
 				</div>
 			)}
