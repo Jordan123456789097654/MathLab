@@ -9,7 +9,6 @@ export const BIBLE_VERSIONS = [
 	{ id: "nkjv", name: "New King James Version (NKJV)", source: "api" },
 	{ id: "kjv", name: "King James Version, 400th Anniversary (KJV)", source: "api" },
 	{ id: "web", name: "World English Bible (WEB)", source: "free" },
-	{ id: "bbe", name: "Bible in Basic English (BBE)", source: "free" },
 ];
 
 // Book name, number of chapters, in canonical order.
@@ -38,6 +37,10 @@ function loadStore() {
 	} catch {
 		return {};
 	}
+}
+
+function store0() {
+	return loadStore();
 }
 
 function saveStore(next) {
@@ -100,6 +103,7 @@ function Passage({ version, book, chapter, highlights, bookmarks, onToggleHighli
 
 	if (error) return <div className="bible-error">{error}</div>;
 	if (!verses) return <div className="bible-loading">Loading {book} {chapter}…</div>;
+	if (verses.length === 0) return <div className="bible-error">No text was returned for {book} {chapter}.</div>;
 	return (
 		<div className="bible-passage">
 			{verses.map((v) => {
@@ -108,7 +112,7 @@ function Passage({ version, book, chapter, highlights, bookmarks, onToggleHighli
 				const highlighted = highlights.includes(key);
 				return (
 					<p key={key} className={"bible-verse" + (highlighted ? " hl" : "")}>
-						<sup className="bible-num">{v.verse}</sup>
+						{v.verse > 0 && <sup className="bible-num">{v.verse}</sup>}
 						{v.text}
 						<span className="bible-tools">
 							<button type="button" className="bible-mini" aria-pressed={highlighted} onClick={() => onToggleHighlight(key)} title="Highlight">✎</button>
@@ -122,8 +126,12 @@ function Passage({ version, book, chapter, highlights, bookmarks, onToggleHighli
 }
 
 export default function BibleApp({ windowId, props, defaultVersion = "kjv" }) {
-	const initial = props?.version || defaultVersion;
+	const initial = props?.version || defaultVersion || store0().version || "nkjv";
 	const [version, setVersion] = useState(initial);
+	useEffect(() => {
+		const next = { ...loadStore(), version };
+		saveStore(next);
+	}, [version]);
 	const [compare, setCompare] = useState("");
 	const [book, setBook] = useState("John");
 	const [chapter, setChapter] = useState(3);
@@ -288,8 +296,4 @@ export default function BibleApp({ windowId, props, defaultVersion = "kjv" }) {
 	);
 }
 
-// One app per translation, as requested. Each opens the same reader preset to that version.
-export function BibleNKJVApp(props) { return <BibleApp {...props} defaultVersion="nkjv" />; }
-export function BibleKJVApp(props) { return <BibleApp {...props} defaultVersion="kjv" />; }
-export function BibleWEBApp(props) { return <BibleApp {...props} defaultVersion="web" />; }
-export function BibleBBEApp(props) { return <BibleApp {...props} defaultVersion="bbe" />; }
+

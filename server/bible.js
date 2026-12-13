@@ -47,12 +47,12 @@ async function bibleIdFor(version, key) {
 // api.bible returns chapter text with verse numbers inline ("1 In the beginning... 2 And the earth...").
 // Split it by walking the verse numbers in order, so a number inside the text is not mistaken for a verse.
 export function splitVerses(content) {
-	const text = " " + String(content || "").replace(/\s+/g, " ").trim();
+	// Accept "1 In the...", "[1] In the..." and "1 In the...", then walk the numbers in order.
+	const text = " " + String(content || "").replace(/\s+/g, " ").replace(/\[(\d{1,3})\]/g, " $1 ").trim();
 	const verses = [];
 	let expected = 1;
 	let current = null;
-	const tokens = text.split(/(\s\d{1,3}\s)/);
-	for (const tok of tokens) {
+	for (const tok of text.split(/(\s\d{1,3}\s)/)) {
 		const m = tok.match(/^\s(\d{1,3})\s$/);
 		if (m && Number(m[1]) === expected) {
 			if (current) verses.push(current);
@@ -60,11 +60,10 @@ export function splitVerses(content) {
 			expected += 1;
 		} else if (current) {
 			current.text += tok;
-		} else if (tok.trim() && !m) {
-			// Text before verse 1 (headings) is ignored.
 		}
 	}
 	if (current) verses.push(current);
+	if (verses.length === 0 && text.trim()) return [{ verse: 0, text: text.trim() }]; // could not split: show the whole text
 	return verses.map((v) => ({ verse: v.verse, text: v.text.trim() }));
 }
 
