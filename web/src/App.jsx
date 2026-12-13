@@ -21,6 +21,18 @@ import SignInScreen from "./components/SignInScreen.jsx";
 import Maintenance from "./os/shell/Maintenance.jsx";
 import DownloadsPage from "./browser/DownloadsPage.jsx";
 import "./browser/browser-features.css";
+import { isBlockedHostname } from "./lib/blockedSites.js";
+
+// The blocked host for a web address, or null. Used to show the blocked screen instead of loading the page.
+function blockedHostOf(url) {
+	try {
+		const u = new URL(url);
+		if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+		return isBlockedHostname(u.hostname) ? u.hostname : null;
+	} catch {
+		return null;
+	}
+}
 
 const NEW_TAB = "New Tab";
 const INTERNAL = { settings: "Settings", history: "History", downloads: "Downloads", bookmarks: "Bookmarks", admin: "Admin", extensions: "Extensions", chat: "Chat", messages: "Direct messages" };
@@ -903,6 +915,14 @@ export default function App() {
 			/>
 
 			<main id="views">
+				{blockedHostOf(tab.url) && (
+					<div className="blocked-page" role="alert">
+						<div className="blocked-icon" aria-hidden="true"><Icon name="info" size={56} /></div>
+						<h1>This site is blocked</h1>
+						<p>MathLab does not open <strong>{blockedHostOf(tab.url)}</strong>. It is on the list of sites that are blocked on this server.</p>
+						<p className="blocked-note">If you think this is a mistake, ask the admin of this MathLab.</p>
+					</div>
+				)}
 				<div id="findbar" hidden={!find.open}>
 					<input
 						id="find-input"
@@ -1057,7 +1077,7 @@ function TabPage({
 
 	// Load the tab's web address whenever it changes.
 	useEffect(() => {
-		if (!frame || !tab.url || isInternal || lastUrl.current === tab.url) return;
+		if (!frame || !tab.url || isInternal || lastUrl.current === tab.url || blockedHostOf(tab.url)) return;
 		lastUrl.current = tab.url;
 		frame.go(tab.url);
 	}, [frame, tab.url]);

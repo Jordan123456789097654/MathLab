@@ -88,3 +88,24 @@
   font-size: 0.9em;
   min-width: 0;
 }
+
+
+/* Blocked site screen */
+.blocked-page {
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	padding: 24px;
+	text-align: center;
+	background: var(--canvas, #101114);
+	color: var(--text, #e8eaed);
+}
+.blocked-icon { font-size: 56px; }
+.blocked-page h1 { margin: 0; font-size: 24px; }
+.blocked-page p { margin: 0; max-width: 460px; color: var(--muted, #9aa0a6); line-height: 1.5; }
+.blocked-note { font-size: 13px; }
