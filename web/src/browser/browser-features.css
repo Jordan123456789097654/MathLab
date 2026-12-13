@@ -1,0 +1,90 @@
+/* browser-features.css — Downloads, Reader Mode, NTP clock/greeting, Bookmark rename */
+
+/* ---- Downloads page ---- */
+.downloads-entry .download-name {
+  font-weight: 500;
+}
+.downloads-entry .download-url {
+  color: var(--muted, #9aa0a6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+.downloads-entry .download-time {
+  font-size: 0.8em;
+  color: var(--muted, #9aa0a6);
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+/* ---- Reader Mode panel ---- */
+.reader-panel {
+  position: absolute;
+  inset: 0;
+  background: var(--bg, #202124);
+  overflow: auto;
+  z-index: 20;
+  padding: 2rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+}
+.reader-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border, #3c4043);
+  flex-shrink: 0;
+}
+.reader-panel-header h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.reader-content {
+  max-width: 700px;
+  margin: 0 auto;
+  line-height: 1.8;
+  font-size: 1.05rem;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  flex: 1;
+}
+.reader-unavailable {
+  max-width: 480px;
+  margin: 3rem auto;
+  text-align: center;
+  color: var(--muted, #9aa0a6);
+}
+.reader-unavailable p {
+  margin: 0.5rem 0;
+}
+
+/* ---- New Tab Clock + Greeting ---- */
+.ntp-clock {
+  font-size: 3.5rem;
+  font-weight: 300;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  margin-bottom: 0.3rem;
+}
+.ntp-greeting {
+  font-size: 1.1rem;
+  color: var(--muted, #9aa0a6);
+  margin-bottom: 1.75rem;
+}
+
+/* ---- Bookmark rename inline edit ---- */
+.bookmark-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1;
+}
+.bookmark-rename-form input {
+  flex: 1;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.9em;
+  min-width: 0;
+}

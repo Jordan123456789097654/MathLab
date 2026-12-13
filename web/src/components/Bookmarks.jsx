@@ -33,10 +33,12 @@ export function parseBookmarksHtml(text) {
 	return found;
 }
 
-// Bookmark manager: folders, drag to reorder, and import.
-export function BookmarkManager({ state, onChange, setStatus }) {
+// Bookmark manager: folders, drag to reorder, rename, open, and import.
+export function BookmarkManager({ state, onChange, setStatus, onOpen }) {
 	const [dragIndex, setDragIndex] = useState(null);
 	const [newFolder, setNewFolder] = useState("");
+	const [editing, setEditing] = useState(null); // index of bookmark being renamed, or null
+	const [editTitle, setEditTitle] = useState("");
 	const folders = [...new Set(state.bookmarks.map((b) => b.folder || "").filter(Boolean))].sort();
 
 	function move(from, to) {
@@ -91,11 +93,55 @@ export function BookmarkManager({ state, onChange, setStatus }) {
 					onDragEnd={() => setDragIndex(null)}
 				>
 					<span className="drag-handle" title="Drag to reorder">⋮⋮</span>
-					<span className="what">
-						<span>{b.title || b.url}</span>
-						<small>{b.url}</small>
-					</span>
+					{editing === index ? (
+						<span className="what bookmark-rename-form">
+							<input
+								autoFocus
+								value={editTitle}
+								onChange={(e) => setEditTitle(e.target.value)}
+								onKeyDown={(e) => {
+									if (e.key === "Enter") {
+										onChange((draft) => (draft.bookmarks[index].title = editTitle.trim() || b.url));
+										setEditing(null);
+									} else if (e.key === "Escape") {
+										setEditing(null);
+									}
+								}}
+								aria-label="Rename bookmark"
+							/>
+							<button
+								className="button"
+								onClick={() => {
+									onChange((draft) => (draft.bookmarks[index].title = editTitle.trim() || b.url));
+									setEditing(null);
+								}}
+							>
+								Save
+							</button>
+							<button className="button" onClick={() => setEditing(null)}>Cancel</button>
+						</span>
+					) : (
+						<span className="what">
+							<span>{b.title || b.url}</span>
+							<small>{b.url}</small>
+						</span>
+					)}
 					<span className="row-actions">
+						{onOpen && (
+							<button className="icon-btn" title="Open bookmark" onClick={() => onOpen(b.url)}>
+								<Icon name="forward" size={16} />
+							</button>
+						)}
+						<button
+							className="icon-btn"
+							title="Rename"
+							onClick={() => {
+								setEditing(editing === index ? null : index);
+								setEditTitle(b.title || "");
+							}}
+						>
+							✏️
+						</button>
 						<select
 							value={b.folder || ""}
 							onChange={(e) => onChange((draft) => (draft.bookmarks[index].folder = e.target.value))}

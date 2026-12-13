@@ -289,6 +289,9 @@
 	line-height: 1.3;
 	max-width: 72px;
 	word-break: break-word;
+	/* Labels sit on any wallpaper, including the pale ones, so they get a dark outline. */
+	color: #fff;
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75), 0 0 6px rgba(0, 0, 0, 0.45);
 }
 
 /* Context menu */

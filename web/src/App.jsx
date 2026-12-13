@@ -12,16 +12,18 @@ import Settings from "./components/Settings.jsx";
 import History from "./components/History.jsx";
 import Admin from "./components/Admin.jsx";
 import Extensions from "./components/Extensions.jsx";
-import { BookmarkBar } from "./components/Bookmarks.jsx";
+import { BookmarkBar, BookmarkManager } from "./components/Bookmarks.jsx";
 import Chat from "./components/Chat.jsx";
 import DirectMessages from "./components/DirectMessages.jsx";
 import Pending from "./components/Pending.jsx";
 import OSRoot from "./os/OSRoot.jsx";
 import SignInScreen from "./components/SignInScreen.jsx";
 import Maintenance from "./os/shell/Maintenance.jsx";
+import DownloadsPage from "./browser/DownloadsPage.jsx";
+import "./browser/browser-features.css";
 
 const NEW_TAB = "New Tab";
-const INTERNAL = { settings: "Settings", history: "History", admin: "Admin", extensions: "Extensions", chat: "Chat", messages: "Direct messages" };
+const INTERNAL = { settings: "Settings", history: "History", downloads: "Downloads", bookmarks: "Bookmarks", admin: "Admin", extensions: "Extensions", chat: "Chat", messages: "Direct messages" };
 const GROUP_COLORS = ["#8ab4f8", "#81c995", "#fdd663", "#f28b82", "#c58af9", "#78d9ec"];
 
 const GLOBE = (
@@ -174,6 +176,8 @@ export default function App() {
 	const [accountOpen, setAccountOpen] = useState(false);
 	const [menu, setMenu] = useState(null);
 	const [find, setFind] = useState({ open: false, query: "", count: 0, index: 0 });
+	// null = reader mode off; "" = unavailable; non-empty string = text to display
+	const [readerMode, setReaderMode] = useState(null);
 
 	const activeTab = tabs.tabs.find((t) => t.id === tabs.activeId) ?? null;
 	const activeInternal = activeTab && activeTab.url.startsWith("mathlab://") ? activeTab.url.slice("mathlab://".length) : null;
@@ -279,6 +283,23 @@ export default function App() {
 			setChatUnread(0);
 		}
 	}, [activeInternal]);
+
+	// Record downloads signalled by injected listeners inside proxy iframes.
+	useEffect(() => {
+		const DOWNLOADS_KEY = "mathlabos-browser-downloads-v1";
+		function onMessage(event) {
+			if (!event.data || event.data.type !== "mathlab-download") return;
+			const { name, url } = event.data;
+			try {
+				const existing = JSON.parse(localStorage.getItem(DOWNLOADS_KEY) || "[]");
+				existing.unshift({ name: name || "file", url: url || "", time: Date.now() });
+				if (existing.length > 100) existing.length = 100;
+				localStorage.setItem(DOWNLOADS_KEY, JSON.stringify(existing));
+			} catch {}
+		}
+		window.addEventListener("message", onMessage);
+		return () => window.removeEventListener("message", onMessage);
+	}, []);
 
 	// Start the proxy, then restore any signed-in account.
 	useEffect(() => {
@@ -411,7 +432,7 @@ export default function App() {
 		if (tab?.incognito || !s.settings.saveHistory) return;
 		if (s.history[0]?.url === url) return;
 		s.history.unshift({ title: title || url, url, time: Date.now() });
-		if (s.history.length > 2000) s.history.length = 2000;
+		if (s.history.length > 500) s.history.length = 500;
 		saveState(s);
 	}
 
@@ -431,6 +452,19 @@ export default function App() {
 
 	const frameOf = () => (activeTab ? frames.current.get(activeTab.id) : null);
 	const bookmarked = activeKind === "web" && state.bookmarks.some((b) => b.url === activeTab?.url);
+
+	function toggleReaderMode() {
+		if (readerMode !== null) { setReaderMode(null); return; }
+		if (activeKind !== "web") return;
+		const frame = frameOf();
+		if (!frame) return;
+		try {
+			const text = frame.element?.contentDocument?.body?.innerText ?? "";
+			setReaderMode(text || "");
+		} catch {
+			setReaderMode(""); // cross-origin or inaccessible
+		}
+	}
 
 	// ----- find in page -----
 
@@ -824,6 +858,9 @@ export default function App() {
 						<button id="star" type="button" className={"icon-btn" + (bookmarked ? " on" : "")} title="Bookmark (Ctrl+D)" disabled={activeKind !== "web"} onClick={toggleBookmark}>
 							<Icon name={bookmarked ? "starFilled" : "starOutline"} size={18} />
 						</button>
+						<button id="reader-btn" type="button" className={"icon-btn" + (readerMode !== null ? " on" : "")} title="Reader mode" disabled={activeKind !== "web"} onClick={(e) => { e.preventDefault(); toggleReaderMode(); }}>
+							<Icon name="reader" size={18} />
+						</button>
 					</div>
 				</form>
 
@@ -836,6 +873,12 @@ export default function App() {
 				</button>
 				<button className="icon-btn" title="Extensions" onClick={() => openInternal("extensions")}>
 					<Icon name="extension" />
+				</button>
+				<button className="icon-btn" title="Downloads" onClick={() => openInternal("downloads")}>
+					<Icon name="download" />
+				</button>
+				<button className="icon-btn" title="Bookmarks manager" onClick={() => openInternal("bookmarks")}>
+					<Icon name="book" />
 				</button>
 				<button className="icon-btn" title="History (Ctrl+H)" onClick={() => openInternal("history")}>
 					<Icon name="history" />
@@ -909,6 +952,25 @@ export default function App() {
 						onOpenHistoryUrl={(url) => go(tab.id, url)}
 					/>
 				))}
+
+				{readerMode !== null && (
+					<div className="reader-panel">
+						<div className="reader-panel-header">
+							<h2>Reader View</h2>
+							<button className="icon-btn" title="Close reader view" onClick={() => setReaderMode(null)}>
+								<Icon name="close" size={18} />
+							</button>
+						</div>
+						{readerMode ? (
+							<div className="reader-content">{readerMode}</div>
+						) : (
+							<div className="reader-unavailable">
+								<p>Reader mode is not available for this page.</p>
+								<p>The page may be cross-origin or its content cannot be accessed from this frame.</p>
+							</div>
+						)}
+					</div>
+				)}
 			</main>
 
 			{menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
@@ -1025,6 +1087,20 @@ function TabPage({
 		} catch {}
 		onLoaded(tab.id, url, title, favicon);
 		runExtensions({ iframe: iframeRef.current, url, state, onError: (msg) => console.error(msg) });
+		// Inject a listener for <a download> clicks so they appear in the downloads list.
+		try {
+			const doc = iframeRef.current?.contentDocument;
+			if (doc && doc.body && !doc.body.dataset.mlDl) {
+				doc.body.dataset.mlDl = "1";
+				doc.addEventListener("click", (e) => {
+					const a = e.target.closest("a");
+					if (!a || !a.hasAttribute("download")) return;
+					const rawName = a.getAttribute("download");
+					const name = rawName || a.href.split("/").pop().split("?")[0] || "file";
+					try { window.parent.postMessage({ type: "mathlab-download", name, url: a.href }, "*"); } catch {}
+				}, true);
+			}
+		} catch {}
 	}
 
 	const showWeb = active && !!tab.url && !isInternal;
@@ -1037,6 +1113,8 @@ function TabPage({
 			{showNewTab && (
 				<div className="landing active">
 					<div className="landing-hero">
+						<ClockGreeting />
+
 						<div className="landing-logo" role="img" aria-label="MathLab">
 							<svg xmlns="http://www.w3.org/2000/svg" width="300" height="68" viewBox="0 0 300 68">
 								<text x="150" y="50" textAnchor="middle" fontFamily="Segoe UI, system-ui, sans-serif" fontSize="48" fontWeight="600" letterSpacing="-0.5">
@@ -1107,12 +1185,32 @@ function TabPage({
 						/>
 					)}
 					{page === "history" && <History state={state} onChange={change} onOpen={onOpenHistoryUrl} />}
+					{page === "downloads" && <DownloadsPage />}
+					{page === "bookmarks" && <BookmarkManager state={state} onChange={change} onOpen={(url) => onNavigate(url)} setStatus={() => {}} />}
 					{page === "admin" && <Admin isAdmin={isAdmin} />}
 					{page === "extensions" && <Extensions state={state} account={account} change={change} onSignIn={onSignIn} />}
 					{page === "chat" && <Chat account={account} onSignIn={onSignIn} />}
 					{page === "messages" && <DirectMessages account={account} />}
 				</div>
 			)}
+		</>
+	);
+}
+
+// Clock and greeting for the new tab page. Updates every second.
+function ClockGreeting() {
+	const [now, setNow] = useState(() => new Date());
+	useEffect(() => {
+		const timer = setInterval(() => setNow(new Date()), 1000);
+		return () => clearInterval(timer);
+	}, []);
+	const hour = now.getHours();
+	const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+	const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+	return (
+		<>
+			<div className="ntp-clock">{timeStr}</div>
+			<div className="ntp-greeting">{greeting}</div>
 		</>
 	);
 }
