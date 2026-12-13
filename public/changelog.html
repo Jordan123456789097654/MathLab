@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Changelog - MathLab</title>
+	<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+	<link rel="stylesheet" href="/site.css" />
+</head>
+<body>
+<header class="site-top">
+	<a class="brand" href="/">Math<span>Lab</span></a>
+	<nav class="site-nav">
+		<a href="/about.html">About</a>
+		<a href="/changelog.html" aria-current="page">Changelog</a>
+		<a href="/addons.html">Extensions</a>
+		<a href="/api.html">API</a>
+		<a href="/contact.html">Contact</a>
+	</nav>
+</header>
+
+<main class="site-body">
+	<h1>Changelog</h1>
+	<p class="lead">What has changed in each version of MathLab, newest first.</p>
+
+	<div class="release">
+		<div class="release-head">
+			<h2>1.6</h2>
+			<span class="release-date">13 December 2026</span>
+		</div>
+		<ul>
+			<li>New Bible app, with four versions: Bible (NKJV), Bible (KJV), Bible (WEB) and Bible (BBE). Each version can also be switched inside the app.</li>
+			<li>Bible: go to a passage such as &ldquo;John 3:16&rdquo;, move between chapters, and compare two versions side by side.</li>
+			<li>Bible: highlight and bookmark verses, and keep a daily reading plan with progress. Highlights and bookmarks are saved on this device.</li>
+			<li>Bible: the New King James Version (NKJV) and King James 400th Anniversary (KJV) come from api.bible. WEB and BBE are public domain. Keyword search is not included yet.</li>
+		</ul>
+	</div>
+
+	<div class="release">
+		<div class="release-head">
+			<h2>1.5</h2>
+			<span class="release-date">13 December 2026</span>
+		</div>
+		<ul>
+			<li>Browser redesign: rounded tabs with a clear active state and a close button on hover, round toolbar buttons, a rounded address bar with a lock icon for secure sites, a compact bookmarks row, and tidier menus.</li>
+			<li>Browser resizing: the page now fills the window exactly, so resizing no longer breaks it, and tabs shrink to fit narrow windows.</li>
+			<li>Browser: the &ldquo;runs as its own app&rdquo; label is gone from the top of the window.</li>
+		</ul>
+	</div>
+
+	<div class="release">
+		<div class="release-head">
+			<h2>1.4</h2>
+			<span class="release-date">13 December 2026</span>
+		</div>
+		<ul>
+			<li>NitroMath games removed: the seeded titles are deleted from the store, and devices uninstall them on the next load.</li>
+			<li>Community chat: reactions, a typing indicator, an unread badge, edit and delete for your own messages, @mentions that highlight and count as unread, and pinned messages.</li>
+			<li>Chat search is limited to 200 characters per query.</li>
+			<li>Chat word filter: a built-in list masks offensive words, including common letter swaps. Masked messages are marked as filtered.</li>
+			<li>App proxy: relative links now resolve correctly, form bodies are sent with the right content type, and a request that stalls for 30 seconds fails with a clear error.</li>
+			<li>App proxy: cookies are saved to your account, so you stay signed in after a reload or on another device. Cookies are cleared when you sign out.</li>
+			<li>App proxy: redirects are followed (301, 302, 303, 307 and 308), so pages that start with a redirect load properly.</li>
+			<li>App proxy: sites on the blocklist are refused, both in the browser and in apps.</li>
+			<li>Adblocker: on by default. It hides known ad elements on the page and can be turned off in Settings, under Apps.</li>
+			<li>Warn before closing: a new Settings option, off by default.</li>
+			<li>Desktop refresh: a frosted shelf with a centred launcher button, clearer title bars, a system tray, and a new default wallpaper.</li>
+		</ul>
+	</div>
+
+	<div class="release">
+		<div class="release-head">
+			<h2>1.3</h2>
+			<span class="release-date">2 December 2026</span>
+		</div>
+		<ul>
+			<li>Built-in apps: 24 new apps in the launcher. Games: Snake, 2048, Minesweeper, Tic-Tac-Toe, Memory and Typing Test. Productivity: Calendar, To-Do, Stickies, Pomodoro, Paint and Flashcards. Fun: Piano, Drum Machine, Synth, Dice Roller, Magic 8-Ball and Sliding Puzzle. Maths: Graphing Calculator, Times Tables, Fractions, Mental Maths, Equations and Periodic Table.</li>
+			<li>Every app icon in the launcher is now a vector icon, not an emoji.</li>
+			<li>Store: installed apps open in a sandbox. Package code is now stored in the database, so it survives redeploys.</li>
+			<li>Developer mode: sideload an app from a .json file, with its code kept on this device.</li>
+			<li>Admin: Store Review tab to read a pending app&rsquo;s code before approving or rejecting it.</li>
+			<li>App Builder is now a project editor: HTML, CSS and JavaScript files, a name, version, icon, store details and permissions.</li>
+			<li>App Store rebuilt: categories, search, a featured row, an installed list, and detail pages with screenshots, permissions and version history.</li>
+			<li>AI Friend: chat, photos, customization, safety checks, daily message limits, shareable presets, and country-aware crisis helplines.</li>
+			<li>Admin Safety tab and terminal commands for AI flags and keys.</li>
+			<li>Sign-in alerts: a notification when your account signs in from a new device.</li>
+			<li>Startup screen redesigned with a staged logo reveal and progress bar.</li>
+		</ul>
+	</div>
+
+	<div class="release">
+		<div class="release-head">
+			<h2>1.2</h2>
+			<span class="release-date">30 November 2026</span>
+		</div>
+		<ul>
+			<li>MathLabOS desktop is the landing page. The browser is an app inside it.</li>
+			<li>Sign-in: username then password, a MathLabOS logo background, &ldquo;keep me signed in&rdquo; on this device, and remembered accounts.</li>
+			<li>Sign-up approval removed: new accounts can use MathLabOS straight away.</li>
+			<li>Quick Settings: Wi-Fi status, Do Not Disturb, Night Light, screen capture, volume and brightness, lock, sign out and restart, plus a calendar from the clock.</li>
+			<li>Notifications centre grouped by app, with per-item and per-app clear and a Do Not Disturb switch.</li>
+			<li>Settings in ChromeOS style with search and sections.</li>
+			<li>Admin app: all accounts listed with status, role, sessions and storage, with reason-required actions including bans.</li>
+		</ul>
+	</div>
+
+	<div class="release">
+		<div class="release-head">
+			<h2>1.1</h2>
+			<span class="release-date">30 November 2026</span>
+		</div>
+		<ul>
+			<li>Accounts now need approval. New sign-ups wait for an admin to accept them.</li>
+			<li>Everyone must sign in. There is no longer a read-only visitor mode.</li>
+			<li>Contact form replies: admins can answer a message, and you can reply back from Settings.</li>
+			<li>Global chat at <code>mathlab://chat</code> with replies, edits, deletes, reactions, mentions, typing and presence.</li>
+			<li>Changelog in Settings.</li>
+		</ul>
+	</div>
+
+	<div class="release">
+		<div class="release-head">
+			<h2>1.0</h2>
+			<span class="release-date">29 November 2026</span>
+		</div>
+		<ul>
+			<li>Chrome-style browser: tabs, tab groups, pinned tabs, bookmarks with folders, history and find in page.</li>
+			<li>Light, dark and system themes. Editable keyboard shortcuts.</li>
+			<li>Community extensions: install, update, settings and publishing with starter templates.</li>
+			<li>Username and password accounts, with password change and signed-in sessions you can review.</li>
+			<li>Admin panel with users, reports, feedback, settings, server health and the error log.</li>
+			<li>Terms of Service, Privacy Policy and Acceptable Use Policy.</li>
+		</ul>
+	</div>
+</main>
+
+<footer class="site-foot">
+	<div class="site-foot-inner">
+		<span>&copy; 2026 Jordan Daniels</span>
+		<nav class="foot-links">
+			<a href="/terms.html">Terms of Service</a>
+			<a href="/privacy.html">Privacy Policy</a>
+			<a href="/acceptable-use.html">Acceptable Use</a>
+			<a href="/cookies.html">Cookie Policy</a>
+			<a href="/contact.html">Contact</a>
+		</nav>
+	</div>
+</footer>
+</body>
+</html>

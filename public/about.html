@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>About - MathLab</title>
+	<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+	<link rel="stylesheet" href="/site.css" />
+</head>
+<body>
+<header class="site-top">
+	<a class="brand" href="/">Math<span>Lab</span></a>
+	<nav class="site-nav">
+		<a href="/about.html" aria-current="page">About</a>
+		<a href="/changelog.html">Changelog</a>
+		<a href="/addons.html">Extensions</a>
+		<a href="/api.html">API</a>
+		<a href="/contact.html">Contact</a>
+	</nav>
+</header>
+
+<main class="site-body">
+	<h1>About MathLab</h1>
+	<p class="lead">MathLab is a private, web-based operating system with a full Chrome-style browser, a proxy that loads the web on your behalf, accounts, chat, apps, and extensions.</p>
+
+	<h2>What it is</h2>
+	<p>MathLab runs entirely in the browser. When you sign in, you get a desktop with a taskbar, a window manager, and a launcher. From there you can open the built-in browser, use the app store, chat with other users, or build your own apps.</p>
+	<p>The browser uses a WebSocket proxy (Wisp) to load websites through the MathLab server. This lets you browse the web even on networks that restrict direct connections, while keeping your requests private from the network.</p>
+
+	<div class="card-grid">
+		<div class="card">
+			<h3>Browser</h3>
+			<p>Tabs, tab groups, pinned tabs, bookmarks with folders, history, find in page, a bookmark bar, and a site information panel. Light and dark themes follow the system setting.</p>
+		</div>
+		<div class="card">
+			<h3>Extensions</h3>
+			<p>Install community extensions that run JavaScript or CSS on the pages you choose. Publish your own. Permissions are shown before install and can be revoked at any time.</p>
+		</div>
+		<div class="card">
+			<h3>Apps</h3>
+			<p>24 built-in apps: games, productivity tools, music, and maths. Download more from the community store. Build your own with the App Builder, and submit them for others to install.</p>
+		</div>
+		<div class="card">
+			<h3>Chat</h3>
+			<p>A Discord-style chat with channels, direct messages, friends, reactions, file sharing, voice messages, and a word filter. Moderation tools for administrators and moderators.</p>
+		</div>
+		<div class="card">
+			<h3>AI Friend</h3>
+			<p>Chat with a built-in AI, send photos to ask about them, and customise its name, avatar, and personality. Daily limits keep the service available for everyone.</p>
+		</div>
+		<div class="card">
+			<h3>Accounts</h3>
+			<p>Username and password accounts. Sessions you can review and revoke. Administrators can manage accounts, run server commands, review reports, and configure the service.</p>
+		</div>
+	</div>
+
+	<h2>How the proxy works</h2>
+	<p>MathLab uses <a href="https://github.com/MercuryWorkshop/wisp-js" rel="noopener noreferrer">Wisp</a> to tunnel TCP connections over WebSocket, and <a href="https://github.com/MercuryWorkshop/scramjet" rel="noopener noreferrer">Scramjet</a> to rewrite pages so that links and resources continue to work. Websites see the server's address, not yours.</p>
+	<p>The proxy is <strong>not</strong> an anonymity tool. Activity may be logged as described in the <a href="/privacy.html">Privacy Policy</a>, and logs can be requested by law enforcement. Sites you visit are still subject to their own terms. Some features (payments, complex logins, media DRM) may not work correctly through the proxy.</p>
+
+	<h2>Limitations and known issues</h2>
+	<ul>
+		<li>Some websites block proxied requests. If a site does not load, it may have detected and refused the proxy connection.</li>
+		<li>Payments and third-party logins are unreliable through the proxy. Use direct connections for financial transactions.</li>
+		<li>Media that relies on DRM (Netflix, Spotify, etc.) will not play.</li>
+		<li>WebRTC (video calls, peer-to-peer games) is not supported.</li>
+	</ul>
+
+	<h2>Open source components</h2>
+	<p>MathLab builds on several open-source libraries. The major ones are:</p>
+	<ul>
+		<li><strong>Scramjet</strong> — page rewriting and proxy transport</li>
+		<li><strong>Wisp</strong> — WebSocket proxy protocol</li>
+		<li><strong>React</strong> — the user interface</li>
+	</ul>
+	<p>MathLab is an independent project. It is not affiliated with, sponsored by, or endorsed by Google, Chromium, Mozilla, Microsoft, Apple, or any company whose name or website may appear in the service.</p>
+
+	<h2>Version</h2>
+	<p>Current release: <strong>1.6</strong>. See the <a href="/changelog.html">changelog</a> for a full history of what has changed.</p>
+</main>
+
+<footer class="site-foot">
+	<div class="site-foot-inner">
+		<span>&copy; 2026 Jordan Daniels</span>
+		<nav class="foot-links">
+			<a href="/terms.html">Terms of Service</a>
+			<a href="/privacy.html">Privacy Policy</a>
+			<a href="/acceptable-use.html">Acceptable Use</a>
+			<a href="/cookies.html">Cookie Policy</a>
+			<a href="/contact.html">Contact</a>
+		</nav>
+	</div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>API Reference - MathLab</title>
+	<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+	<link rel="stylesheet" href="/site.css" />
+</head>
+<body>
+<header class="site-top">
+	<a class="brand" href="/">Math<span>Lab</span></a>
+	<nav class="site-nav">
+		<a href="/about.html">About</a>
+		<a href="/changelog.html">Changelog</a>
+		<a href="/addons.html">Extensions</a>
+		<a href="/api.html" aria-current="page">API</a>
+		<a href="/contact.html">Contact</a>
+	</nav>
+</header>
+
+<main class="site-body">
+	<h1>API Reference</h1>
+	<p class="lead">The MathLab server exposes a JSON API used by the app itself. All endpoints are under <code>/api/</code>. Errors are returned as <code>{ "error": "message" }</code>.</p>
+
+	<h2>Authentication</h2>
+	<p>Most endpoints require a session cookie (<code>sj_session</code>). The cookie is set automatically by the sign-in and sign-up endpoints. Anonymous requests to protected endpoints return <code>401</code>.</p>
+	<p>Sessions last up to 30 days (or until the browser closes if <code>remember</code> is false). You can list and revoke sessions under account endpoints.</p>
+
+	<h2>Auth</h2>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method post">POST</span>
+			<code class="endpoint-path">/api/auth/signup</code>
+		</div>
+		<p>Create an account. Body: <code>{ username, password, inviteCode? }</code>. Usernames are 3&ndash;20 alphanumeric characters and underscores. Passwords are 8&ndash;128 characters. Returns the new account and sets a session cookie. If sign-ups are invite-only (<code>signupMode: "invite"</code>), a valid <code>inviteCode</code> is required.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method post">POST</span>
+			<code class="endpoint-path">/api/auth/login</code>
+		</div>
+		<p>Sign in. Body: <code>{ username, password, remember? }</code>. <code>remember: false</code> creates a session that expires when the browser closes. Returns account info and sets a session cookie. Rate-limited to 30 attempts per 15 minutes per IP address.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method post">POST</span>
+			<code class="endpoint-path">/api/auth/logout</code>
+		</div>
+		<p>End the current session and clear the session cookie.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method post">POST</span>
+			<code class="endpoint-path">/api/auth/password</code>
+		</div>
+		<p>Change password. Body: <code>{ current, next }</code>. Revokes all other sessions on success. The new password must be 8&ndash;128 characters.</p>
+	</div>
+
+	<h2>Account</h2>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method">GET</span>
+			<code class="endpoint-path">/api/me</code>
+		</div>
+		<p>Return the signed-in account. Response: <code>{ username, email, isAdmin, status, mustChangePassword, notices }</code>. Also available as <code>GET /api/me/profile</code> and <code>GET /users/me</code>.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method del">DELETE</span>
+			<code class="endpoint-path">/api/account</code>
+		</div>
+		<p>Permanently delete the signed-in account. Removes the account record, all sessions, history, bookmarks, settings, and any published extensions. This cannot be undone.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method">GET</span>
+			<code class="endpoint-path">/api/sessions</code>
+		</div>
+		<p>List all active sessions for the signed-in account. Each entry includes the device description, creation time, and last-seen time.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method post">POST</span>
+			<code class="endpoint-path">/api/sessions/revoke-others</code>
+		</div>
+		<p>End all sessions except the current one.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method del">DELETE</span>
+			<code class="endpoint-path">/api/sessions/:id</code>
+		</div>
+		<p>End a specific session by its ID (first 16 hex characters of the session key).</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method">GET</span>
+			<span class="method put">PUT</span>
+			<code class="endpoint-path">/api/state</code>
+		</div>
+		<p>Read or write the signed-in account&rsquo;s saved application state (desktop layout, settings, etc.). PUT body: <code>{ state: { ... } }</code>. The state object can hold any JSON.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method">GET</span>
+			<span class="method put">PUT</span>
+			<code class="endpoint-path">/api/appdata/:appId</code>
+		</div>
+		<p>Read or write per-app data for the signed-in account. <code>appId</code> is an 8&ndash;64 character hex string. PUT body: <code>{ data: { ... } }</code>. Limit: 200 KB per app.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method">GET</span>
+			<span class="method put">PUT</span>
+			<code class="endpoint-path">/api/browser/state</code>
+		</div>
+		<p>Read or write the signed-in account&rsquo;s browser state (proxy cookies, proxied-site local storage). PUT body: <code>{ cookies?, appNetCookies?, storage? }</code>. Total limit: 4 MB.</p>
+	</div>
+
+	<h2>Extensions</h2>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method">GET</span>
+			<code class="endpoint-path">/api/extensions</code>
+		</div>
+		<p>List all published extensions. Returns an array of extension objects, sorted newest first. Requires a session.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method post">POST</span>
+			<code class="endpoint-path">/api/extensions</code>
+		</div>
+		<p>Publish a new extension. Body: an extension object. See the <a href="/addons.html">Extensions</a> page for the full schema and limits.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method">GET</span>
+			<span class="method put">PUT</span>
+			<span class="method del">DELETE</span>
+			<code class="endpoint-path">/api/extensions/:id</code>
+		</div>
+		<p>Read, update, or delete an extension by its 12-character hex ID. Only the author (or an admin) can update or delete.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method post">POST</span>
+			<code class="endpoint-path">/api/extensions/:id/report</code>
+		</div>
+		<p>Report an extension. Body: <code>{ reason }</code> (up to 500 characters).</p>
+	</div>
+
+	<h2>Config</h2>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method">GET</span>
+			<code class="endpoint-path">/api/config</code>
+		</div>
+		<p>Public configuration. Response: <code>{ announcement, maintenance, maintenanceUntil }</code>. No session required. The app reads this on load to show maintenance banners and announcements.</p>
+	</div>
+
+	<h2>Contact</h2>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method post">POST</span>
+			<code class="endpoint-path">/api/contact</code>
+		</div>
+		<p>Open a support thread. Body: <code>{ username, message, subject? }</code>. <code>username</code> is required if not signed in; it must match an existing account. Message: 10&ndash;2000 characters. Subject: up to 120 characters. Rate-limited to 10 per hour per IP.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method">GET</span>
+			<code class="endpoint-path">/api/contact</code>
+		</div>
+		<p>List all support threads for the signed-in account. Also marks them as read for the user.</p>
+	</div>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method post">POST</span>
+			<code class="endpoint-path">/api/contact/:threadId/reply</code>
+		</div>
+		<p>Add a reply to a support thread. Body: <code>{ text }</code> (1&ndash;2000 characters). Only the thread&rsquo;s owner can reply here; admin replies go through the admin panel.</p>
+	</div>
+
+	<h2>Feedback</h2>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method post">POST</span>
+			<code class="endpoint-path">/api/feedback</code>
+		</div>
+		<p>Submit anonymous feedback. Body: <code>{ message }</code> (3&ndash;1000 characters). Requires a session. Feedback is visible to administrators.</p>
+	</div>
+
+	<h2>Site icons</h2>
+
+	<div class="endpoint">
+		<div class="endpoint-line">
+			<span class="method">GET</span>
+			<code class="endpoint-path">/api/favicon?host=example.com</code>
+		</div>
+		<p>Fetch a site&rsquo;s favicon, proxied by the server. Returns the image directly (not JSON). No session required. Rate-limited to 300 requests per minute per IP. The result is cached for 24 hours.</p>
+	</div>
+
+	<h2>Chat v2</h2>
+	<p>The community chat API is at <code>/api/v2/chat</code>. It requires a session. The full contract is documented in <code>docs/api/chat.md</code> in the repository. <strong>Planned:</strong> a stable public client library for the chat API is not yet available.</p>
+
+	<h2>Planned endpoints</h2>
+	<p>The following endpoints are planned but not yet available:</p>
+	<ul>
+		<li>Webhook subscriptions for account events</li>
+		<li>OAuth 2.0 for third-party app authorisation</li>
+		<li>Public read-only endpoint for published extensions (without requiring a session)</li>
+	</ul>
+</main>
+
+<footer class="site-foot">
+	<div class="site-foot-inner">
+		<span>&copy; 2026 Jordan Daniels</span>
+		<nav class="foot-links">
+			<a href="/terms.html">Terms of Service</a>
+			<a href="/privacy.html">Privacy Policy</a>
+			<a href="/acceptable-use.html">Acceptable Use</a>
+			<a href="/cookies.html">Cookie Policy</a>
+			<a href="/contact.html">Contact</a>
+		</nav>
+	</div>
+</footer>
+</body>
+</html>

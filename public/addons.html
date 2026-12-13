@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Extensions - MathLab</title>
+	<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+	<link rel="stylesheet" href="/site.css" />
+</head>
+<body>
+<header class="site-top">
+	<a class="brand" href="/">Math<span>Lab</span></a>
+	<nav class="site-nav">
+		<a href="/about.html">About</a>
+		<a href="/changelog.html">Changelog</a>
+		<a href="/addons.html" aria-current="page">Extensions</a>
+		<a href="/api.html">API</a>
+		<a href="/contact.html">Contact</a>
+	</nav>
+</header>
+
+<main class="site-body">
+	<h1>Browser Extensions</h1>
+	<p class="lead">MathLab extensions let you run JavaScript or inject CSS into the pages you browse. Install community extensions or publish your own.</p>
+
+	<h2>Installing extensions</h2>
+	<p>Open the browser inside MathLab, then go to <strong>Settings &rsaquo; Extensions</strong>. You will find a list of published extensions. Each entry shows its name, author, the sites it matches, and the permissions it requests.</p>
+	<p>Before you install, read the permissions. Installing an extension is your decision: you are responsible for any extension you install. Only install extensions from authors you trust.</p>
+
+	<h2>Permissions</h2>
+	<p>Extensions declare the permissions they need. MathLab supports three permissions:</p>
+
+	<div class="card-grid">
+		<div class="card">
+			<h3><code>run-script</code></h3>
+			<p>Allows the extension to run JavaScript on matching pages. The script can read and change anything on the page, including text and links.</p>
+		</div>
+		<div class="card">
+			<h3><code>inject-css</code></h3>
+			<p>Allows the extension to inject a CSS stylesheet into matching pages. Use this for themes, font changes, or hiding elements.</p>
+		</div>
+		<div class="card">
+			<h3><code>storage</code></h3>
+			<p>Allows the extension to save and read its own data in your MathLab account. Data is stored server-side and follows your account across devices.</p>
+		</div>
+	</div>
+
+	<h2>Site matching</h2>
+	<p>Extensions run on pages whose host matches at least one entry in their <code>matches</code> list. A match is a bare domain such as <code>youtube.com</code>. Use <code>*</code> to match every site (rarely necessary; use with caution). Extensions do not run on <code>mathlab://</code> internal pages.</p>
+
+	<h2>Writing an extension</h2>
+	<p>An extension is a JSON object with these fields:</p>
+
+	<pre><code>{
+  "name": "My Extension",
+  "description": "What it does (optional, up to 300 characters)",
+  "version": "1.0",
+  "changelog": "What changed in this version (optional)",
+  "matches": ["youtube.com", "reddit.com"],
+  "permissions": ["run-script", "inject-css"],
+  "js": "/* your JavaScript here */",
+  "css": "/* your CSS here */"
+}</code></pre>
+
+	<h3>Limits</h3>
+	<ul>
+		<li>Name: 1 to 60 characters.</li>
+		<li>Description: up to 300 characters.</li>
+		<li>Version: a number like <code>1.0</code> or <code>1.2.3</code>.</li>
+		<li>Matches: 1 to 20 entries.</li>
+		<li>Total code size (JS + CSS): up to 100 KB.</li>
+	</ul>
+
+	<h3>JavaScript environment</h3>
+	<p>Your script runs after the page finishes loading, inside the page&rsquo;s own JavaScript context. You can read and modify <code>document</code>, call <code>fetch()</code>, and use most browser APIs. You cannot communicate with the MathLab server directly; use the <code>storage</code> permission for persistent data.</p>
+
+	<h2>Publishing</h2>
+	<p>Go to <strong>Settings &rsaquo; Extensions &rsaquo; Publish</strong>. Paste or type your extension JSON. All signed-in users can see and install published extensions. You can update or delete your own extensions at any time. Administrators may remove extensions that break the <a href="/acceptable-use.html">Acceptable Use Policy</a>.</p>
+
+	<h2>Starter templates</h2>
+	<p>The publish form in Settings includes starter templates for common patterns: hiding ads, changing fonts, redirecting links, and adding a floating button. Use them as a starting point.</p>
+</main>
+
+<footer class="site-foot">
+	<div class="site-foot-inner">
+		<span>&copy; 2026 Jordan Daniels</span>
+		<nav class="foot-links">
+			<a href="/terms.html">Terms of Service</a>
+			<a href="/privacy.html">Privacy Policy</a>
+			<a href="/acceptable-use.html">Acceptable Use</a>
+			<a href="/cookies.html">Cookie Policy</a>
+			<a href="/contact.html">Contact</a>
+		</nav>
+	</div>
+</footer>
+</body>
+</html>
