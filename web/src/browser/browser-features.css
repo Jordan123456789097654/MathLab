@@ -132,3 +132,43 @@
 	font: inherit;
 	resize: vertical;
 }
+
+.blocked-card {
+	width: min(440px, 92%);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	padding: 32px 28px;
+	text-align: center;
+	color: inherit;
+}
+.blocked-art { width: 150px; height: auto; color: var(--text, #e6e6e6); margin-bottom: 4px; }
+.blocked-card h1 { margin: 0; font-size: 26px; font-weight: 700; }
+.blocked-lead { margin: 0; opacity: 0.85; }
+.blocked-table {
+	width: 100%;
+	border-collapse: separate;
+	border-spacing: 0;
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	border-radius: 12px;
+	overflow: hidden;
+	text-align: left;
+	font-size: 14px;
+}
+.blocked-table th, .blocked-table td { padding: 11px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); vertical-align: top; }
+.blocked-table tr:last-child th, .blocked-table tr:last-child td { border-bottom: 0; }
+.blocked-table th { width: 32%; font-weight: 600; background: rgba(255, 255, 255, 0.04); }
+.blocked-table td { opacity: 0.9; }
+.blocked-help { margin: 4px 0 0; font-size: 13px; opacity: 0.75; }
+.blocked-link {
+	background: none;
+	border: 0;
+	padding: 0;
+	color: var(--accent, #8ab4f8);
+	font: inherit;
+	text-decoration: underline;
+	cursor: pointer;
+}
+.blocked-card .blocked-actions { justify-content: center; }
+.blocked-card .blocked-report { align-self: stretch; }

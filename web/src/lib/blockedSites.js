@@ -39,10 +39,13 @@ export function isBlockedHostname(hostname) {
 
 // Hosts the admins added (from /api/blocklist), with the reason to show. Refreshed every five minutes.
 let adminEntries = [];
-export function blockedReason(hostname) {
+// Why a host is blocked: which rule matched and the reason to show.
+export function blockInfo(hostname) {
 	const host = String(hostname || "").toLowerCase();
 	const hit = adminEntries.find((e) => host === e.host || host.endsWith("." + e.host));
-	return hit ? hit.reason : "This site is blocked by the MathLab administrators.";
+	if (hit) return { rule: "Admin blocklist", reason: hit.reason };
+	if (BLOCKED_HOSTNAME_PATTERNS.some((re) => re.test(host))) return { rule: "Built-in blocklist", reason: "Adult content" };
+	return { rule: "Blocklist", reason: "This site is blocked by the MathLab administrators." };
 }
 export function setAdminBlocklist(entries) {
 	adminEntries = Array.isArray(entries) ? entries : [];

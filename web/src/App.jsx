@@ -21,7 +21,7 @@ import SignInScreen from "./components/SignInScreen.jsx";
 import Maintenance from "./os/shell/Maintenance.jsx";
 import DownloadsPage from "./browser/DownloadsPage.jsx";
 import "./browser/browser-features.css";
-import { isBlockedHostname, blockedReason } from "./lib/blockedSites.js";
+import { isBlockedHostname, blockInfo } from "./lib/blockedSites.js";
 
 // The blocked host for a web address, or null. Used to show the blocked screen instead of loading the page.
 function blockedHostOf(url) {
@@ -171,6 +171,7 @@ function BlockedPage({ host, onStartPage }) {
 	const [open, setOpen] = useState(false);
 	const [note, setNote] = useState("");
 	const [status, setStatus] = useState("");
+	const info = blockInfo(host);
 
 	async function report() {
 		const message = `Blocked site report: ${host}${note.trim() ? " - " + note.trim() : ""}`;
@@ -190,21 +191,47 @@ function BlockedPage({ host, onStartPage }) {
 
 	return (
 		<div className="blocked-page" role="alert">
-			<div className="blocked-icon" aria-hidden="true"><Icon name="info" size={56} /></div>
-			<h1>This site is blocked</h1>
-			<p>MathLab does not open <strong>{host}</strong>.</p>
-			<p className="blocked-note">{blockedReason(host)}</p>
-			<div className="blocked-actions">
-				<button type="button" className="blocked-btn primary" onClick={onStartPage}>Start page</button>
-				<button type="button" className="blocked-btn" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Report a mistake</button>
-			</div>
-			{open && (
-				<div className="blocked-report">
-					<textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Why should this site be allowed? (optional)" aria-label="Why should this site be allowed" />
-					<button type="button" className="blocked-btn" onClick={report}>Send to admins</button>
-					{status && <p className="blocked-note">{status}</p>}
+			<div className="blocked-card">
+				<svg className="blocked-art" viewBox="0 0 160 110" aria-hidden="true">
+					<rect x="28" y="6" width="96" height="66" rx="6" fill="none" stroke="currentColor" strokeWidth="3" opacity=".55" />
+					<line x1="40" y1="22" x2="112" y2="22" stroke="currentColor" strokeWidth="3" opacity=".35" />
+					<line x1="40" y1="34" x2="112" y2="34" stroke="currentColor" strokeWidth="3" opacity=".35" />
+					<line x1="40" y1="46" x2="96" y2="46" stroke="currentColor" strokeWidth="3" opacity=".35" />
+					<line x1="62" y1="72" x2="78" y2="72" stroke="currentColor" strokeWidth="3" opacity=".55" />
+					<line x1="44" y1="84" x2="116" y2="84" stroke="currentColor" strokeWidth="3" opacity=".55" />
+					<circle cx="110" cy="72" r="18" fill="var(--blocked-red, #e5484d)" />
+					<line x1="101" y1="63" x2="119" y2="81" stroke="#fff" strokeWidth="4" strokeLinecap="round" />
+					<circle cx="110" cy="72" r="13" fill="none" stroke="#fff" strokeWidth="4" />
+				</svg>
+				<h1>Content Blocked</h1>
+				<p className="blocked-lead">Access to <strong>{host}</strong> has been blocked.</p>
+
+				<table className="blocked-table">
+					<tbody>
+						<tr><th scope="row">Website</th><td>{host}</td></tr>
+						<tr><th scope="row">Reason</th><td>{info.reason}</td></tr>
+						<tr><th scope="row">Rule</th><td>{info.rule}</td></tr>
+						<tr><th scope="row">Policy</th><td>MathLab site blocking</td></tr>
+					</tbody>
+				</table>
+
+				<p className="blocked-help">
+					If you believe this site has been blocked by mistake,{" "}
+					<button type="button" className="blocked-link" onClick={() => setOpen((v) => !v)} aria-expanded={open}>report it to the admins</button>.
+				</p>
+
+				<div className="blocked-actions">
+					<button type="button" className="blocked-btn primary" onClick={onStartPage}>Back to start page</button>
 				</div>
-			)}
+
+				{open && (
+					<div className="blocked-report">
+						<textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Why should this site be allowed? (optional)" aria-label="Why should this site be allowed" />
+						<button type="button" className="blocked-btn" onClick={report}>Send to admins</button>
+						{status && <p className="blocked-help">{status}</p>}
+					</div>
+				)}
+			</div>
 		</div>
 	);
 }
