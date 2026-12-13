@@ -379,6 +379,13 @@ export default function ChatComposer({
 					<textarea
 						ref={textareaRef}
 						className="c2-composer-textarea"
+						onPaste={(e) => {
+							// Pasted images (and other files, such as a screenshot) attach like picked files.
+							const files = Array.from(e.clipboardData?.files || []);
+							if (!files.length || editingMsg) return;
+							e.preventDefault();
+							handleFileChange({ target: { files, value: "" } });
+						}}
 						placeholder={editingMsg ? "Edit message…" : `Message ${dmUserId ? "" : "#"}${channelId ? "channel" : "DM"}…`}
 						value={text}
 						onChange={(e) => {
