@@ -30,9 +30,16 @@ export const BLOCKED_HOSTNAME_PATTERNS = BLOCKED_NAMES.map(
 	(name) => new RegExp("(^|\\.)" + name + "\\.[a-z0-9.-]+$", "i"),
 );
 
+let unlocked = [];
+function isUnlockedHere(host) {
+	const now = Date.now();
+	return unlocked.some((u) => u.until > now && (host === u.host || host.endsWith("." + u.host)));
+}
+
 export function isBlockedHostname(hostname) {
 	const host = String(hostname || "").toLowerCase().replace(/\.$/, "");
 	if (!host) return false;
+	if (isUnlockedHere(host)) return false;
 	if (BLOCKED_HOSTNAME_PATTERNS.some((re) => re.test(host))) return true;
 	return adminEntries.some((e) => host === e.host || host.endsWith("." + e.host));
 }
@@ -43,9 +50,9 @@ let adminEntries = [];
 export function blockInfo(hostname) {
 	const host = String(hostname || "").toLowerCase();
 	const hit = adminEntries.find((e) => host === e.host || host.endsWith("." + e.host));
-	if (hit) return { rule: "Admin blocklist", reason: hit.reason };
-	if (BLOCKED_HOSTNAME_PATTERNS.some((re) => re.test(host))) return { rule: "Built-in blocklist", reason: "Adult content" };
-	return { rule: "Blocklist", reason: "This site is blocked by the MathLab administrators." };
+	if (hit) return { reason: hit.reason, policyName: hit.policyName || "MathLab blocklist", ruleType: hit.ruleType || "Standard filtering", category: hit.category || "" };
+	if (BLOCKED_HOSTNAME_PATTERNS.some((re) => re.test(host))) return { reason: "Adult content", policyName: "Built-in blocklist", ruleType: "Standard filtering", category: "Adult content" };
+	return { reason: "This site is blocked by the MathLab administrators.", policyName: "MathLab blocklist", ruleType: "Standard filtering", category: "" };
 }
 export function setAdminBlocklist(entries) {
 	adminEntries = Array.isArray(entries) ? entries : [];
@@ -56,6 +63,7 @@ export async function refreshBlocklist() {
 		if (!res.ok) return;
 		const data = await res.json();
 		setAdminBlocklist(data.entries || []);
+		unlocked = data.unlocked || [];
 	} catch {
 		/* keep the last list */
 	}

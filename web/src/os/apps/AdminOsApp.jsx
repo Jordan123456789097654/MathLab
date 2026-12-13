@@ -276,13 +276,22 @@ function CrashesTab() {
 
 function BlockedSitesTab() {
 	const [entries, setEntries] = useState(null);
+	const [hasCode, setHasCode] = useState(false);
+	const [newCode, setNewCode] = useState("");
+	const [codeMsg, setCodeMsg] = useState("");
 	const [host, setHost] = useState("");
 	const [reason, setReason] = useState("");
+	const [policyName, setPolicyName] = useState("");
+	const [ruleType, setRuleType] = useState("");
+	const [category, setCategory] = useState("");
 	const [err, setErr] = useState("");
 
 	function load() {
 		api("GET", "/api/admin/blocklist")
-			.then((d) => setEntries(d.entries || []))
+			.then((d) => {
+				setEntries(d.entries || []);
+				setHasCode(!!d.hasCode);
+			})
 			.catch((e) => setErr(e.message));
 	}
 
@@ -292,9 +301,12 @@ function BlockedSitesTab() {
 		e.preventDefault();
 		setErr("");
 		try {
-			await api("POST", "/api/admin/blocklist", { host, reason });
+			await api("POST", "/api/admin/blocklist", { host, reason, policyName, ruleType, category });
 			setHost("");
 			setReason("");
+			setPolicyName("");
+			setRuleType("");
+			setCategory("");
 			load();
 		} catch (ex) {
 			setErr(ex.message);
@@ -316,18 +328,45 @@ function BlockedSitesTab() {
 			<form onSubmit={add} className="os-adminOs-row" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
 				<input value={host} onChange={(e) => setHost(e.target.value)} placeholder="example.com" aria-label="Domain to block" required />
 				<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason shown to users (optional)" aria-label="Reason" maxLength={120} style={{ flex: 1, minWidth: 200 }} />
+				<input value={policyName} onChange={(e) => setPolicyName(e.target.value)} placeholder="Policy name (e.g. School filtering)" aria-label="Policy name" maxLength={80} />
+				<input value={ruleType} onChange={(e) => setRuleType(e.target.value)} placeholder="Rule type (e.g. Standard filtering)" aria-label="Rule type" maxLength={80} />
+				<input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category (e.g. Adult content)" aria-label="Category" maxLength={80} />
 				<button type="submit">Block site</button>
 			</form>
 			{err && <p className="os-adminOs-error">{err}</p>}
+			<form
+				onSubmit={async (e) => {
+					e.preventDefault();
+					setCodeMsg("");
+					try {
+						await api("POST", "/api/admin/blocklist/bypass-code", { code: newCode });
+						setNewCode("");
+						setCodeMsg("Bypass code saved. Anyone with it can unblock a blocked site for 30 minutes.");
+						load();
+					} catch (ex) {
+						setCodeMsg(ex.message);
+					}
+				}}
+				style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}
+			>
+				<strong>Bypass code</strong>
+				<span>{hasCode ? "A code is set." : "No code set yet."}</span>
+				<input type="password" value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="New code (6+ characters)" aria-label="New bypass code" autoComplete="new-password" minLength={6} />
+				<button type="submit" disabled={newCode.length < 6}>Save code</button>
+				{codeMsg && <span role="status">{codeMsg}</span>}
+			</form>
 			{!entries ? <p className="os-adminOs-loading">Loading…</p> : entries.length === 0 ? (
 				<p className="os-adminOs-empty">No sites added yet. The built-in list still applies.</p>
 			) : (
 				<table className="os-adminOs-table">
-					<thead><tr><th>Domain</th><th>Reason</th><th>Added by</th><th>When</th><th></th></tr></thead>
+					<thead><tr><th>Domain</th><th>Policy</th><th>Rule</th><th>Category</th><th>Reason</th><th>Added by</th><th>When</th><th></th></tr></thead>
 					<tbody>
 						{entries.map((en) => (
 							<tr key={en.host}>
 								<td>{en.host}</td>
+								<td>{en.policyName || "MathLab blocklist"}</td>
+								<td>{en.ruleType || "Standard filtering"}</td>
+								<td>{en.category || ""}</td>
 								<td>{en.reason}</td>
 								<td>{en.addedBy}</td>
 								<td>{timeAgo(en.addedAt)}</td>

@@ -21,7 +21,7 @@ import SignInScreen from "./components/SignInScreen.jsx";
 import Maintenance from "./os/shell/Maintenance.jsx";
 import DownloadsPage from "./browser/DownloadsPage.jsx";
 import "./browser/browser-features.css";
-import { isBlockedHostname, blockInfo } from "./lib/blockedSites.js";
+import { isBlockedHostname, blockInfo, refreshBlocklist } from "./lib/blockedSites.js";
 
 // The blocked host for a web address, or null. Used to show the blocked screen instead of loading the page.
 function blockedHostOf(url) {
@@ -166,11 +166,14 @@ function PageErrorScreen({ detail, onRetry }) {
 	);
 }
 
-// The screen shown instead of a blocked site.
+// The screen shown instead of a blocked site: a first page, then the details page.
 function BlockedPage({ host, onStartPage }) {
+	const [details, setDetails] = useState(false);
 	const [open, setOpen] = useState(false);
 	const [note, setNote] = useState("");
 	const [status, setStatus] = useState("");
+	const [code, setCode] = useState("");
+	const [bypassMsg, setBypassMsg] = useState("");
 	const info = blockInfo(host);
 
 	async function report() {
@@ -189,40 +192,64 @@ function BlockedPage({ host, onStartPage }) {
 		}
 	}
 
+	async function unlock(e) {
+		e.preventDefault();
+		setBypassMsg("Checking…");
+		try {
+			const res = await fetch("/api/blocklist/bypass", {
+				method: "POST",
+				credentials: "same-origin",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ host, code }),
+			});
+			const data = await res.json().catch(() => ({}));
+			if (!res.ok) {
+				setBypassMsg(data.error || "Could not unblock this site.");
+				return;
+			}
+			setCode("");
+			await refreshBlocklist();
+			window.dispatchEvent(new Event("mathlab-unblocked"));
+		} catch {
+			setBypassMsg("Could not reach the server.");
+		}
+	}
+
+	if (!details) {
+		return (
+			<div className="blocked-page" role="alert">
+				<div className="blocked-card blocked-first">
+					<img className="blocked-logo" src="/mathlabos-logo.svg" alt="MathLab" />
+					<img className="blocked-art" src="/blocked-art.png" alt="" aria-hidden="true" />
+					<h1>Content Blocked</h1>
+					<p className="blocked-lead">Access to <strong>{host}</strong> has been blocked</p>
+					<button type="button" className="blocked-btn see-why" onClick={() => setDetails(true)}>See why it's blocked</button>
+				</div>
+			</div>
+		);
+	}
+
 	return (
 		<div className="blocked-page" role="alert">
-			<div className="blocked-card">
-				<svg className="blocked-art" viewBox="0 0 160 110" aria-hidden="true">
-					<rect x="28" y="6" width="96" height="66" rx="6" fill="none" stroke="currentColor" strokeWidth="3" opacity=".55" />
-					<line x1="40" y1="22" x2="112" y2="22" stroke="currentColor" strokeWidth="3" opacity=".35" />
-					<line x1="40" y1="34" x2="112" y2="34" stroke="currentColor" strokeWidth="3" opacity=".35" />
-					<line x1="40" y1="46" x2="96" y2="46" stroke="currentColor" strokeWidth="3" opacity=".35" />
-					<line x1="62" y1="72" x2="78" y2="72" stroke="currentColor" strokeWidth="3" opacity=".55" />
-					<line x1="44" y1="84" x2="116" y2="84" stroke="currentColor" strokeWidth="3" opacity=".55" />
-					<circle cx="110" cy="72" r="18" fill="var(--blocked-red, #e5484d)" />
-					<line x1="101" y1="63" x2="119" y2="81" stroke="#fff" strokeWidth="4" strokeLinecap="round" />
-					<circle cx="110" cy="72" r="13" fill="none" stroke="#fff" strokeWidth="4" />
-				</svg>
+			<div className="blocked-card blocked-details">
 				<h1>Content Blocked</h1>
-				<p className="blocked-lead">Access to <strong>{host}</strong> has been blocked.</p>
+				<p className="blocked-lead">Access to <strong>{host}</strong> has been blocked</p>
 
 				<table className="blocked-table">
 					<tbody>
 						<tr><th scope="row">Website</th><td>{host}</td></tr>
+						<tr><th scope="row">Path</th><td></td></tr>
+						<tr><th scope="row">Policy Name</th><td>{info.policyName}</td></tr>
+						<tr><th scope="row">Rule Type</th><td>{info.ruleType}</td></tr>
+						<tr><th scope="row">Application/Category</th><td>{info.category}</td></tr>
 						<tr><th scope="row">Reason</th><td>{info.reason}</td></tr>
-						<tr><th scope="row">Rule</th><td>{info.rule}</td></tr>
-						<tr><th scope="row">Policy</th><td>MathLab site blocking</td></tr>
 					</tbody>
 				</table>
 
 				<p className="blocked-help">
-					If you believe this site has been blocked by mistake,{" "}
+					If you believe this site has been incorrectly blocked,{" "}
 					<button type="button" className="blocked-link" onClick={() => setOpen((v) => !v)} aria-expanded={open}>report it to the admins</button>.
 				</p>
-
-				<div className="blocked-actions">
-					<button type="button" className="blocked-btn primary" onClick={onStartPage}>Back to start page</button>
-				</div>
 
 				{open && (
 					<div className="blocked-report">
@@ -231,6 +258,20 @@ function BlockedPage({ host, onStartPage }) {
 						{status && <p className="blocked-help">{status}</p>}
 					</div>
 				)}
+
+				<form className="blocked-bypass" onSubmit={unlock}>
+					<p className="blocked-bypass-title">Enter your bypass code to unblock this link</p>
+					<div className="blocked-bypass-row">
+						<input type="password" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Bypass code" aria-label="Bypass code" autoComplete="off" />
+						<button type="submit" className="blocked-btn primary" disabled={!code}>Unblock</button>
+					</div>
+					{bypassMsg && <p className="blocked-help" role="status">{bypassMsg}</p>}
+				</form>
+
+				<div className="blocked-actions">
+					<button type="button" className="blocked-btn" onClick={() => setDetails(false)}>Back</button>
+					<button type="button" className="blocked-btn" onClick={onStartPage}>Start page</button>
+				</div>
 			</div>
 		</div>
 	);
@@ -1166,6 +1207,18 @@ function TabPage({
 	const page = isInternal ? tab.url.slice("mathlab://".length) : null;
 
 	const [pageError, setPageError] = useState(null);
+
+	// After a bypass code unblocks this site, load it.
+	useEffect(() => {
+		const onUnblock = () => {
+			if (!frame || !tab.url || tab.url.startsWith("mathlab://") || blockedHostOf(tab.url)) return;
+			lastUrl.current = tab.url;
+			setPageError(null);
+			frame.go(tab.url);
+		};
+		window.addEventListener("mathlab-unblocked", onUnblock);
+		return () => window.removeEventListener("mathlab-unblocked", onUnblock);
+	}, [frame, tab.url]);
 
 	// Create the Scramjet frame once the proxy is ready.
 	useEffect(() => {

@@ -18,7 +18,10 @@ import { fileURLToPath } from "node:url";
 import { server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { BLOCKED_HOSTNAME_PATTERNS } from "./web/src/lib/blockedSites.js";
 import { handle as handleBible } from "./server/bible.js";
-import { buildPatterns, validEntryInput, normalizeHost } from "./server/blocklist.js";
+import {
+	buildPatterns, validEntryInput, normalizeHost, hostBlocked, unlockHost, unlockedList,
+	makeCodeRecord, checkCode, bypassAttemptAllowed, recordBypassFailure, clearBypassFailures,
+} from "./server/blocklist.js";
 
 // Re-applies the built-in blocklist plus admin-added hosts to the Wisp server. Called on startup and after changes.
 function refreshBlocklist() {
@@ -93,6 +96,8 @@ function normalize(parsed) {
 		signIns: parsed.signIns || [],
 		feedback: parsed.feedback || [],
 		contacts: parsed.contacts || [],
+		blocklist: parsed.blocklist || [],
+		bypassCode: parsed.bypassCode || null,
 		// Empty lists are not stored, so each part starts from its full defaults.
 		chat: { messages: [], reports: [], filter: [], files: [], lastPurgeWeek: null, ...(parsed.chat || {}) },
 		dm: { threads: {}, messages: [], reports: [], ...(parsed.dm || {}) },
@@ -1031,7 +1036,31 @@ async function handleApi(req, res, pathname) {
 	// ----- admin (every request is checked on the server) -----
 
 	if (req.method === "GET" && pathname === "/api/blocklist") {
-		return sendJson(res, 200, { entries: (db.blocklist || []).map((e) => ({ host: e.host, reason: e.reason })) });
+		return sendJson(res, 200, {
+			entries: (db.blocklist || []).map((e) => ({ host: e.host, reason: e.reason, policyName: e.policyName, ruleType: e.ruleType, category: e.category })),
+			unlocked: unlockedList(),
+		});
+	}
+	if (req.method === "POST" && pathname === "/api/blocklist/bypass") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Sign in to unblock a site." });
+		const host = normalizeHost(body?.host);
+		if (!host || !hostBlocked(host, BLOCKED_HOSTNAME_PATTERNS, db.blocklist || [])) {
+			return sendJson(res, 400, { error: "That site is not blocked." });
+		}
+		if (!db.bypassCode) return sendJson(res, 403, { error: "The admins have not set a bypass code." });
+		if (!bypassAttemptAllowed(session.email)) {
+			return sendJson(res, 429, { error: "Too many wrong codes. Wait 10 minutes and try again." });
+		}
+		if (!checkCode(String(body?.code || ""), db.bypassCode)) {
+			recordBypassFailure(session.email);
+			return sendJson(res, 403, { error: "Wrong bypass code." });
+		}
+		clearBypassFailures(session.email);
+		unlockHost(host);
+		refreshBlocklist();
+		audit(session.email, "blocklist-bypass", host);
+		return sendJson(res, 200, { ok: true, minutes: 30 });
 	}
 
 	if (pathname.startsWith("/api/admin/")) {
@@ -1040,14 +1069,22 @@ async function handleApi(req, res, pathname) {
 		if (!session.isAdmin) return sendJson(res, 403, { error: "Admins only." });
 		const actor = session.email;
 
+		if (req.method === "POST" && pathname === "/api/admin/blocklist/bypass-code") {
+			const code = typeof body?.code === "string" ? body.code : "";
+			if (code.length < 6 || code.length > 100) return sendJson(res, 400, { error: "Use a code of 6 to 100 characters." });
+			db.bypassCode = makeCodeRecord(code);
+			saveDb();
+			audit(actor, "blocklist-bypass-code-set", "");
+			return sendJson(res, 200, { ok: true });
+		}
 		if (pathname === "/api/admin/blocklist") {
 			db.blocklist ||= [];
-			if (req.method === "GET") return sendJson(res, 200, { entries: db.blocklist });
+			if (req.method === "GET") return sendJson(res, 200, { entries: db.blocklist, hasCode: !!db.bypassCode });
 			if (req.method === "POST") {
 				const v = validEntryInput(body);
 				if (v.error) return sendJson(res, 400, { error: v.error });
 				if (db.blocklist.some((e) => e.host === v.host)) return sendJson(res, 409, { error: "That site is already on the list." });
-				db.blocklist.push({ host: v.host, reason: v.reason, addedBy: actor, addedAt: Date.now() });
+				db.blocklist.push({ host: v.host, reason: v.reason, policyName: v.policyName, ruleType: v.ruleType, category: v.category, addedBy: actor, addedAt: Date.now() });
 				saveDb();
 				audit(actor, "blocklist-add", v.host);
 				refreshBlocklist();
