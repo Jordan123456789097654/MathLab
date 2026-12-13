@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { APPS, visibleApps } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
+import DailyVerse from "./DailyVerse.jsx";
 
 function AppIcon({ icon, size = 36 }) {
 	if (!icon) return null;
@@ -127,6 +128,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 			onContextMenu={onContextMenu}
 			onClick={() => { setCtxMenu(null); setPickerOpen(false); }}
 		>
+			<DailyVerse />
 			<div className="os-desktop-icons">
 				{sortedApps.map(app => (
 					<button

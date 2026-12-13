@@ -1161,3 +1161,28 @@
 	.os-launcher-panel { animation: none; }
 	.os-tray-popover { animation: none; }
 }
+
+
+/* Verse of the day, bottom right of the desktop */
+.os-daily-verse {
+	position: absolute;
+	right: 24px;
+	bottom: 80px;
+	max-width: 320px;
+	padding: 14px 16px;
+	border-radius: 16px;
+	background: rgba(20, 22, 28, 0.55);
+	backdrop-filter: blur(16px) saturate(1.2);
+	-webkit-backdrop-filter: blur(16px) saturate(1.2);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	color: #fff;
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+	pointer-events: none;
+	z-index: 1;
+}
+.os-daily-verse-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.75; }
+.os-daily-verse-text { margin: 6px 0 4px; font-size: 14px; line-height: 1.5; }
+.os-daily-verse-ref { font-size: 12px; opacity: 0.75; }
+@media (max-width: 640px) {
+	.os-daily-verse { left: 16px; right: 16px; max-width: none; bottom: 16px; }
+}
