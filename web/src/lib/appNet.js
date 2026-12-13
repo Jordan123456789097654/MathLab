@@ -1,11 +1,14 @@
 // Network access for apps: a request an app makes is sent through the same wisp proxy the browser uses,
 // so apps can reach websites that block direct browser requests (no CORS limits).
 import LibcurlClient from "@mercuryworkshop/libcurl-transport";
+import { isBlockedHostname } from "./blockedSites.js";
+import { storeCookies, getCookieHeader, dumpJar, loadJar } from "./cookiejar.js";
 
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024; // 64 MB per response (Unity game builds are large)
 const MAX_BODY_CHARS = 1024 * 1024; // 1 MB per request body
 const FETCH_TIMEOUT_MS = 30 * 1000; // 30 s — prevents a stalled server from blocking the queue forever
+const MAX_REDIRECTS = 10;
 
 let client = null;
 let starting = null;
@@ -31,63 +34,37 @@ async function readyClient() {
 	return c;
 }
 
-// ---------- simple per-hostname cookie jar ----------
-// Stores name=value pairs keyed by hostname. No path/expiry/secure matching —
-// good enough for session cookies set during a login flow.
-const cookieJar = new Map(); // hostname → { name: value }
+// ---------- cookie jar ----------
+// Stores name=value pairs keyed by hostname, using path/expiry matching.
+// The jar itself is a Map: hostname → Map("path|name" → cookie object).
+const _jar = new Map();
 
-// Parses one Set-Cookie value into its name, value, path, and expiry.
-function parseSetCookie(value) {
-	const parts = value.split(";").map((p) => p.trim());
-	const eq = parts[0].indexOf("=");
-	if (eq < 0) return null;
-	const cookie = { name: parts[0].slice(0, eq).trim(), value: parts[0].slice(eq + 1).trim(), path: "/", expires: null };
-	for (const attr of parts.slice(1)) {
-		const i = attr.indexOf("=");
-		const key = (i < 0 ? attr : attr.slice(0, i)).trim().toLowerCase();
-		const val = i < 0 ? "" : attr.slice(i + 1).trim();
-		if (key === "path" && val) cookie.path = val;
-		if (key === "max-age") cookie.expires = Date.now() + Number(val) * 1000;
-		if (key === "expires" && cookie.expires === null) {
-			const t = Date.parse(val);
-			if (!Number.isNaN(t)) cookie.expires = t;
-		}
-	}
-	return cookie.name ? cookie : null;
+// Called whenever the jar is modified; registered externally (e.g. by browserSync) for debounced saves.
+let _onCookieChange = null;
+
+export function setCookieChangeCallback(fn) {
+	_onCookieChange = typeof fn === "function" ? fn : null;
 }
 
-function storeCookies(hostname, rawHeaders) {
-	// rawHeaders is the array of [name, value] pairs from the libcurl response,
-	// BEFORE the merge step that would concatenate multiple Set-Cookie values.
-	for (const [k, v] of rawHeaders) {
-		if (k.toLowerCase() !== "set-cookie") continue;
-		const c = parseSetCookie(String(v));
-		if (!c) continue;
-		if (!cookieJar.has(hostname)) cookieJar.set(hostname, new Map());
-		const jar = cookieJar.get(hostname);
-		const key = c.path + "|" + c.name;
-		// An expired cookie (Max-Age=0, or a past Expires date) deletes the stored one.
-		if (c.expires !== null && c.expires <= Date.now()) jar.delete(key);
-		else jar.set(key, c);
-	}
+function _notifyChange() {
+	if (_onCookieChange) _onCookieChange();
 }
 
-// Returns the Cookie header for a request, sending only cookies whose path matches and that have not expired.
-function getCookieHeader(hostname, requestPath) {
-	const jar = cookieJar.get(hostname);
-	if (!jar) return null;
-	const now = Date.now();
-	const pairs = [];
-	for (const [key, c] of jar) {
-		if (c.expires !== null && c.expires <= now) {
-			jar.delete(key);
-			continue;
-		}
-		if (!requestPath.startsWith(c.path)) continue;
-		pairs.push(c.name + "=" + c.value);
-	}
-	return pairs.length ? pairs.join("; ") : null;
-}
+// Public controller used by browserSync to persist the jar with the account.
+export const appNetCookieJar = {
+	/** Serializes the jar to a plain object (expired cookies are pruned). */
+	dump() {
+		return dumpJar(_jar);
+	},
+	/** Replaces the jar contents from a previously dumped plain object. */
+	load(data) {
+		loadJar(_jar, data);
+	},
+	/** Empties the in-memory jar (called on sign-out so the next user gets a clean slate). */
+	clear() {
+		_jar.clear();
+	},
+};
 // ----------------------------------------------------
 
 /**
@@ -125,7 +102,7 @@ async function proxyFetchInner(args) {
 	}
 }
 
-async function proxyFetchAttempt({ url, method = "GET", headers = {}, body = null }) {
+async function proxyFetchAttempt({ url, method = "GET", headers = {}, body = null, _redirects = 0 }) {
 	let target;
 	try {
 		target = new URL(String(url));
@@ -134,6 +111,9 @@ async function proxyFetchAttempt({ url, method = "GET", headers = {}, body = nul
 	}
 	if (target.protocol !== "http:" && target.protocol !== "https:") {
 		throw new Error("Only http and https addresses can be loaded.");
+	}
+	if (isBlockedHostname(target.hostname)) {
+		throw new Error("This site is blocked in MathLab.");
 	}
 	const verb = String(method || "GET").toUpperCase();
 	if (!METHODS.has(verb)) throw new Error("Method not allowed: " + verb);
@@ -146,7 +126,7 @@ async function proxyFetchAttempt({ url, method = "GET", headers = {}, body = nul
 	// Inject stored cookies for this hostname if the app did not supply a Cookie header.
 	const hasCookieHeader = raw.some(([k]) => k.toLowerCase() === "cookie");
 	if (!hasCookieHeader) {
-		const cookieStr = getCookieHeader(target.hostname, target.pathname || "/");
+		const cookieStr = getCookieHeader(_jar, target.hostname, target.pathname || "/");
 		if (cookieStr) raw.push(["Cookie", cookieStr]);
 	}
 
@@ -154,7 +134,26 @@ async function proxyFetchAttempt({ url, method = "GET", headers = {}, body = nul
 	const res = await c.request(target, verb, body, raw, undefined);
 
 	// Store any cookies from the response before merging headers.
-	storeCookies(target.hostname, res.headers || []);
+	// storeCookies is called here (before the redirect check) so login-redirect cookies are captured.
+	storeCookies(_jar, target.hostname, res.headers || []);
+	_notifyChange();
+
+	// Follow redirects. libcurl-transport passes redirect:"manual" to its underlying session.fetch,
+	// so 3xx responses are returned as-is and must be followed here.
+	// (Evidence: node_modules/@mercuryworkshop/libcurl-transport/dist/index.js line ~6480)
+	const isRedirect = res.status >= 300 && res.status < 400;
+	if (isRedirect) {
+		const locHeader = (res.headers || []).find(([k]) => k.toLowerCase() === "location");
+		const loc = locHeader ? locHeader[1] : null;
+		if (loc) {
+			if (_redirects >= MAX_REDIRECTS) throw new Error("Too many redirects (stopped after " + MAX_REDIRECTS + ").");
+			const nextUrl = new URL(loc, target.href).href;
+			// 303 always becomes GET; 301/302 also become GET for POST (standard browser behavior).
+			const nextMethod = (res.status === 303 || ((res.status === 301 || res.status === 302) && verb === "POST")) ? "GET" : verb;
+			const nextBody = nextMethod !== verb ? null : body;
+			return proxyFetchAttempt({ url: nextUrl, method: nextMethod, headers, body: nextBody, _redirects: _redirects + 1 });
+		}
+	}
 
 	// Read the body, but stop at the size cap.
 	let buffer = new ArrayBuffer(0);
@@ -167,5 +166,5 @@ async function proxyFetchAttempt({ url, method = "GET", headers = {}, body = nul
 	for (const [k, v] of res.headers || []) {
 		outHeaders[k] = outHeaders[k] ? outHeaders[k] + ", " + v : v;
 	}
-	return { status: res.status, statusText: res.statusText || "", headers: outHeaders, buffer };
+	return { status: res.status, statusText: res.statusText || "", headers: outHeaders, buffer, url: target.href };
 }

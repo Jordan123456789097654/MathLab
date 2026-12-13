@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { WebSocketServer } from "ws";
+import { applyHardFilter } from "./chat-filter.js";
 
 const MAX_MESSAGES = 2000;
 const TEXT_MAX = 500;
@@ -139,6 +140,12 @@ export function createChat(ctx) {
 		return out;
 	}
 
+	// Apply both the admin-managed DB word list and the hardcoded profanity list.
+	// Returns { text, filtered, count } matching applyHardFilter's signature.
+	function filterMessage(raw) {
+		return applyHardFilter(applyWordFilter(raw));
+	}
+
 	// What other people are allowed to see of a message.
 	function publicMessage(m, viewer) {
 		const mod = viewer && isModerator(viewer);
@@ -161,6 +168,7 @@ export function createChat(ctx) {
 			attachments: m.attachments || [],
 			system: !!m.system,
 			hidden: !!m.hidden,
+			filtered: !!m.filtered,
 		};
 	}
 
@@ -277,10 +285,11 @@ export function createChat(ctx) {
 				const target = c.messages.find((m) => m.id === body.replyTo && !m.deleted);
 				if (target) replyTo = { id: target.id, author: target.author, text: (target.text || "").slice(0, 120) };
 			}
+			const { text: filteredText, filtered } = filterMessage(raw);
 			const message = {
 				id: crypto.randomBytes(6).toString("hex"),
 				author: me,
-				text: applyWordFilter(raw),
+				text: filteredText,
 				createdAt: Date.now(),
 				editedAt: null,
 				replyTo,
@@ -288,6 +297,7 @@ export function createChat(ctx) {
 				pinned: false,
 				deleted: false,
 				hidden: false,
+				filtered,
 				mentions: mentionsIn(raw),
 				attachments: [],
 			};
@@ -319,7 +329,9 @@ export function createChat(ctx) {
 				const raw = typeof body?.text === "string" ? body.text.trim() : "";
 				if (raw.length < 1 || raw.length > TEXT_MAX) return sendJson(res, 400, { error: `Messages must be 1 to ${TEXT_MAX} characters.` });
 				const prevMentions = new Set(message.mentions || []);
-				message.text = applyWordFilter(raw);
+				const { text: filteredText, filtered } = filterMessage(raw);
+				message.text = filteredText;
+				message.filtered = filtered;
 				const newMentions = mentionsIn(raw);
 				message.mentions = newMentions;
 				message.editedAt = Date.now();
@@ -644,7 +656,7 @@ export function createChat(ctx) {
 		notify,
 		claimDmFiles,
 		dropFiles,
-		filterText: applyWordFilter,
+		filterText: (text) => filterMessage(text).text,
 		mutedUntil: chatMuted,
 		isBanned,
 	};

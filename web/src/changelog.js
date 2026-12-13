@@ -1,6 +1,23 @@
 // What changed in each version of MathLab, newest first. Add a new entry at the top for every release.
 export const CHANGELOG = [
 	{
+		version: "1.4",
+		date: "2026-12-13",
+		changes: [
+			"NitroMath games removed: the seeded titles are deleted from the store, and devices uninstall them on the next load.",
+			"Community chat: reactions, a typing indicator, an unread badge, edit and delete for your own messages, @mentions that highlight and count as unread, and pinned messages (you can pin your own, and moderators can pin any).",
+			"Chat search is limited to 200 characters per query.",
+			"Chat word filter: a built-in list masks offensive words, including common letter swaps (for example f@ck or sh1t). Masked messages are marked as filtered.",
+			"App proxy: relative links now resolve correctly, form bodies are sent with the right content type, and a request that stalls for 30 seconds fails with a clear error.",
+			"App proxy: cookies are saved to your account, so you stay signed in after a reload or on another device. Cookies are cleared when you sign out.",
+			"App proxy: redirects are followed (301, 302, 303, 307 and 308), so pages that start with a redirect load properly.",
+			"App proxy: sites on the blocklist are refused, both in the browser and in apps.",
+			"Adblocker: on by default. It hides known ad elements on the page and can be turned off in Settings, under Apps.",
+			"Warn before closing: a new Settings option, off by default. When it is on, the browser asks for confirmation whenever MathLab is closed.",
+			"Desktop refresh: a frosted shelf with a centred launcher button, a launcher panel with search, clearer title bars for focused windows, a system tray that shows the time, and a new default wallpaper.",
+		],
+	},
+	{
 		version: "1.3",
 		date: "2026-12-02",
 		changes: [

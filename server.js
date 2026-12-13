@@ -16,6 +16,10 @@ import dns from "node:dns";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
 import { server as wisp } from "@mercuryworkshop/wisp-js/server";
+import { BLOCKED_HOSTNAME_PATTERNS } from "./web/src/lib/blockedSites.js";
+
+// Refuse connections to blocked sites (adult sites etc). Checked on every Wisp stream.
+wisp.options.hostname_blacklist = BLOCKED_HOSTNAME_PATTERNS;
 import { createChat } from "./chat.js";
 import { openStore } from "./db.js";
 import { createDm } from "./dm.js";
@@ -716,17 +720,22 @@ async function handleApi(req, res, pathname) {
 		db.browserState ??= {};
 		if (req.method === "GET") {
 			const saved = db.browserState[me.email];
-			return sendJson(res, 200, saved ? { cookies: saved.cookies, storage: saved.storage, updatedAt: saved.updatedAt } : { cookies: null, storage: {}, updatedAt: 0 });
+			return sendJson(res, 200, saved
+				? { cookies: saved.cookies, appNetCookies: saved.appNetCookies || null, storage: saved.storage, updatedAt: saved.updatedAt }
+				: { cookies: null, appNetCookies: null, storage: {}, updatedAt: 0 });
 		}
 		const cookies = body?.cookies && typeof body.cookies === "object" ? body.cookies : null;
+		// appNetCookies: the libcurl-based app proxy cookie jar, keyed by hostname.
+		// Sensitive: stored only per account and never returned to other users (enforced by sessionFor).
+		const appNetCookies = body?.appNetCookies && typeof body.appNetCookies === "object" && !Array.isArray(body.appNetCookies) ? body.appNetCookies : null;
 		const storage = body?.storage && typeof body.storage === "object" ? body.storage : {};
-		const size = JSON.stringify({ cookies, storage }).length;
+		const size = JSON.stringify({ cookies, appNetCookies, storage }).length;
 		if (size > 4 * 1024 * 1024) return sendJson(res, 413, { error: "Browser data is too large to save (4 MB limit)." });
 		const cleanStorage = {};
 		for (const [k, v] of Object.entries(storage).slice(0, 2000)) {
 			if (typeof v === "string" && k.length <= 300 && v.length <= 100000) cleanStorage[k] = v;
 		}
-		db.browserState[me.email] = { cookies, storage: cleanStorage, updatedAt: Date.now() };
+		db.browserState[me.email] = { cookies, appNetCookies, storage: cleanStorage, updatedAt: Date.now() };
 		saveDb();
 		return sendJson(res, 200, { ok: true, updatedAt: db.browserState[me.email].updatedAt });
 	}
