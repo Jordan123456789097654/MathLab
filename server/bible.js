@@ -22,7 +22,7 @@ const BOOKS = [
 // Which api.bible Bible each version id means. The id is matched against the Bible names api.bible returns.
 const VERSIONS = {
 	nkjv: (name) => /new king james/i.test(name),
-	kjv: (name) => /king james version 400th/i.test(name),
+	kjv: (name) => /king james/i.test(name) && /(400|anniversary)/i.test(name),
 };
 
 let bibleCache = null; // { list: [...], at }
@@ -41,6 +41,7 @@ async function bibleIdFor(version, key) {
 		bibleCache = { list: data.data || [], at: Date.now() };
 	}
 	const match = bibleCache.list.find((b) => VERSIONS[version](b.name || ""));
+	if (!match) console.error("[bible] no api.bible Bible matched", version, "- names on this key:", bibleCache.list.map((b) => b.name).join(" | "));
 	return match ? match.id : null;
 }
 
