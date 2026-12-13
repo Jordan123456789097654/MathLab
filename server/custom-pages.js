@@ -24,9 +24,9 @@ export function validPage(body) {
 	if (!title) return { error: "Give the page a title." };
 	const links = (Array.isArray(body?.links) ? body.links : [])
 		.slice(0, 50)
-		.map((l) => ({ title: clip(l?.title, 80), url: safeUrl(l?.url) }))
+		.map((l) => ({ title: clip(l?.title, 80), url: safeUrl(l?.url), embed: l?.embed === true }))
 		.filter((l) => l.url)
-		.map((l) => ({ title: l.title || new URL(l.url).hostname, url: l.url }));
+		.map((l) => ({ title: l.title || new URL(l.url).hostname, url: l.url, embed: l.embed }));
 	if (!links.length) return { error: "Add at least one link that starts with http:// or https://." };
 	return { slug, title, links };
 }

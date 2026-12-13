@@ -429,12 +429,14 @@ function PagesTab() {
 
 	useEffect(load, []);
 
-	// One link per line: "Title | https://example.com", or just the URL.
+	// One link per line: "Title | https://example.com", optionally "| embed" at the end to show the site inside the page.
 	function parseLinks(text) {
 		return text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
-			const bar = line.indexOf("|");
-			if (bar === -1) return { title: "", url: line };
-			return { title: line.slice(0, bar).trim(), url: line.slice(bar + 1).trim() };
+			const parts = line.split("|").map((p) => p.trim());
+			const embed = parts.length > 2 && parts[parts.length - 1].toLowerCase() === "embed";
+			const body = embed ? parts.slice(0, -1) : parts;
+			if (body.length === 1) return { title: "", url: body[0], embed };
+			return { title: body[0], url: body.slice(1).join("|"), embed };
 		});
 	}
 
@@ -479,7 +481,7 @@ function PagesTab() {
 						<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Games" required maxLength={80} />
 					</label>
 					<label className="bs-field bs-wide">
-						<span>Links, one per line: Title | https://...</span>
+						<span>Links, one per line: Title | https://... | embed (optional)</span>
 						<textarea value={links} onChange={(e) => setLinks(e.target.value)} rows={6} placeholder={"Chess | https://example.com/chess\nhttps://example.org"} required />
 					</label>
 					<div className="bs-actions">

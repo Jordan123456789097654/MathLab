@@ -41,18 +41,50 @@ const GROUP_COLORS = ["#8ab4f8", "#81c995", "#fdd663", "#f28b82", "#c58af9", "#7
 // Admin-made pages (mathlab://<name>), filled from /api/pages. Each one is also added to INTERNAL.
 const CUSTOM_PAGES = {};
 
-function CustomPage({ data, onOpen }) {
+function CustomPage({ data, onOpen, controller }) {
+	const linked = data.links.filter((l) => !l.embed);
+	const embedded = data.links.filter((l) => l.embed);
 	return (
-		<ul className="custom-links">
-			{data.links.map((l) => (
-				<li key={l.url}>
-					<button type="button" className="custom-link" onClick={() => onOpen(l.url)}>
-						<span className="custom-link-title">{l.title}</span>
-						<span className="custom-link-url">{new URL(l.url).hostname}</span>
-					</button>
-				</li>
+		<>
+			{linked.length > 0 && (
+				<ul className="custom-links">
+					{linked.map((l) => (
+						<li key={l.url}>
+							<button type="button" className="custom-link" onClick={() => onOpen(l.url)}>
+								<span className="custom-link-title">{l.title}</span>
+								<span className="custom-link-url">{new URL(l.url).hostname}</span>
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
+			{embedded.map((l) => (
+				<EmbedFrame key={l.url} url={l.url} title={l.title} controller={controller} />
 			))}
-		</ul>
+		</>
+	);
+}
+
+// A site shown inside a built-in page. It loads through the same proxy as the browser tabs.
+function EmbedFrame({ url, title, controller }) {
+	const ref = useRef(null);
+	const host = new URL(url).hostname;
+	const blocked = isBlockedHostname(host);
+
+	useEffect(() => {
+		if (!controller || !ref.current || blocked) return;
+		const frame = controller.createFrame(ref.current);
+		frame.go(url);
+	}, [controller, url, blocked]);
+
+	if (blocked) {
+		return <p className="custom-embed-blocked">{title}: {host} is blocked.</p>;
+	}
+	return (
+		<section className="custom-embed">
+			<h2 className="custom-embed-title">{title}</h2>
+			<iframe ref={ref} title={title} className="custom-embed-frame" />
+		</section>
 	);
 }
 
@@ -1409,7 +1441,7 @@ function TabPage({
 					{page === "downloads" && <DownloadsPage />}
 					{page === "bookmarks" && <BookmarkManager state={state} onChange={change} onOpen={(url) => onNavigate(url)} setStatus={() => {}} />}
 					{page === "admin" && <Admin isAdmin={isAdmin} />}
-					{CUSTOM_PAGES[page] && <CustomPage data={CUSTOM_PAGES[page]} onOpen={(url) => onNavigate(url)} />}
+					{CUSTOM_PAGES[page] && <CustomPage data={CUSTOM_PAGES[page]} onOpen={(url) => onNavigate(url)} controller={controller} />}
 					{page === "extensions" && <Extensions state={state} account={account} change={change} onSignIn={onSignIn} />}
 					{page === "chat" && <Chat account={account} onSignIn={onSignIn} />}
 					{page === "messages" && <DirectMessages account={account} />}
