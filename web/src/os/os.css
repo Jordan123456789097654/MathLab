@@ -1211,7 +1211,7 @@
 .os-daily-verse-text { margin: 6px 0 4px; font-size: 14px; line-height: 1.5; }
 .os-daily-verse-ref { font-size: 12px; opacity: 0.75; }
 @media (max-width: 640px) {
-	.os-daily-verse { left: 16px; right: 16px; max-width: none; bottom: 16px; }
+	.os-daily-verse { left: 124px; right: 16px; max-width: none; bottom: 72px; }
 }
 
 

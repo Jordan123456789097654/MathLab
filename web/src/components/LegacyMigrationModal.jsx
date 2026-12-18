@@ -32,7 +32,7 @@ export function evaluatePasswordStrength(pw) {
 	const valid = hasLen8 && hasLetter && hasNumOrSym;
 
 	if (!valid) {
-		return { score: 1, label: "Weak", color: "#f28b82", valid: false, hint: "Needs 8+ chars, a letter, and a number or symbol" };
+		return { score: 1, label: "Short", color: "#fdd663", valid: true, hint: "Accepted (tip: 8+ chars with letters & numbers is stronger)" };
 	}
 	if (hasLen12 && hasUpperLower && hasBothNumSym) {
 		return { score: 4, label: "Very Strong", color: "#81c995", valid: true, hint: "Excellent password" };
