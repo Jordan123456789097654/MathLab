@@ -1,9 +1,9 @@
 import { StoreReviewTab } from "./AdminStore.jsx";
 import { UsersTab } from "./AdminUsers.jsx";
 import { SafetyTab } from "./AdminSafety.jsx";
-// AdminOsApp — admin-only OS management panel.
+// AdminOsApp — admin-only OS Control Center.
 //
-// Tabs: Storage | Users | Apps | Crashes | Access Log
+// Tabs: Migration & Security | Storage | Users | Apps | Store Review | Safety | Crashes | Access Log | Blocked sites | Built-in pages
 //
 // Security note (CLIENT side): the isAdmin flag controls display only.
 // Every API call is enforced server-side regardless of this flag.
@@ -14,7 +14,270 @@ import { useState, useEffect, useCallback } from "react";
 import { api, timeAgo } from "../../lib/api.js";
 import "./adminOs.css";
 
-const TABS = ["Storage", "Users", "Apps", "Store Review", "Safety", "Crashes", "Access Log", "Blocked sites", "Built-in pages"];
+const TABS = [
+	"Migration & Security",
+	"Storage",
+	"Users",
+	"Apps",
+	"Store Review",
+	"Safety",
+	"Crashes",
+	"Access Log",
+	"Blocked sites",
+	"Built-in pages",
+];
+
+function isUserV2(u) {
+	return u?.schemaVersion === 2 || u?.version === 2 || u?.migrated === true || u?.isV2 === true || u?.authVersion === 2;
+}
+
+function isUserLocked(u) {
+	return !!u?.locked || (!!u?.lockedUntil && u.lockedUntil > Date.now()) || u?.status === "locked";
+}
+
+// ── Migration & Security tab ─────────────────────────────────────────────────
+
+function MigrationSecurityTab() {
+	const [overview, setOverview] = useState(null);
+	const [users, setUsers] = useState([]);
+	const [loading, setLoading] = useState(true);
+	const [err, setErr] = useState("");
+	const [notice, setNotice] = useState("");
+
+	const [migratingAll, setMigratingAll] = useState(false);
+
+	const [audience, setAudience] = useState("all");
+	const [targetUser, setTargetUser] = useState("");
+	const [broadcastMsg, setBroadcastMsg] = useState("");
+	const [broadcastBusy, setBroadcastBusy] = useState(false);
+
+	const [keepPinned, setKeepPinned] = useState(true);
+	const [purgeBusy, setPurgeBusy] = useState("");
+
+	const load = useCallback(() => {
+		setLoading(true);
+		setErr("");
+		Promise.all([
+			api("GET", "/api/admin/overview"),
+			api("GET", "/api/admin/users"),
+		])
+			.then(([ov, us]) => {
+				setOverview(ov || {});
+				setUsers(us?.users || []);
+			})
+			.catch((e) => setErr(e.message))
+			.finally(() => setLoading(false));
+	}, []);
+
+	useEffect(() => { load(); }, [load]);
+
+	const totalUsers = overview?.users ?? users.length;
+	const v2Count = overview?.v2Users ?? overview?.migratedUsers ?? overview?.migratedCount ?? users.filter(isUserV2).length;
+	const v1Count = overview?.v1Users ?? overview?.legacyUsers ?? overview?.legacyCount ?? Math.max(0, totalUsers - v2Count);
+	const lockedCount = overview?.lockedUsers ?? overview?.locked ?? overview?.lockedCount ?? users.filter(isUserLocked).length;
+	const pct = totalUsers > 0 ? Math.min(100, Math.round((v2Count / totalUsers) * 100)) : 0;
+
+	async function handleForceMigrateAll() {
+		setMigratingAll(true);
+		setErr("");
+		setNotice("");
+		try {
+			const res = await api("POST", "/api/admin/users/force-migrate-all", {});
+			const count = res?.count ?? res?.migrated ?? res?.affected;
+			setNotice(count !== undefined
+				? `Forced re-migration queued for ${count} non-admin account(s).`
+				: "Forced re-migration queued for all non-admin accounts.");
+			load();
+		} catch (e) {
+			setErr(e.message);
+		} finally {
+			setMigratingAll(false);
+		}
+	}
+
+	async function handleBroadcast(e) {
+		e.preventDefault();
+		const msg = broadcastMsg.trim();
+		const target = audience === "user" ? targetUser.trim() : "";
+		if (!msg) { setErr("Enter a broadcast message."); return; }
+		if (audience === "user" && !target) { setErr("Enter a target username."); return; }
+
+		setBroadcastBusy(true);
+		setErr("");
+		setNotice("");
+		try {
+			await api("POST", "/api/admin/broadcast", {
+				message: msg,
+				...(target ? { target, username: target } : {}),
+			});
+			setBroadcastMsg("");
+			if (audience === "user") setTargetUser("");
+			setNotice(target ? `Notice sent to ${target}.` : "Broadcast notice sent to all users.");
+		} catch (ex) {
+			setErr(ex.message);
+		} finally {
+			setBroadcastBusy(false);
+		}
+	}
+
+	async function handlePurge(scope) {
+		setPurgeBusy(scope);
+		setErr("");
+		setNotice("");
+		try {
+			const res = await api("POST", "/api/admin/purge-chat", { scope, keepPinned });
+			const removed = res?.removed ?? 0;
+			setNotice(`Chat purge (${scope}) complete: ${removed} message(s) removed.`);
+		} catch (e) {
+			setErr(e.message);
+		} finally {
+			setPurgeBusy("");
+		}
+	}
+
+	if (loading && !overview) return <p className="os-adminOs-loading">Loading control center…</p>;
+
+	return (
+		<div className="os-adminOs-stack">
+			{err && <p className="os-adminOs-error" role="alert">{err}</p>}
+			{notice && <p className="os-adminOs-notice" role="status">{notice}</p>}
+
+			<div className="os-adminOs-stat-grid">
+				<div className="os-adminOs-stat-card">
+					<span className="os-adminOs-stat-label">Total Accounts</span>
+					<span className="os-adminOs-stat-value">{totalUsers}</span>
+					<span className="os-adminOs-stat-sub">{overview?.activeSessions ?? 0} active sessions</span>
+				</div>
+				<div className="os-adminOs-stat-card">
+					<span className="os-adminOs-stat-label">Migrated v2</span>
+					<span className="os-adminOs-stat-value">{v2Count}</span>
+					<span className="os-adminOs-stat-sub">{pct}% of accounts</span>
+				</div>
+				<div className="os-adminOs-stat-card">
+					<span className="os-adminOs-stat-label">Legacy v1</span>
+					<span className="os-adminOs-stat-value">{v1Count}</span>
+					<span className="os-adminOs-stat-sub">Pending v2 upgrade</span>
+				</div>
+				<div className="os-adminOs-stat-card">
+					<span className="os-adminOs-stat-label">Locked Accounts</span>
+					<span className="os-adminOs-stat-value">{lockedCount}</span>
+					<span className="os-adminOs-stat-sub">{overview?.suspended ?? 0} suspended</span>
+				</div>
+			</div>
+
+			<section className="os-adminOs-card">
+				<div className="os-adminOs-card-head">
+					<div>
+						<h3 className="os-adminOs-card-title">Account Migration (v1 → v2)</h3>
+						<p className="os-adminOs-card-desc">Track schema migration across accounts and force non-admins to re-migrate on next sign-in.</p>
+					</div>
+					<div className="os-adminOs-row" style={{ marginBottom: 0 }}>
+						<button type="button" className="os-adminOs-btn" onClick={load} disabled={loading}>
+							Refresh
+						</button>
+						<button
+							type="button"
+							className="os-adminOs-btn os-adminOs-btn-primary"
+							onClick={handleForceMigrateAll}
+							disabled={migratingAll}
+						>
+							{migratingAll ? "Migrating…" : "Force Re-Migrate All Non-Admins"}
+						</button>
+					</div>
+				</div>
+				<div className="os-adminOs-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+					<div className="os-adminOs-progress-fill" style={{ width: `${pct}%` }} />
+				</div>
+				<div className="os-adminOs-progress-meta">
+					<span>{v2Count} migrated (v2) · {v1Count} legacy (v1)</span>
+					<strong>{pct}%</strong>
+				</div>
+			</section>
+
+			<section className="os-adminOs-card">
+				<h3 className="os-adminOs-card-title">Broadcast Notice</h3>
+				<p className="os-adminOs-card-desc">Send a system notice to every online user or a specific username.</p>
+				<form onSubmit={handleBroadcast} className="os-adminOs-form-grid">
+					<label className="os-adminOs-field">
+						<span>Audience</span>
+						<select className="os-adminOs-input" value={audience} onChange={(e) => setAudience(e.target.value)}>
+							<option value="all">All users</option>
+							<option value="user">Specific username</option>
+						</select>
+					</label>
+					{audience === "user" && (
+						<label className="os-adminOs-field">
+							<span>Target username</span>
+							<input
+								className="os-adminOs-input"
+								type="text"
+								placeholder="e.g. alex"
+								value={targetUser}
+								onChange={(e) => setTargetUser(e.target.value)}
+								maxLength={80}
+							/>
+						</label>
+					)}
+					<label className="os-adminOs-field os-adminOs-field-wide">
+						<span>Message</span>
+						<textarea
+							className="os-adminOs-textarea"
+							rows={2}
+							maxLength={500}
+							placeholder="Announcement or security notice…"
+							value={broadcastMsg}
+							onChange={(e) => setBroadcastMsg(e.target.value)}
+						/>
+					</label>
+					<div>
+						<button type="submit" className="os-adminOs-btn os-adminOs-btn-primary" disabled={broadcastBusy}>
+							{broadcastBusy ? "Sending…" : "Send Broadcast"}
+						</button>
+					</div>
+				</form>
+			</section>
+
+			<section className="os-adminOs-card">
+				<div className="os-adminOs-card-head">
+					<div>
+						<h3 className="os-adminOs-card-title">Manual Chat Purge</h3>
+						<p className="os-adminOs-card-desc">Immediately clear channel messages, direct messages, or all chat history.</p>
+					</div>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={keepPinned} onChange={(e) => setKeepPinned(e.target.checked)} />
+						<span>Keep pinned messages</span>
+					</label>
+				</div>
+				<div className="os-adminOs-row" style={{ marginBottom: 0 }}>
+					<button
+						type="button"
+						className="os-adminOs-btn"
+						disabled={!!purgeBusy}
+						onClick={() => handlePurge("channels")}
+					>
+						{purgeBusy === "channels" ? "Purging…" : "Purge Channels"}
+					</button>
+					<button
+						type="button"
+						className="os-adminOs-btn"
+						disabled={!!purgeBusy}
+						onClick={() => handlePurge("dms")}
+					>
+						{purgeBusy === "dms" ? "Purging…" : "Purge DMs"}
+					</button>
+					<button
+						type="button"
+						className="os-adminOs-btn os-adminOs-btn-danger"
+						disabled={!!purgeBusy}
+						onClick={() => handlePurge("all")}
+					>
+						{purgeBusy === "all" ? "Purging…" : "Purge All Chat"}
+					</button>
+				</div>
+			</section>
+		</div>
+	);
+}
 
 // ── Reason prompt modal ──────────────────────────────────────────────────────
 // Optional prop: extraField = { label, type, name, min, placeholder }
@@ -134,7 +397,7 @@ function StorageTab() {
 	);
 }
 
-// ── Users tab ────────────────────────────────────────────────────────────────
+// ── Apps tab ─────────────────────────────────────────────────────────────────
 
 function AppsTab() {
 	const [killList, setKillList] = useState(null);
@@ -270,7 +533,6 @@ function CrashesTab() {
 		</table>
 	);
 }
-
 
 // ── Blocked sites tab ─────────────────────────────────────────────
 
@@ -569,7 +831,7 @@ function AccessLogTab() {
 // ── Root component ────────────────────────────────────────────────────────────
 
 export default function AdminOsApp({ windowId, props }) {
-	const [tab, setTab] = useState("Storage");
+	const [tab, setTab] = useState("Migration & Security");
 	// isAdmin is checked on the client for display; the server enforces it on every request.
 	const isAdmin = props?.isAdmin === true || readAccountFlag();
 
@@ -583,6 +845,13 @@ export default function AdminOsApp({ windowId, props }) {
 
 	return (
 		<div className="os-adminOs">
+			<header className="os-adminOs-header">
+				<div className="os-adminOs-header-title">
+					<h2>Admin Control Center</h2>
+					<span className="os-adminOs-header-pill">System &amp; Security</span>
+				</div>
+				<span className="os-adminOs-header-sub">OS Management Console</span>
+			</header>
 			<nav className="os-adminOs-tabs" role="tablist">
 				{TABS.map((t) => (
 					<button
@@ -597,15 +866,16 @@ export default function AdminOsApp({ windowId, props }) {
 				))}
 			</nav>
 			<div className="os-adminOs-content" role="tabpanel">
-				{tab === "Storage"    && <StorageTab />}
-				{tab === "Users"      && <UsersTab />}
-				{tab === "Apps"       && <AppsTab />}
-				{tab === "Crashes"    && <CrashesTab />}
-				{tab === "Store Review" && <StoreReviewTab />}
-				{tab === "Safety" && <SafetyTab />}
-				{tab === "Access Log" && <AccessLogTab />}
-				{tab === "Blocked sites" && <BlockedSitesTab />}
-				{tab === "Built-in pages" && <PagesTab />}
+				{tab === "Migration & Security" && <MigrationSecurityTab />}
+				{tab === "Storage"              && <StorageTab />}
+				{tab === "Users"                && <UsersTab />}
+				{tab === "Apps"                 && <AppsTab />}
+				{tab === "Crashes"              && <CrashesTab />}
+				{tab === "Store Review"         && <StoreReviewTab />}
+				{tab === "Safety"               && <SafetyTab />}
+				{tab === "Access Log"           && <AccessLogTab />}
+				{tab === "Blocked sites"        && <BlockedSitesTab />}
+				{tab === "Built-in pages"       && <PagesTab />}
 			</div>
 		</div>
 	);

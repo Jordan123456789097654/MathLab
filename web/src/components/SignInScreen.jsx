@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api.js";
 import Account from "./Account.jsx";
+import { EyeIcon } from "./LegacyMigrationModal.jsx";
 import "./signin.css";
 
 const ACCOUNTS_KEY = "mathlabos-accounts-v1";
@@ -55,9 +56,10 @@ export default function SignInScreen({ onSignedIn }) {
 	});
 	const [remember, setRemember] = useState(true);
 	const [password, setPassword] = useState("");
+	const [showPassword, setShowPassword] = useState(false);
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
-	const [dialogMode, setDialogMode] = useState(null); // null | "signin" | "signup"
+	const [dialogMode, setDialogMode] = useState(null); // null | "signin" | "signup" | "recover"
 	const [chosen, setChosen] = useState(false); // username entered, password step next
 	const [now, setNow] = useState(() => new Date());
 	const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
@@ -97,7 +99,14 @@ export default function SignInScreen({ onSignedIn }) {
 					localStorage.removeItem("mathlabos-last-user");
 				}
 			} catch {}
-			onSignedIn(data.username ?? data.email, data.isAdmin, data.status, data.mustChangePassword === true, data.mustChangeUsername === true);
+			onSignedIn(
+				data.username ?? data.email,
+				data.isAdmin,
+				data.status,
+				data.mustChangePassword === true,
+				data.mustChangeUsername === true,
+				data.needsMigration === true
+			);
 		} catch (err) {
 			setPassword("");
 			setError(err.message);
@@ -119,6 +128,7 @@ export default function SignInScreen({ onSignedIn }) {
 	function changeName() {
 		setChosen(false);
 		setPassword("");
+		setShowPassword(false);
 		setError("");
 	}
 
@@ -193,17 +203,26 @@ export default function SignInScreen({ onSignedIn }) {
 					</form>
 				) : (
 					<form className="signin-form" onSubmit={submit} autoComplete="on">
-						<label className="signin-field">
+						<label className="signin-field has-toggle">
 							<span className="visually-hidden">Password</span>
 							<input
 								ref={passwordRef}
-								type="password"
+								type={showPassword ? "text" : "password"}
 								name="password"
 								autoComplete="current-password"
 								placeholder="Password"
 								value={password}
 								onChange={(e) => setPassword(e.target.value)}
 							/>
+							<button
+								type="button"
+								className="signin-eye-btn"
+								onClick={() => setShowPassword((s) => !s)}
+								aria-label={showPassword ? "Hide password" : "Show password"}
+								title={showPassword ? "Hide password" : "Show password"}
+							>
+								<EyeIcon open={showPassword} />
+							</button>
 						</label>
 						<button className="signin-go" type="submit" disabled={busy || !password} aria-label="Sign in">
 							→
@@ -216,9 +235,14 @@ export default function SignInScreen({ onSignedIn }) {
 					Keep me signed in on this device
 				</label>
 				{chosen && (
-					<button className="signin-link" type="button" onClick={changeName}>
-						Not you? Use another username
-					</button>
+					<div className="signin-links">
+						<button className="signin-link" type="button" onClick={() => setDialogMode("recover")}>
+							Forgot password? Use recovery code
+						</button>
+						<button className="signin-link" type="button" onClick={changeName}>
+							Not you? Use another username
+						</button>
+					</div>
 				)}
 				{error && (
 					<p className="signin-error" role="alert">
@@ -250,7 +274,9 @@ export default function SignInScreen({ onSignedIn }) {
 					account={null}
 					isAdmin={false}
 					onClose={() => setDialogMode(null)}
-					onSignedIn={(email, admin, status, mustChange, mustChangeUsername) => onSignedIn(email, admin, status, mustChange, mustChangeUsername === true)}
+					onSignedIn={(email, admin, status, mustChange, mustChangeUsername, needsMigration) =>
+						onSignedIn(email, admin, status, mustChange, mustChangeUsername === true, needsMigration === true)
+					}
 					onSignedOut={() => {}}
 					onOpenAdmin={() => {}}
 				/>

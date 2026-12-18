@@ -3,6 +3,7 @@ import { Icon } from "./components/Icons.jsx";
 import { api } from "./lib/api.js";
 import ForcePasswordChange from "./components/ForcePasswordChange.jsx";
 import ForceUsernameChange from "./components/ForceUsernameChange.jsx";
+import LegacyMigrationModal from "./components/LegacyMigrationModal.jsx";
 import { applyAppearance, applyRemote, hasPendingPush, loadState, MAX_HISTORY, mergeOnSignIn, mergeState, saveState, setSyncAccount, syncable, toUrl, hostOf } from "./lib/state.js";
 import { startController, realUrl } from "./lib/proxy.js";
 import { restoreBrowserState, startBrowserSync, clearBrowserState } from "./lib/browserSync.js";
@@ -409,6 +410,7 @@ export default function App() {
 	const syncStopRef = useRef(null); // stops the browser-state sync for the signed-in account
 	const [auth, setAuth] = useState("checking");
 	const [isAdmin, setIsAdmin] = useState(false);
+	const [mustChangeUsername, setMustChangeUsername] = useState(false);
 	const [accountOpen, setAccountOpen] = useState(false);
 	const [menu, setMenu] = useState(null);
 	const [find, setFind] = useState({ open: false, query: "", count: 0, index: 0 });
@@ -564,17 +566,24 @@ export default function App() {
 				.catch((err) => setStatus("Browsing is unavailable: " + err.message));
 		}
 		api("GET", "/api/me")
-			.then((me) => adoptAccount(me.email, me.isAdmin, me.status, me.mustChangePassword === true, me.mustChangeUsername === true))
+			.then((me) => adoptAccount(me.email, me.isAdmin, me.status, me.mustChangePassword === true, me.mustChangeUsername === true, me.needsMigration === true))
 			.catch(() => setAuth("out"));
 	}, []);
 
 	// Replaces local state with the account's saved state, or uploads local state on first sign-in.
-	async function adoptAccount(email, admin, status = "approved", mustChangePassword = false, mustChangeUsername = false) {
+	async function adoptAccount(email, admin, status = "approved", mustChangePassword = false, mustChangeUsername = false, needsMigration = false) {
 		// A temporary password must be replaced before anything else loads.
 		if (mustChangePassword) {
 			setAccount(email);
 			setIsAdmin(!!admin);
 			setAuth("changepw");
+			return;
+		}
+		if (needsMigration) {
+			setAccount(email);
+			setIsAdmin(!!admin);
+			setMustChangeUsername(!!mustChangeUsername);
+			setAuth("migrate");
 			return;
 		}
 		if (mustChangeUsername) {
@@ -583,6 +592,7 @@ export default function App() {
 			setAuth("changeusername");
 			return;
 		}
+		setMustChangeUsername(false);
 		setAccount(email);
 		setIsAdmin(!!admin);
 		if (status === "pending") {
@@ -939,19 +949,35 @@ export default function App() {
 	async function recheck() {
 		try {
 			const me = await api("GET", "/api/me");
-			adoptAccount(me.email, me.isAdmin, me.status, me.mustChangePassword === true, me.mustChangeUsername === true);
+			adoptAccount(me.email, me.isAdmin, me.status, me.mustChangePassword === true, me.mustChangeUsername === true, me.needsMigration === true);
 		} catch {
 			setAuth("out");
 		}
 	}
 	if (auth === "checking") return <div className="gate-screen"><div className="gate-msg">Loading MathLab…</div></div>;
-	if (auth === "changeusername") return <ForceUsernameChange currentUsername={account} onDone={recheck} onSignOut={signOut} />;
 	if (auth === "changepw") return <ForcePasswordChange onDone={recheck} onSignOut={signOut} />;
-		if (auth === "pending") return <Pending email={account} onRecheck={recheck} onSignOut={signOut} />;
+	if (auth === "migrate") {
+		return (
+			<LegacyMigrationModal
+				account={account}
+				mustChangeUsername={mustChangeUsername}
+				onMigrated={(d) => adoptAccount(d.username ?? d.email, d.isAdmin, d.status, false, false, false)}
+				onSignOut={signOut}
+			/>
+		);
+	}
+	if (auth === "changeusername") return <ForceUsernameChange currentUsername={account} onDone={recheck} onSignOut={signOut} />;
+	if (auth === "pending") return <Pending email={account} onRecheck={recheck} onSignOut={signOut} />;
 	// Maintenance: signed-in people other than admins see the maintenance screen.
 	if (auth === "ok" && site?.maintenance && !isAdmin) return <Maintenance site={site} onRecheck={() => window.location.reload()} />;
 	if (!account) {
-		return <SignInScreen onSignedIn={(email, admin, status, mustChange, mustChangeUsername) => adoptAccount(email, admin, status, mustChange, mustChangeUsername)} />;
+		return (
+			<SignInScreen
+				onSignedIn={(email, admin, status, mustChange, mustChangeUsernameFlag, needsMigration) =>
+					adoptAccount(email, admin, status, mustChange, mustChangeUsernameFlag, needsMigration)
+				}
+			/>
+		);
 	}
 	if (auth === "ok" && onDesktopPath) {
 		return <OSRoot account={account} isAdmin={isAdmin} onExit={signOut} />;

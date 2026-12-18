@@ -1,14 +1,85 @@
 import { useEffect, useRef, useState } from "react";
 import { api, timeAgo } from "../lib/api.js";
 
-const TABS = ["overview", "pending", "contacts", "users", "extensions", "reports", "feedback", "settings", "errors", "audit"];
+const TABS = [
+	{ id: "overview", label: "Overview" },
+	{ id: "migration", label: "Migration & Security" },
+	{ id: "users", label: "Users" },
+	{ id: "broadcasts", label: "Broadcasts" },
+	{ id: "pending", label: "Pending" },
+	{ id: "contacts", label: "Contacts" },
+	{ id: "extensions", label: "Extensions" },
+	{ id: "reports", label: "Reports" },
+	{ id: "feedback", label: "Feedback" },
+	{ id: "settings", label: "Settings" },
+	{ id: "errors", label: "Errors" },
+	{ id: "audit", label: "Audit" },
+];
 
-// Admin panel. The server checks admin rights on every request; this screen only shows what the server allows.
+function isUserLegacy(u) {
+	return u?.needsMigration === true || u?.securityVersion === 1;
+}
+
+function isUserLocked(u) {
+	return Boolean(u?.locked || (u?.lockedUntil && u.lockedUntil > Date.now()));
+}
+
+function isUserBanned(u) {
+	return Boolean(u?.banned || u?.status === "banned");
+}
+
+function formatDevice(raw) {
+	if (!raw) return "Unknown device";
+	if (!/Mozilla\/|AppleWebKit|Gecko\//i.test(raw)) return raw;
+	let browser = "Browser";
+	if (/Edg\//i.test(raw)) browser = "Edge";
+	else if (/OPR\/|Opera/i.test(raw)) browser = "Opera";
+	else if (/Chrome\//i.test(raw) && !/Chromium/i.test(raw)) browser = "Chrome";
+	else if (/Firefox\//i.test(raw)) browser = "Firefox";
+	else if (/Safari\//i.test(raw) && !/Chrome\//i.test(raw)) browser = "Safari";
+
+	let os = "";
+	if (/CrOS/i.test(raw)) os = "ChromeOS";
+	else if (/Windows/i.test(raw)) os = "Windows";
+	else if (/Android/i.test(raw)) os = "Android";
+	else if (/iPhone|iPad|iPod/i.test(raw)) os = "iOS";
+	else if (/Mac OS X|Macintosh/i.test(raw)) os = "macOS";
+	else if (/Linux/i.test(raw)) os = "Linux";
+
+	return os ? `${browser} on ${os}` : browser;
+}
+
+function formatEventLabel(action) {
+	const map = {
+		"sign-in": "Signed in",
+		"login": "Signed in",
+		"failed-login": "Failed sign-in attempt",
+		"login-failed": "Failed sign-in attempt",
+		"account-migrated": "Migrated to v2 security",
+		"migrate": "Migrated to v2 security",
+		"password-changed": "Password changed",
+		"account-recovered": "Account recovered",
+		"recover": "Account recovered",
+		"recovery-codes-regenerated": "Recovery codes regenerated",
+		"profile-updated": "Profile updated",
+		"account-created": "Account created",
+		"device-trusted": "Device trusted",
+		"device-untrusted": "Device untrusted",
+		"device-removed": "Device removed",
+		"sessions-revoked": "Sessions revoked",
+		"force-migrate": "Force re-migration flagged",
+		"account-unlocked": "Account unlocked",
+	};
+	return map[action] || (action ? String(action).replace(/-/g, " ") : "Security event");
+}
+
+// Admin Control Center. The server checks admin rights on every request.
 export default function Admin({ isAdmin }) {
 	const [tab, setTab] = useState("overview");
 	const [data, setData] = useState(null);
 	const [error, setError] = useState("");
 	const [reloads, setReloads] = useState(0);
+	const [inspectEmail, setInspectEmail] = useState(null);
 	const prevTabRef = useRef(tab);
 	const reload = () => setReloads((n) => n + 1);
 
@@ -20,8 +91,15 @@ export default function Admin({ isAdmin }) {
 			setData(null);
 		}
 		setError("");
+
+		if (tab === "broadcasts") {
+			setData({ ready: true });
+			return () => { cancelled = true; };
+		}
+
 		const paths = {
 			overview: "/api/admin/overview",
+			migration: "/api/admin/users",
 			users: "/api/admin/users",
 			extensions: "/api/admin/extensions",
 			reports: "/api/admin/reports",
@@ -32,6 +110,7 @@ export default function Admin({ isAdmin }) {
 			contacts: "/api/admin/contacts",
 			errors: "/api/admin/errors",
 		};
+
 		api("GET", paths[tab])
 			.then((d) => { if (!cancelled) setData(d); })
 			.catch((e) => { if (!cancelled) setError(e.message); });
@@ -40,100 +119,527 @@ export default function Admin({ isAdmin }) {
 
 	if (!isAdmin) {
 		return (
-			<div className="internal-body">
-				<p className="empty-note">Admins only.</p>
+			<div className="internal-body adm-shell">
+				<div className="adm-card">
+					<p className="empty-note">Admins only.</p>
+				</div>
 			</div>
 		);
 	}
 
 	return (
-		<div className="internal-body">
-			<div className="admin-tabs">
-				{TABS.map((name) => (
-					<button key={name} className={"admin-tab" + (tab === name ? " active" : "")} onClick={() => setTab(name)}>
-						{name[0].toUpperCase() + name.slice(1)}
+		<div className="internal-body adm-shell">
+			<header className="adm-header">
+				<div>
+					<h1 className="adm-title">MathLab Admin Control Center</h1>
+					<p className="adm-subtitle">Security posture, user management, moderation &amp; system telemetry</p>
+				</div>
+				<button type="button" className="adm-btn" onClick={reload} title="Refresh current tab">
+					Refresh
+				</button>
+			</header>
+
+			<nav className="admin-tabs adm-tabs" aria-label="Admin sections">
+				{TABS.map((t) => (
+					<button
+						key={t.id}
+						type="button"
+						className={"admin-tab" + (tab === t.id ? " active" : "")}
+						onClick={() => setTab(t.id)}
+					>
+						{t.label}
 					</button>
 				))}
-			</div>
-			{error && <p className="empty-note error">{error}</p>}
+			</nav>
+
+			{error && <div className="adm-banner is-error" role="alert">{error}</div>}
 			{!data && !error && <p className="empty-note">Loading…</p>}
-			{data && tab === "overview" && <Overview s={data} />}
-			{data && tab === "users" && <Users users={data.users} reload={reload} />}
-			{data && tab === "extensions" && <Extensions list={data.extensions} reload={reload} />}
-			{data && tab === "reports" && <Reports list={data.reports} reload={reload} />}
-			{data && tab === "feedback" && <Feedback list={data.feedback} reload={reload} />}
-			{data && tab === "settings" && <Settings config={data.config} reload={reload} />}
-			{data && tab === "errors" && <Errors errors={data.errors} />}
-			{data && tab === "pending" && <PendingAccounts list={data.pending} reload={reload} />}
-			{data && tab === "contacts" && <AdminContacts list={data.contacts} reload={reload} />}
-			{data && tab === "audit" && <Audit entries={data.entries} />}
+
+			{data && tab === "overview" && <Overview s={data} onNavigate={setTab} reload={reload} />}
+			{data && tab === "migration" && <MigrationDashboard users={data.users || []} reload={reload} onInspect={setInspectEmail} />}
+			{data && tab === "users" && <Users users={data.users || []} reload={reload} onInspect={setInspectEmail} />}
+			{data && tab === "broadcasts" && <Broadcasts />}
+			{data && tab === "extensions" && <Extensions list={data.extensions || []} reload={reload} />}
+			{data && tab === "reports" && <Reports list={data.reports || []} reload={reload} />}
+			{data && tab === "feedback" && <Feedback list={data.feedback || []} reload={reload} />}
+			{data && tab === "settings" && <Settings config={data.config || {}} reload={reload} />}
+			{data && tab === "errors" && <Errors errors={data.errors || []} />}
+			{data && tab === "pending" && <PendingAccounts list={data.pending || []} reload={reload} />}
+			{data && tab === "contacts" && <AdminContacts list={data.contacts || []} reload={reload} />}
+			{data && tab === "audit" && <Audit entries={data.entries || []} />}
+
+			{inspectEmail && (
+				<SecurityInspectorModal
+					email={inspectEmail}
+					onClose={() => setInspectEmail(null)}
+					onActionDone={reload}
+				/>
+			)}
 		</div>
 	);
 }
 
-function Overview({ s }) {
+function Overview({ s, onNavigate, reload }) {
 	const [health, setHealth] = useState(null);
+	const [config, setConfig] = useState(null);
+	const [usersFallback, setUsersFallback] = useState(null);
+	const [actionStatus, setActionStatus] = useState("");
+	const [actionError, setActionError] = useState("");
+	const [busyAction, setBusyAction] = useState("");
+	const [confirmAction, setConfirmAction] = useState(null);
+
 	useEffect(() => {
-		api("GET", "/api/admin/health").then(setHealth).catch(() => {});
-	}, []);
-	const stat = (label, value) => (
-		<div className="stat" key={label}>
-			<div className="stat-value">{String(value)}</div>
-			<div className="stat-label">{label}</div>
-		</div>
-	);
+		let cancelled = false;
+		api("GET", "/api/admin/health").then((h) => { if (!cancelled) setHealth(h); }).catch(() => {});
+		api("GET", "/api/admin/config").then((c) => { if (!cancelled) setConfig(c.config || c); }).catch(() => {});
+		api("GET", "/api/admin/users").then((u) => { if (!cancelled) setUsersFallback(u.users || []); }).catch(() => {});
+		return () => { cancelled = true; };
+	}, [s]);
+
+	const totalUsers = s.users ?? usersFallback?.length ?? 0;
+	const legacyCount = s.legacyUsers ?? s.legacyV1 ?? (usersFallback ? usersFallback.filter(isUserLegacy).length : 0);
+	const v2Count = s.v2Users ?? s.migratedUsers ?? Math.max(0, totalUsers - legacyCount);
+	const v2Pct = totalUsers > 0 ? Math.round((v2Count / totalUsers) * 100) : 100;
+	const lockedCount = s.lockedAccounts ?? s.locked ?? (usersFallback ? usersFallback.filter(isUserLocked).length : 0);
+	const chatMsgs = s.chatMessages ?? s.messages ?? 0;
+	const dmMsgs = s.dmMessages ?? s.dms ?? 0;
+
 	const week = s.signInsWeek ?? [0, 0, 0, 0, 0, 0, 0];
 	const max = Math.max(1, ...week);
 	const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+	async function toggleMaintenance() {
+		if (!config || busyAction) return;
+		setBusyAction("maintenance");
+		setActionStatus("");
+		setActionError("");
+		try {
+			const next = !config.maintenance;
+			await api("PUT", "/api/admin/config", {
+				signupMode: config.signupMode,
+				maintenance: next,
+				maintenanceUntil: config.maintenanceUntil || null,
+				announcement: config.announcement || "",
+				limits: config.limits || { loginPer15Min: 30 },
+			});
+			setConfig((prev) => ({ ...prev, maintenance: next }));
+			setActionStatus(`Maintenance mode turned ${next ? "ON" : "OFF"}.`);
+			reload();
+		} catch (err) {
+			setActionError(err.message);
+		} finally {
+			setBusyAction("");
+		}
+	}
+
+	async function forceMigrateAll() {
+		if (busyAction) return;
+		setBusyAction("force-migrate-all");
+		setConfirmAction(null);
+		setActionStatus("");
+		setActionError("");
+		try {
+			const res = await api("POST", "/api/admin/users/force-migrate-all");
+			const count = res?.count ?? res?.updated ?? res?.flagged ?? "all non-admin";
+			setActionStatus(`Forced re-migration for ${count} user(s).`);
+			reload();
+		} catch (err) {
+			setActionError(err.message);
+		} finally {
+			setBusyAction("");
+		}
+	}
+
+	async function purgeChat(scope, keepPinned) {
+		if (busyAction) return;
+		setBusyAction(`purge-${scope}`);
+		setConfirmAction(null);
+		setActionStatus("");
+		setActionError("");
+		try {
+			const res = await api("POST", "/api/admin/purge-chat", { scope, keepPinned });
+			const count = res?.purged ?? res?.deleted ?? res?.removed ?? res?.count ?? 0;
+			setActionStatus(`Purged ${count} message(s) (${scope}).`);
+			reload();
+		} catch (err) {
+			setActionError(err.message);
+		} finally {
+			setBusyAction("");
+		}
+	}
+
 	return (
-		<div>
-			<div className="stats">
-				{stat("Users", s.users)}
-				{stat("Suspended", s.suspended)}
-				{stat("Extensions", s.extensions)}
-				{stat("Open reports", s.openReports)}
-				{stat("Active sessions", s.activeSessions)}
-				{stat("Sign-ins (24h)", s.signInsToday)}
-				{health && stat("Uptime (hours)", (health.uptimeSeconds / 3600).toFixed(1))}
-				{health && stat("Memory (MB)", health.memoryMb)}
-				{health && stat("Requests", health.requests)}
-				{health && stat("Errors logged", health.errorCount)}
-			</div>
-			<section className="internal-section">
-				<h2>Sign-ins, last 7 days</h2>
-				<div className="bars">
-					{week.map((count, i) => {
-						const day = new Date(Date.now() - (6 - i) * 86400000).getDay();
-						return (
-							<div key={i} className="bar-col">
-								<span className="bar-count">{count}</span>
-								<div className="bar" style={{ height: Math.max(2, Math.round((count / max) * 100)) + "%" }} />
-								<span className="bar-label">{names[day]}</span>
-							</div>
-						);
-					})}
+		<div className="adm-stack">
+			<div className="adm-kpi-grid">
+				<div className="adm-kpi">
+					<div className="adm-kpi-label">Total Users</div>
+					<div className="adm-kpi-value">{totalUsers}</div>
+					<div className="adm-kpi-sub">{s.suspended ?? 0} suspended · {s.signInsToday ?? 0} sign-ins (24h)</div>
 				</div>
+
+				<div className="adm-kpi adm-kpi-wide">
+					<div className="adm-kpi-top">
+						<span className="adm-kpi-label">Security Migration (v1 vs v2)</span>
+						<span className="adm-kpi-pct">{v2Pct}% v2</span>
+					</div>
+					<div className="adm-kpi-split">
+						<span><strong className="adm-text-ok">{v2Count}</strong> Migrated v2</span>
+						<span><strong className="adm-text-warn">{legacyCount}</strong> Legacy v1</span>
+					</div>
+					<div className="adm-progress-track" aria-label={`${v2Pct}% migrated to v2`}>
+						<div className="adm-progress-fill" style={{ width: `${v2Pct}%` }} />
+					</div>
+				</div>
+
+				<div className="adm-kpi">
+					<div className="adm-kpi-label">Active Sessions</div>
+					<div className="adm-kpi-value">{s.activeSessions ?? 0}</div>
+					<div className="adm-kpi-sub">{s.extensions ?? 0} extensions published</div>
+				</div>
+
+				<div className={"adm-kpi" + (lockedCount > 0 ? " is-warn" : "")}>
+					<div className="adm-kpi-label">Locked Accounts</div>
+					<div className="adm-kpi-value">{lockedCount}</div>
+					<div className="adm-kpi-sub">{lockedCount > 0 ? "Review in Migration & Security" : "No active lockouts"}</div>
+				</div>
+
+				<div className={"adm-kpi" + ((s.openReports ?? 0) > 0 ? " is-danger" : "")}>
+					<div className="adm-kpi-label">Open Reports</div>
+					<div className="adm-kpi-value">{s.openReports ?? 0}</div>
+					<div className="adm-kpi-sub">Extension moderation queue</div>
+				</div>
+
+				<div className="adm-kpi">
+					<div className="adm-kpi-label">Chat Messages / DMs</div>
+					<div className="adm-kpi-value">{chatMsgs} <span className="adm-kpi-slash">/</span> {dmMsgs}</div>
+					<div className="adm-kpi-sub">Channels / Direct messages</div>
+				</div>
+
+				<div className="adm-kpi">
+					<div className="adm-kpi-label">Server Uptime</div>
+					<div className="adm-kpi-value">{health ? `${(health.uptimeSeconds / 3600).toFixed(1)}h` : "—"}</div>
+					<div className="adm-kpi-sub">{health ? `${health.memoryMb} MB RAM · ${health.requests} reqs` : "Loading health…"}</div>
+				</div>
+
+				<div className="adm-kpi">
+					<div className="adm-kpi-label">Server Errors</div>
+					<div className="adm-kpi-value">{health ? health.errorCount : "—"}</div>
+					<div className="adm-kpi-sub">Since last restart</div>
+				</div>
+			</div>
+
+			<div className="adm-overview-split">
+				<section className="adm-card">
+					<div className="adm-card-head">
+						<h2>Sign-ins, Last 7 Days</h2>
+						<span className="adm-muted-sm">Daily authentication volume</span>
+					</div>
+					<div className="bars adm-bars">
+						{week.map((count, i) => {
+							const day = new Date(Date.now() - (6 - i) * 86400000).getDay();
+							return (
+								<div key={i} className="bar-col">
+									<span className="bar-count">{count}</span>
+									<div className="bar" style={{ height: Math.max(4, Math.round((count / max) * 100)) + "%" }} />
+									<span className="bar-label">{names[day]}</span>
+								</div>
+							);
+						})}
+					</div>
+				</section>
+
+				<section className="adm-card">
+					<div className="adm-card-head">
+						<h2>Quick Actions</h2>
+						<span className="adm-muted-sm">Instant administrative controls</span>
+					</div>
+
+					{actionStatus && <div className="adm-banner is-ok">{actionStatus}</div>}
+					{actionError && <div className="adm-banner is-error">{actionError}</div>}
+
+					<div className="adm-quick-list">
+						<div className="adm-quick-row">
+							<div>
+								<strong>Maintenance Mode</strong>
+								<small>Restrict access to admins only</small>
+							</div>
+							<button
+								type="button"
+								role="switch"
+								aria-checked={!!config?.maintenance}
+								className={"toggle" + (config?.maintenance ? " on" : "")}
+								disabled={!config || busyAction === "maintenance"}
+								onClick={toggleMaintenance}
+								title="Toggle Maintenance Mode"
+							/>
+						</div>
+
+						<div className="adm-quick-row">
+							<div>
+								<strong>Force Re-Migrate All Non-Admins</strong>
+								<small>Require all standard users to upgrade credentials</small>
+							</div>
+							{confirmAction === "force-migrate-all" ? (
+								<span className="adm-inline-confirm">
+									<button type="button" className="button danger" disabled={!!busyAction} onClick={forceMigrateAll}>
+										Confirm
+									</button>
+									<button type="button" className="button" onClick={() => setConfirmAction(null)}>
+										Cancel
+									</button>
+								</span>
+							) : (
+								<button
+									type="button"
+									className="button"
+									disabled={!!busyAction}
+									onClick={() => setConfirmAction("force-migrate-all")}
+								>
+									Force Re-Migrate All
+								</button>
+							)}
+						</div>
+
+						<div className="adm-quick-row">
+							<div>
+								<strong>Manual Chat Purge</strong>
+								<small>Clear channels (keeps pinned), DMs, or all history</small>
+							</div>
+							<div className="adm-inline-confirm">
+								<button type="button" className="button" disabled={!!busyAction} onClick={() => purgeChat("channels", true)}>
+									Channels
+								</button>
+								<button type="button" className="button" disabled={!!busyAction} onClick={() => purgeChat("dms", false)}>
+									DMs
+								</button>
+								{confirmAction === "purge-all" ? (
+									<>
+										<button type="button" className="button danger" disabled={!!busyAction} onClick={() => purgeChat("all", false)}>
+											Confirm All
+										</button>
+										<button type="button" className="button" onClick={() => setConfirmAction(null)}>
+											Cancel
+										</button>
+									</>
+								) : (
+									<button type="button" className="button danger" disabled={!!busyAction} onClick={() => setConfirmAction("purge-all")}>
+										Purge All
+									</button>
+								)}
+							</div>
+						</div>
+
+						<div className="adm-quick-row">
+							<div>
+								<strong>System Broadcast</strong>
+								<small>Send an instant notice to all users or one account</small>
+							</div>
+							<button type="button" className="adm-btn primary" onClick={() => onNavigate("broadcasts")}>
+								Open Broadcasts →
+							</button>
+						</div>
+					</div>
+				</section>
+			</div>
+		</div>
+	);
+}
+
+function MigrationDashboard({ users, reload, onInspect }) {
+	const [filter, setFilter] = useState("all");
+	const [q, setQ] = useState("");
+	const [statusMsg, setStatusMsg] = useState("");
+	const [errMsg, setErrMsg] = useState("");
+	const [busyKey, setBusyKey] = useState("");
+
+	const total = users.length;
+	const legacyCount = users.filter(isUserLegacy).length;
+	const v2Count = total - legacyCount;
+	const lockedCount = users.filter(isUserLocked).length;
+	const v2Pct = total > 0 ? Math.round((v2Count / total) * 100) : 100;
+
+	const filtered = users.filter((u) => {
+		if (q.trim() && !(u.email || "").toLowerCase().includes(q.trim().toLowerCase())) return false;
+		if (filter === "legacy") return isUserLegacy(u);
+		if (filter === "v2") return !isUserLegacy(u);
+		if (filter === "locked") return isUserLocked(u);
+		return true;
+	});
+
+	async function runUserAction(key, label, fn) {
+		if (busyKey) return;
+		setBusyKey(key);
+		setStatusMsg("");
+		setErrMsg("");
+		try {
+			await fn();
+			setStatusMsg(label);
+			reload();
+		} catch (err) {
+			setErrMsg(err.message);
+		} finally {
+			setBusyKey("");
+		}
+	}
+
+	return (
+		<div className="adm-stack">
+			<section className="adm-card">
+				<div className="adm-card-head">
+					<div>
+						<h2>Admin Migration Dashboard</h2>
+						<span className="adm-muted-sm">Track v2 security adoption, account lockouts, devices &amp; backup codes</span>
+					</div>
+					<span className="adm-kpi-pct">{v2Pct}% Migrated</span>
+				</div>
+
+				<div className="adm-mig-summary">
+					<div className="adm-mig-counts">
+						<span className="adm-badge is-v2">{v2Count} Migrated v2</span>
+						<span className="adm-badge is-legacy">{legacyCount} Legacy v1</span>
+						<span className="adm-badge is-locked">{lockedCount} Locked</span>
+						<span className="adm-badge">{total} Total</span>
+					</div>
+					<div className="adm-progress-track">
+						<div className="adm-progress-fill" style={{ width: `${v2Pct}%` }} />
+					</div>
+				</div>
+			</section>
+
+			<div className="adm-toolbar">
+				<div className="adm-filter-pills">
+					{[
+						["all", `All (${total})`],
+						["legacy", `Legacy v1 (${legacyCount})`],
+						["v2", `Migrated v2 (${v2Count})`],
+						["locked", `Locked (${lockedCount})`],
+					].map(([id, label]) => (
+						<button
+							key={id}
+							type="button"
+							className={"adm-pill-btn" + (filter === id ? " active" : "")}
+							onClick={() => setFilter(id)}
+						>
+							{label}
+						</button>
+					))}
+				</div>
+				<input
+					className="search-field adm-search"
+					type="text"
+					placeholder="Filter by username…"
+					value={q}
+					onChange={(e) => setQ(e.target.value)}
+				/>
+			</div>
+
+			{statusMsg && <div className="adm-banner is-ok">{statusMsg}</div>}
+			{errMsg && <div className="adm-banner is-error">{errMsg}</div>}
+
+			<section className="adm-card">
+				{filtered.length === 0 ? (
+					<p className="empty-note">No users match this filter.</p>
+				) : (
+					<div className="adm-list">
+						{filtered.map((u) => {
+							const email = encodeURIComponent(u.email);
+							const legacy = isUserLegacy(u);
+							const locked = isUserLocked(u);
+							const devCount = u.deviceCount ?? u.devicesCount ?? (Array.isArray(u.devices) ? u.devices.length : 0);
+							const trustedCount = u.trustedDeviceCount ?? u.trustedDevices ?? 0;
+							const codesRem = u.recoveryCodesRemaining ?? u.unusedRecoveryCodes ?? "—";
+
+							return (
+								<div key={u.email} className="list-row admin-row adm-user-row">
+									<div className="what">
+										<div className="adm-row-title">
+											<strong>{u.email}</strong>
+											<span className={"adm-badge " + (legacy ? "is-legacy" : "is-v2")}>
+												{legacy ? "Legacy v1" : "v2 Secured"}
+											</span>
+											{locked && <span className="adm-badge is-locked">Locked</span>}
+											{u.isAdmin && <span className="adm-badge is-admin">Admin</span>}
+										</div>
+										<small>
+											{devCount} device{devCount === 1 ? "" : "s"} ({trustedCount} trusted) · {codesRem} recovery codes · {u.sessions ?? 0} sessions
+										</small>
+									</div>
+									<div className="row-actions">
+										{!u.isAdmin && (
+											<button
+												type="button"
+												className="button"
+												disabled={!!busyKey}
+												onClick={() => runUserAction(`fm-${u.email}`, `Flagged ${u.email} for re-migration.`, () => api("POST", `/api/admin/users/${email}/force-migrate`))}
+											>
+												Force Re-Migrate
+											</button>
+										)}
+										{locked && (
+											<button
+												type="button"
+												className="button"
+												disabled={!!busyKey}
+												onClick={() => runUserAction(`ul-${u.email}`, `Unlocked ${u.email}.`, () => api("POST", `/api/admin/users/${email}/unlock`))}
+											>
+												Unlock
+											</button>
+										)}
+										<button
+											type="button"
+											className="button"
+											disabled={!!busyKey}
+											onClick={() => runUserAction(`rv-${u.email}`, `Revoked all sessions for ${u.email}.`, () => api("POST", `/api/admin/users/${email}/revoke-sessions`))}
+										>
+											Revoke Sessions
+										</button>
+										<button type="button" className="adm-btn primary" onClick={() => onInspect(u.email)}>
+											Inspect Security
+										</button>
+									</div>
+								</div>
+							);
+						})}
+					</div>
+				)}
 			</section>
 		</div>
 	);
 }
 
-// Users: search and CSV export on top of the list.
-function Users({ users, reload }) {
+function Users({ users, reload, onInspect }) {
 	const [q, setQ] = useState("");
-	const shown = users.filter((u) => !q.trim() || (u.email || "").toLowerCase().includes(q.trim().toLowerCase()));
+	const [filter, setFilter] = useState("all");
+	const [confirmDelete, setConfirmDelete] = useState(null);
+	const [tempPassBanner, setTempPassBanner] = useState(null);
+	const [statusMsg, setStatusMsg] = useState("");
+	const [errMsg, setErrMsg] = useState("");
+
+	const shown = users.filter((u) => {
+		if (q.trim() && !(u.email || "").toLowerCase().includes(q.trim().toLowerCase())) return false;
+		if (filter === "legacy") return isUserLegacy(u);
+		if (filter === "v2") return !isUserLegacy(u);
+		if (filter === "locked") return isUserLocked(u);
+		if (filter === "suspended") return !!u.suspended;
+		if (filter === "banned") return isUserBanned(u);
+		if (filter === "admins") return !!u.isAdmin;
+		return true;
+	});
 
 	function exportCsv() {
 		const rows = [
-			["username", "created", "last_sign_in", "suspended", "admin", "sessions", "extensions"],
+			["username", "created", "last_sign_in", "security", "locked", "suspended", "banned", "admin", "sessions", "extensions"],
 			...users.map((u) => [
 				u.email,
 				new Date(u.createdAt).toISOString(),
 				u.lastSignInAt ? new Date(u.lastSignInAt).toISOString() : "",
-				u.suspended,
-				u.isAdmin,
-				u.sessions,
-				u.extensions,
+				isUserLegacy(u) ? "v1" : "v2",
+				isUserLocked(u),
+				!!u.suspended,
+				isUserBanned(u),
+				!!u.isAdmin,
+				u.sessions ?? 0,
+				u.extensions ?? 0,
 			]),
 		];
 		const csvCell = (v) => {
@@ -150,159 +656,627 @@ function Users({ users, reload }) {
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
 
+	async function run(label, fn) {
+		setStatusMsg("");
+		setErrMsg("");
+		try {
+			await fn();
+			if (label) setStatusMsg(label);
+			reload();
+		} catch (e) {
+			setErrMsg(e.message);
+		}
+	}
+
 	return (
-		<div>
-			<div className="row-tools">
-				<input className="search-field" type="text" placeholder="Search users" value={q} onChange={(e) => setQ(e.target.value)} />
-				<span className="spacer-flex" />
-				<button className="button" onClick={exportCsv}>Export CSV</button>
+		<div className="adm-stack">
+			<div className="adm-toolbar">
+				<input className="search-field adm-search" type="text" placeholder="Search users…" value={q} onChange={(e) => setQ(e.target.value)} />
+				<button type="button" className="adm-btn" onClick={exportCsv}>Export CSV</button>
 			</div>
-			<UsersList users={shown} reload={reload} />
+
+			<div className="adm-filter-pills">
+				{[
+					["all", "All"],
+					["legacy", "Legacy v1"],
+					["v2", "Migrated v2"],
+					["locked", "Locked"],
+					["suspended", "Suspended"],
+					["banned", "Banned"],
+					["admins", "Admins"],
+				].map(([id, label]) => (
+					<button
+						key={id}
+						type="button"
+						className={"adm-pill-btn" + (filter === id ? " active" : "")}
+						onClick={() => setFilter(id)}
+					>
+						{label}
+					</button>
+				))}
+			</div>
+
+			{tempPassBanner && (
+				<div className="adm-banner is-ok">
+					<span>
+						Temporary password for <strong>{tempPassBanner.email}</strong>:{" "}
+						<code className="adm-code">{tempPassBanner.password}</code> (shown once)
+					</span>
+					<button type="button" className="button" onClick={() => setTempPassBanner(null)}>Dismiss</button>
+				</div>
+			)}
+			{statusMsg && <div className="adm-banner is-ok">{statusMsg}</div>}
+			{errMsg && <div className="adm-banner is-error">{errMsg}</div>}
+
+			<section className="adm-card">
+				<div className="adm-card-head">
+					<h2>Users ({shown.length})</h2>
+				</div>
+				{shown.length === 0 ? (
+					<p className="empty-note">No matching users.</p>
+				) : (
+					<div className="adm-list">
+						{shown.map((u) => {
+							const email = encodeURIComponent(u.email);
+							const legacy = isUserLegacy(u);
+							const locked = isUserLocked(u);
+							const banned = isUserBanned(u);
+							return (
+								<div key={u.email} className="list-row admin-row adm-user-row">
+									<span className="what">
+										<span className="adm-row-title">
+											<strong>{u.email}</strong>
+											{u.isAdmin && <span className="adm-badge is-admin">Admin</span>}
+											<span className={"adm-badge " + (legacy ? "is-legacy" : "is-v2")}>
+												{legacy ? "Legacy v1" : "v2 Secured"}
+											</span>
+											{locked && <span className="adm-badge is-locked">Locked</span>}
+											{u.suspended && <span className="adm-badge is-warn">Suspended</span>}
+											{banned && <span className="adm-badge is-locked">Banned</span>}
+											{u.status === "pending" && <span className="adm-badge">Pending</span>}
+										</span>
+										<small>
+											{u.sessions ?? 0} sessions · {u.extensions ?? 0} extensions · last sign-in {timeAgo(u.lastSignInAt)} · joined{" "}
+											{new Date(u.createdAt).toLocaleDateString()}
+										</small>
+									</span>
+									<span className="row-actions">
+										<button type="button" className="adm-btn" onClick={() => onInspect(u.email)}>
+											Inspect Security
+										</button>
+										{!u.isAdmin && (
+											<>
+												<button
+													type="button"
+													className="button"
+													onClick={() => run(
+														`${u.suspended ? "Unsuspended" : "Suspended"} ${u.email}.`,
+														() => api("POST", `/api/admin/users/${email}/suspend`, { suspended: !u.suspended })
+													)}
+												>
+													{u.suspended ? "Unsuspend" : "Suspend"}
+												</button>
+												<button
+													type="button"
+													className="button"
+													onClick={() =>
+														run("", async () => {
+															const r = await api("POST", `/api/admin/users/${email}/reset-password`);
+															setTempPassBanner({ email: u.email, password: r.temporaryPassword });
+														})
+													}
+												>
+													Reset Password
+												</button>
+												<button
+													type="button"
+													className="button"
+													onClick={() => run(
+														`Flagged ${u.email} for re-migration.`,
+														() => api("POST", `/api/admin/users/${email}/force-migrate`)
+													)}
+												>
+													Force Re-Migrate
+												</button>
+												{confirmDelete === u.email ? (
+													<span className="adm-inline-confirm">
+														<button
+															type="button"
+															className="button danger"
+															onClick={() => {
+																setConfirmDelete(null);
+																run(`Deleted ${u.email}.`, () => api("DELETE", `/api/admin/users/${email}`));
+															}}
+														>
+															Confirm Delete
+														</button>
+														<button type="button" className="button" onClick={() => setConfirmDelete(null)}>
+															Cancel
+														</button>
+													</span>
+												) : (
+													<button type="button" className="button danger" onClick={() => setConfirmDelete(u.email)}>
+														Delete
+													</button>
+												)}
+											</>
+										)}
+									</span>
+								</div>
+							);
+						})}
+					</div>
+				)}
+			</section>
 		</div>
 	);
 }
 
-function UsersList({ users, reload }) {
-	const run = (fn) => fn().then(reload).catch((e) => alert(e.message));
+function SecurityInspectorModal({ email, onClose, onActionDone }) {
+	const [info, setInfo] = useState(null);
+	const [error, setError] = useState("");
+	const [notice, setNotice] = useState("");
+	const [busy, setBusy] = useState(false);
+
+	const load = () => {
+		setError("");
+		api("GET", `/api/admin/users/${encodeURIComponent(email)}/security`)
+			.then(setInfo)
+			.catch((e) => setError(e.message));
+	};
+
+	useEffect(() => {
+		load();
+		const onKey = (e) => { if (e.key === "Escape") onClose(); };
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [email]);
+
+	async function runInspectorAction(msg, fn) {
+		if (busy) return;
+		setBusy(true);
+		setError("");
+		setNotice("");
+		try {
+			await fn();
+			setNotice(msg);
+			load();
+			onActionDone?.();
+		} catch (e) {
+			setError(e.message);
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	const user = info?.user || info || {};
+	const devices = Array.isArray(info?.devices) ? info.devices : [];
+	const sessions = Array.isArray(info?.sessions) ? info.sessions : [];
+	const securityLog = Array.isArray(info?.securityLog) ? info.securityLog : [];
+	const legacy = isUserLegacy(user);
+	const locked = isUserLocked(user);
+	const encoded = encodeURIComponent(email);
+
 	return (
-		<section className="internal-section">
-			<h2>Users ({users.length})</h2>
-			{users.map((u) => {
-				const email = encodeURIComponent(u.email);
-				const status = [u.isAdmin ? "Admin" : null, u.status === "pending" ? "Pending approval" : null, u.suspended ? "Suspended" : null].filter(Boolean).join(" · ") || "Active";
-				return (
-					<div key={u.email} className="list-row admin-row">
-						<span className="what">
-							<span>{u.email}</span>
-							<small>
-								{status} · {u.sessions} sessions · {u.extensions} extensions · last sign-in {timeAgo(u.lastSignInAt)} · joined{" "}
-								{new Date(u.createdAt).toLocaleDateString()}
-							</small>
-						</span>
-						{!u.isAdmin && (
-							<span className="row-actions">
-								<button className="button" onClick={() => run(() => api("POST", `/api/admin/users/${email}/suspend`, { suspended: !u.suspended }))}>
-									{u.suspended ? "Unsuspend" : "Suspend"}
-								</button>
-								<button
-									className="button"
-									onClick={() =>
-										run(async () => {
-											if (!confirm(`Reset the password for ${u.email}? They will be signed out everywhere.`)) return;
-											const r = await api("POST", `/api/admin/users/${email}/reset-password`);
-											alert(`Temporary password for ${u.email}: ${r.temporaryPassword}\n\nShare it privately. It is shown only once.`);
-										})
-									}
-								>
-									Reset password
-								</button>
-								<button className="button" onClick={() => run(() => api("POST", `/api/admin/users/${email}/sign-out`))}>
-									Sign out everywhere
-								</button>
-								<button
-									className="button danger"
-									onClick={() => run(() => api("DELETE", `/api/admin/users/${email}`))}
-								>
-									Delete
-								</button>
-							</span>
-						)}
+		<div className="adm-modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+			<div className="adm-modal" role="dialog" aria-modal="true" aria-label={`Security Inspector for ${email}`}>
+				<div className="adm-modal-head">
+					<div>
+						<div className="adm-row-title">
+							<h2>Security Inspector: {email}</h2>
+							{info && (
+								<>
+									<span className={"adm-badge " + (legacy ? "is-legacy" : "is-v2")}>
+										{legacy ? "Legacy v1" : "v2 Secured"}
+									</span>
+									{locked && <span className="adm-badge is-locked">Locked</span>}
+								</>
+							)}
+						</div>
+						<p className="adm-muted-sm">Devices, active sessions, and security event history</p>
 					</div>
-				);
-			})}
-		</section>
+					<button type="button" className="adm-btn" onClick={onClose}>Close</button>
+				</div>
+
+				{error && <div className="adm-banner is-error">{error}</div>}
+				{notice && <div className="adm-banner is-ok">{notice}</div>}
+				{!info && !error && <p className="empty-note">Loading security profile…</p>}
+
+				{info && (
+					<div className="adm-modal-body">
+						<div className="adm-inspector-stats">
+							<div className="adm-inspector-stat">
+								<small>Recovery Codes</small>
+								<strong>{user.recoveryCodesRemaining ?? info.recoveryCodesRemaining ?? "—"}</strong>
+							</div>
+							<div className="adm-inspector-stat">
+								<small>Devices (Trusted)</small>
+								<strong>{devices.length} ({devices.filter((d) => d.trusted).length})</strong>
+							</div>
+							<div className="adm-inspector-stat">
+								<small>Active Sessions</small>
+								<strong>{sessions.length}</strong>
+							</div>
+							<div className="adm-inspector-stat">
+								<small>Last Sign-In</small>
+								<strong>{user.lastSignInAt ? timeAgo(user.lastSignInAt) : "Never"}</strong>
+							</div>
+						</div>
+
+						<div className="adm-inspector-actions">
+							{locked && (
+								<button
+									type="button"
+									className="button"
+									disabled={busy}
+									onClick={() => runInspectorAction("Account unlocked.", () => api("POST", `/api/admin/users/${encoded}/unlock`))}
+								>
+									Unlock Account
+								</button>
+							)}
+							<button
+								type="button"
+								className="button"
+								disabled={busy}
+								onClick={() => runInspectorAction("All sessions revoked.", () => api("POST", `/api/admin/users/${encoded}/revoke-sessions`))}
+							>
+								Revoke Sessions
+							</button>
+							{!user.isAdmin && (
+								<button
+									type="button"
+									className="button"
+									disabled={busy}
+									onClick={() => runInspectorAction("Flagged for re-migration.", () => api("POST", `/api/admin/users/${encoded}/force-migrate`))}
+								>
+									Force Re-Migrate
+								</button>
+							)}
+						</div>
+
+						<div className="adm-inspector-section">
+							<h3>Devices ({devices.length})</h3>
+							{devices.length === 0 ? (
+								<p className="empty-note">No devices recorded.</p>
+							) : (
+								<div className="adm-inspector-list">
+									{devices.map((d, idx) => (
+										<div key={d.id || idx} className="adm-inspector-row">
+											<div>
+												<strong>{d.label || formatDevice(d.ua || d.device || d.userAgent)}</strong>
+												{d.label && <span className="adm-muted-sm"> · {formatDevice(d.ua || d.device || d.userAgent)}</span>}
+												<div className="adm-muted-sm">
+													{d.lastSeen ? `Last seen ${timeAgo(d.lastSeen)}` : "Seen recently"}
+												</div>
+											</div>
+											<span className={"adm-badge " + (d.trusted ? "is-v2" : "is-legacy")}>
+												{d.trusted ? "Trusted" : "Untrusted"}
+											</span>
+										</div>
+									))}
+								</div>
+							)}
+						</div>
+
+						<div className="adm-inspector-section">
+							<h3>Active Sessions ({sessions.length})</h3>
+							{sessions.length === 0 ? (
+								<p className="empty-note">No active sessions.</p>
+							) : (
+								<div className="adm-inspector-list">
+									{sessions.map((s, idx) => (
+										<div key={s.id || idx} className="adm-inspector-row">
+											<div>
+												<strong>{formatDevice(s.device || s.ua)}</strong>
+												<div className="adm-muted-sm">
+													Last active {timeAgo(s.lastSeen)} · Created {s.createdAt ? new Date(s.createdAt).toLocaleString() : "—"}
+												</div>
+											</div>
+										</div>
+									))}
+								</div>
+							)}
+						</div>
+
+						<div className="adm-inspector-section">
+							<h3>Security Log ({securityLog.length})</h3>
+							{securityLog.length === 0 ? (
+								<p className="empty-note">No security events recorded.</p>
+							) : (
+								<div className="adm-inspector-list">
+									{securityLog.map((ev, idx) => (
+										<div key={ev.id || idx} className="adm-inspector-row">
+											<div>
+												<strong>{formatEventLabel(ev.action || ev.type || ev.event)}</strong>
+												{ev.detail && <span className="adm-muted-sm"> · {ev.detail}</span>}
+												{ev.ip && <span className="adm-muted-sm"> · IP {ev.ip}</span>}
+											</div>
+											<small className="adm-muted-sm">{timeAgo(ev.at || ev.timestamp)}</small>
+										</div>
+									))}
+								</div>
+							)}
+						</div>
+					</div>
+				)}
+			</div>
+		</div>
+	);
+}
+
+function Broadcasts() {
+	const [targetMode, setTargetMode] = useState("all");
+	const [targetUser, setTargetUser] = useState("");
+	const [title, setTitle] = useState("");
+	const [type, setType] = useState("info");
+	const [message, setMessage] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [status, setStatus] = useState("");
+	const [error, setError] = useState("");
+	const [sentLog, setSentLog] = useState([]);
+
+	async function sendBroadcast(e) {
+		e.preventDefault();
+		if (busy || !message.trim()) return;
+		if (targetMode === "user" && !targetUser.trim()) {
+			return setError("Please enter a target username.");
+		}
+		setBusy(true);
+		setStatus("");
+		setError("");
+		try {
+			const payload = {
+				target: targetMode === "all" ? "all" : targetUser.trim(),
+				username: targetMode === "user" ? targetUser.trim() : undefined,
+				title: title.trim() || undefined,
+				type,
+				message: message.trim(),
+			};
+			await api("POST", "/api/admin/broadcast", payload);
+			setSentLog((prev) => [{
+				id: Date.now(),
+				target: targetMode === "all" ? "All users" : `@${targetUser.trim()}`,
+				title: title.trim(),
+				type,
+				message: message.trim(),
+				at: Date.now(),
+			}, ...prev]);
+			setMessage("");
+			setTitle("");
+			setStatus(`Broadcast sent to ${targetMode === "all" ? "all users" : targetUser.trim()}.`);
+		} catch (err) {
+			setError(err.message);
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	return (
+		<div className="adm-stack">
+			<section className="adm-card">
+				<div className="adm-card-head">
+					<div>
+						<h2>Send System Broadcast</h2>
+						<span className="adm-muted-sm">Deliver an instant notice to all online users or a specific account</span>
+					</div>
+				</div>
+
+				{status && <div className="adm-banner is-ok">{status}</div>}
+				{error && <div className="adm-banner is-error">{error}</div>}
+
+				<form className="adm-form" onSubmit={sendBroadcast}>
+					<div className="adm-form-row">
+						<div className="adm-field">
+							<label>Audience</label>
+							<div className="adm-filter-pills">
+								<button
+									type="button"
+									className={"adm-pill-btn" + (targetMode === "all" ? " active" : "")}
+									onClick={() => setTargetMode("all")}
+								>
+									All Users
+								</button>
+								<button
+									type="button"
+									className={"adm-pill-btn" + (targetMode === "user" ? " active" : "")}
+									onClick={() => setTargetMode("user")}
+								>
+									Specific Username
+								</button>
+							</div>
+						</div>
+
+						<div className="adm-field">
+							<label htmlFor="bc-type">Notice Level</label>
+							<select id="bc-type" value={type} onChange={(e) => setType(e.target.value)}>
+								<option value="info">Info / Announcement</option>
+								<option value="warning">Warning</option>
+								<option value="urgent">Urgent Alert</option>
+							</select>
+						</div>
+					</div>
+
+					{targetMode === "user" && (
+						<div className="adm-field">
+							<label htmlFor="bc-user">Target Username</label>
+							<input
+								id="bc-user"
+								type="text"
+								placeholder="e.g. alex123"
+								value={targetUser}
+								onChange={(e) => setTargetUser(e.target.value)}
+								required
+							/>
+						</div>
+					)}
+
+					<div className="adm-field">
+						<label htmlFor="bc-title">Title (optional)</label>
+						<input
+							id="bc-title"
+							type="text"
+							placeholder="System Notice"
+							maxLength={100}
+							value={title}
+							onChange={(e) => setTitle(e.target.value)}
+						/>
+					</div>
+
+					<div className="adm-field">
+						<label htmlFor="bc-msg">Message</label>
+						<textarea
+							id="bc-msg"
+							rows={3}
+							placeholder="Write your announcement or notice…"
+							maxLength={1000}
+							value={message}
+							onChange={(e) => setMessage(e.target.value)}
+							required
+						/>
+					</div>
+
+					<div className="row save-row" style={{ marginBottom: 0 }}>
+						<span />
+						<button type="submit" className="primary" disabled={busy || !message.trim()}>
+							{busy ? "Sending…" : "Send Broadcast"}
+						</button>
+					</div>
+				</form>
+			</section>
+
+			{sentLog.length > 0 && (
+				<section className="adm-card">
+					<div className="adm-card-head">
+						<h2>Sent This Session ({sentLog.length})</h2>
+					</div>
+					<div className="adm-list">
+						{sentLog.map((item) => (
+							<div key={item.id} className="list-row admin-row">
+								<span className="what">
+									<span className="adm-row-title">
+										<strong>{item.title || "System Notice"}</strong>
+										<span className="adm-badge">{item.target}</span>
+										<span className="adm-badge">{item.type}</span>
+									</span>
+									<small>{item.message} · {timeAgo(item.at)}</small>
+								</span>
+							</div>
+						))}
+					</div>
+				</section>
+			)}
+		</div>
 	);
 }
 
 function Extensions({ list, reload }) {
+	const [confirmId, setConfirmId] = useState(null);
 	return (
-		<section className="internal-section">
-			<h2>Extensions ({list.length})</h2>
+		<section className="adm-card">
+			<div className="adm-card-head">
+				<h2>Extensions ({list.length})</h2>
+			</div>
 			{list.length === 0 && <p className="empty-note">No extensions published yet.</p>}
-			{list.map((ext) => (
-				<div key={ext.id} className="list-row admin-row">
-					<span className="what">
-						<span>
-							{ext.name} v{ext.version}
+			<div className="adm-list">
+				{list.map((ext) => (
+					<div key={ext.id} className="list-row admin-row">
+						<span className="what">
+							<span>{ext.name} v{ext.version}</span>
+							<small>
+								by {ext.author} · runs on {(ext.matches || []).join(", ")} · {ext.openReports} open reports
+							</small>
 						</span>
-						<small>
-							by {ext.author} · runs on {ext.matches.join(", ")} · {ext.openReports} open reports
-						</small>
-					</span>
-					<span className="row-actions">
-						<button
-							className="button danger"
-							onClick={() => {
-								if (!confirm(`Delete "${ext.name}" for everyone?`)) return;
-								api("DELETE", `/api/extensions/${ext.id}`).then(reload).catch((e) => alert(e.message));
-							}}
-						>
-							Delete
-						</button>
-					</span>
-				</div>
-			))}
+						<span className="row-actions">
+							{confirmId === ext.id ? (
+								<span className="adm-inline-confirm">
+									<button
+										type="button"
+										className="button danger"
+										onClick={() => {
+											setConfirmId(null);
+											api("DELETE", `/api/extensions/${ext.id}`).then(reload).catch((e) => alert(e.message));
+										}}
+									>
+										Confirm Delete
+									</button>
+									<button type="button" className="button" onClick={() => setConfirmId(null)}>Cancel</button>
+								</span>
+							) : (
+								<button type="button" className="button danger" onClick={() => setConfirmId(ext.id)}>Delete</button>
+							)}
+						</span>
+					</div>
+				))}
+			</div>
 		</section>
 	);
 }
 
 function Reports({ list, reload }) {
 	return (
-		<section className="internal-section">
-			<h2>Reports ({list.length})</h2>
+		<section className="adm-card">
+			<div className="adm-card-head">
+				<h2>Reports ({list.length})</h2>
+			</div>
 			{list.length === 0 && <p className="empty-note">No reports.</p>}
-			{list.map((r) => (
-				<div key={r.id} className="list-row admin-row">
-					<span className="what">
-						<span>
-							{r.extensionName} · {r.status}
+			<div className="adm-list">
+				{list.map((r) => (
+					<div key={r.id} className="list-row admin-row">
+						<span className="what">
+							<span className="adm-row-title">
+								<strong>{r.extensionName}</strong>
+								<span className={"adm-badge " + (r.status === "open" ? "is-locked" : "is-v2")}>{r.status}</span>
+							</span>
+							<small>
+								"{r.reason}" · reported by {r.reporter} · {timeAgo(r.createdAt)}
+							</small>
 						</span>
-						<small>
-							"{r.reason}" · reported by {r.reporter} · {timeAgo(r.createdAt)}
-						</small>
-					</span>
-					{r.status === "open" && (
-						<span className="row-actions">
-							<button className="button" onClick={() => api("POST", `/api/admin/reports/${r.id}/dismiss`).then(reload).catch((e) => alert(e.message))}>
-								Dismiss
-							</button>
-							<button
-								className="button danger"
-								onClick={() => {
-									if (!confirm(`Remove "${r.extensionName}" for everyone?`)) return;
-									api("POST", `/api/admin/reports/${r.id}/remove`).then(reload).catch((e) => alert(e.message));
-								}}
-							>
-								Remove extension
-							</button>
-						</span>
-					)}
-				</div>
-			))}
+						{r.status === "open" && (
+							<span className="row-actions">
+								<button type="button" className="button" onClick={() => api("POST", `/api/admin/reports/${r.id}/dismiss`).then(reload).catch((e) => alert(e.message))}>
+									Dismiss
+								</button>
+								<button
+									type="button"
+									className="button danger"
+									onClick={() => {
+										if (!confirm(`Remove "${r.extensionName}" for everyone?`)) return;
+										api("POST", `/api/admin/reports/${r.id}/remove`).then(reload).catch((e) => alert(e.message));
+									}}
+								>
+									Remove extension
+								</button>
+							</span>
+						)}
+					</div>
+				))}
+			</div>
 		</section>
 	);
 }
 
 function Feedback({ list, reload }) {
 	return (
-		<section className="internal-section">
-			<h2>Feedback ({list.length})</h2>
+		<section className="adm-card">
+			<div className="adm-card-head">
+				<h2>Feedback ({list.length})</h2>
+			</div>
 			{list.length === 0 && <p className="empty-note">No feedback yet.</p>}
-			{list.map((item) => (
-				<div key={item.id} className="list-row admin-row">
-					<span className="what">
-						<span>{item.message}</span>
-						<small>
-							{item.from} · {timeAgo(item.createdAt)}
-						</small>
-					</span>
-					<span className="row-actions">
-						<button className="button danger" onClick={() => api("DELETE", `/api/admin/feedback/${item.id}`).then(reload).catch((e) => alert(e.message))}>
-							Delete
-						</button>
-					</span>
-				</div>
-			))}
+			<div className="adm-list">
+				{list.map((item) => (
+					<div key={item.id} className="list-row admin-row">
+						<span className="what">
+							<span>{item.message}</span>
+							<small>{item.from} · {timeAgo(item.createdAt)}</small>
+						</span>
+						<span className="row-actions">
+							<button type="button" className="button danger" onClick={() => api("DELETE", `/api/admin/feedback/${item.id}`).then(reload).catch((e) => alert(e.message))}>
+								Delete
+							</button>
+						</span>
+					</div>
+				))}
+			</div>
 		</section>
 	);
 }
@@ -315,11 +1289,10 @@ function toLocalInput(ms) {
 
 // Sign-up rules, invite codes, maintenance mode and the banner text.
 function Settings({ config, reload }) {
-	const [mode, setMode] = useState(config.signupMode);
-	const [maintenance, setMaintenance] = useState(config.maintenance);
-	// Expected return time, shown to people on the maintenance screen. Stored as a timestamp.
+	const [mode, setMode] = useState(config.signupMode || "open");
+	const [maintenance, setMaintenance] = useState(!!config.maintenance);
 	const [until, setUntil] = useState(config.maintenanceUntil ? toLocalInput(config.maintenanceUntil) : "");
-	const [announcement, setAnnouncement] = useState(config.announcement);
+	const [announcement, setAnnouncement] = useState(config.announcement || "");
 	const [loginLimit, setLoginLimit] = useState(config.limits?.loginPer15Min ?? 30);
 	const [status, setStatus] = useState("");
 	const invites = config.invites ?? [];
@@ -365,9 +1338,9 @@ function Settings({ config, reload }) {
 	}
 
 	return (
-		<div>
-			<section className="internal-section">
-				<h2>Sign-ups and access</h2>
+		<div className="adm-stack">
+			<section className="adm-card">
+				<div className="adm-card-head"><h2>Sign-ups and access</h2></div>
 				<div className="setting">
 					<div className="label">Sign-up mode</div>
 					<select value={mode} onChange={(e) => setMode(e.target.value)}>
@@ -384,41 +1357,42 @@ function Settings({ config, reload }) {
 					<input type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
 				</div>
 			</section>
-			<section className="internal-section">
-				<h2>Invite codes</h2>
-				<div className="setting">
-					<div className="label">Create a code</div>
-					<button className="button" onClick={createInvite}>New invite code</button>
+
+			<section className="adm-card">
+				<div className="adm-card-head">
+					<h2>Invite codes</h2>
+					<button type="button" className="button" onClick={createInvite}>New invite code</button>
 				</div>
 				{invites.length === 0 && <p className="empty-note">No invite codes yet. In invite-only mode, people need a code to create an account.</p>}
-				{invites.map((inv) => (
-					<div key={inv.code} className="list-row admin-row">
-						<span className="what">
-							<span>{inv.code}</span>
-							<small>{inv.usedBy ? "Used by " + inv.usedBy : "Unused"}</small>
-						</span>
-						<span className="row-actions">
-							<button className="button danger" onClick={() => deleteInvite(inv.code)}>Delete</button>
-						</span>
-					</div>
-				))}
+				<div className="adm-list">
+					{invites.map((inv) => (
+						<div key={inv.code} className="list-row admin-row">
+							<span className="what">
+								<span>{inv.code}</span>
+								<small>{inv.usedBy ? "Used by " + inv.usedBy : "Unused"}</small>
+							</span>
+							<span className="row-actions">
+								<button type="button" className="button danger" onClick={() => deleteInvite(inv.code)}>Delete</button>
+							</span>
+						</div>
+					))}
+				</div>
 			</section>
-			<section className="internal-section">
-				<h2>Limits</h2>
+
+			<section className="adm-card">
+				<div className="adm-card-head"><h2>Limits &amp; Announcement</h2></div>
 				<div className="setting">
 					<div className="label">Sign-in attempts per network, every 15 minutes</div>
 					<input type="number" min={5} max={1000} value={loginLimit} onChange={(e) => setLoginLimit(e.target.value)} />
 				</div>
-			</section>
-			<section className="internal-section">
-				<h2>Announcement</h2>
 				<div className="setting">
 					<div className="label">Banner message</div>
 					<textarea rows={2} value={announcement} onChange={(e) => setAnnouncement(e.target.value)} placeholder="Leave empty to hide the banner" />
 				</div>
 			</section>
-			<section className="internal-section">
-				<h2>Chat Management / Manual Purge</h2>
+
+			<section className="adm-card">
+				<div className="adm-card-head"><h2>Chat Management / Manual Purge</h2></div>
 				<div className="setting">
 					<div className="label">Manually clear chat history</div>
 					<span className="row-actions">
@@ -434,9 +1408,10 @@ function Settings({ config, reload }) {
 					</span>
 				</div>
 			</section>
+
 			<div className="row save-row">
 				<span className="muted">{status}</span>
-				<button className="primary" onClick={save}>Save settings</button>
+				<button type="button" className="primary" onClick={save}>Save settings</button>
 			</div>
 		</div>
 	);
@@ -444,39 +1419,47 @@ function Settings({ config, reload }) {
 
 function Audit({ entries }) {
 	return (
-		<section className="internal-section">
-			<h2>Recent activity</h2>
+		<section className="adm-card">
+			<div className="adm-card-head">
+				<h2>Recent activity ({entries.length})</h2>
+			</div>
 			{entries.length === 0 && <p className="empty-note">Nothing logged yet.</p>}
-			{entries.map((e, i) => (
-				<div key={i} className="list-row">
-					<span className="when">{new Date(e.at).toLocaleString()}</span>
-					<span className="what">
-						<span>{e.action}</span>
-						<small>
-							{e.actor}
-							{e.target ? " to " + e.target : ""}
-						</small>
-					</span>
-				</div>
-			))}
+			<div className="adm-list">
+				{entries.map((e, i) => (
+					<div key={i} className="list-row">
+						<span className="when">{new Date(e.at).toLocaleString()}</span>
+						<span className="what">
+							<span>{e.action}</span>
+							<small>
+								{e.actor}
+								{e.target ? " to " + e.target : ""}
+							</small>
+						</span>
+					</div>
+				))}
+			</div>
 		</section>
 	);
 }
 
 function Errors({ errors }) {
 	return (
-		<section className="internal-section">
-			<h2>Server errors ({errors.length})</h2>
+		<section className="adm-card">
+			<div className="adm-card-head">
+				<h2>Server errors ({errors.length})</h2>
+			</div>
 			{errors.length === 0 && <p className="empty-note">No errors logged since the server started.</p>}
-			{errors.map((e, i) => (
-				<div key={i} className="list-row">
-					<span className="when">{new Date(e.at).toLocaleString()}</span>
-					<span className="what">
-						<span>{e.message}</span>
-						<small>{e.where}</small>
-					</span>
-				</div>
-			))}
+			<div className="adm-list">
+				{errors.map((e, i) => (
+					<div key={i} className="list-row">
+						<span className="when">{new Date(e.at).toLocaleString()}</span>
+						<span className="what">
+							<span>{e.message}</span>
+							<small>{e.where}</small>
+						</span>
+					</div>
+				))}
+			</div>
 		</section>
 	);
 }
@@ -488,21 +1471,25 @@ function PendingAccounts({ list, reload }) {
 		api("POST", `/api/admin/users/${encodeURIComponent(email)}/${verb}`).then(reload).catch((e) => alert(e.message));
 	};
 	return (
-		<section className="internal-section">
-			<h2>Waiting for approval ({list.length})</h2>
+		<section className="adm-card">
+			<div className="adm-card-head">
+				<h2>Waiting for approval ({list.length})</h2>
+			</div>
 			{list.length === 0 && <p className="empty-note">Nobody is waiting.</p>}
-			{list.map((p) => (
-				<div key={p.email} className="list-row admin-row">
-					<span className="what">
-						<span>{p.email}</span>
-						<small>Signed up {timeAgo(p.createdAt)}</small>
-					</span>
-					<span className="row-actions">
-						<button className="button" onClick={() => decide(p.email, "approve")}>Approve</button>
-						<button className="button danger" onClick={() => decide(p.email, "reject")}>Reject</button>
-					</span>
-				</div>
-			))}
+			<div className="adm-list">
+				{list.map((p) => (
+					<div key={p.email} className="list-row admin-row">
+						<span className="what">
+							<span>{p.email}</span>
+							<small>Signed up {timeAgo(p.createdAt)}</small>
+						</span>
+						<span className="row-actions">
+							<button type="button" className="button" onClick={() => decide(p.email, "approve")}>Approve</button>
+							<button type="button" className="button danger" onClick={() => decide(p.email, "reject")}>Reject</button>
+						</span>
+					</div>
+				))}
+			</div>
 		</section>
 	);
 }
@@ -533,11 +1520,13 @@ function AdminContacts({ list, reload }) {
 
 	return (
 		<div className="contact-admin">
-			<section className="internal-section">
-				<h2>Contact messages ({list.length})</h2>
+			<section className="adm-card">
+				<div className="adm-card-head">
+					<h2>Contact messages ({list.length})</h2>
+				</div>
 				{list.length === 0 && <p className="empty-note">No messages yet.</p>}
 				{list.map((t) => (
-					<button key={t.id} className={"contact-row" + (t.unreadForAdmin ? " unread" : "") + (openId === t.id ? " active" : "")} onClick={() => open(t)}>
+					<button key={t.id} type="button" className={"contact-row" + (t.unreadForAdmin ? " unread" : "") + (openId === t.id ? " active" : "")} onClick={() => open(t)}>
 						<span className="what">
 							<span>{t.subject || "Conversation"} · {t.user}</span>
 							<small>
@@ -551,8 +1540,10 @@ function AdminContacts({ list, reload }) {
 			</section>
 
 			{current && (
-				<section className="internal-section">
-					<h2>{current.subject || "Conversation"} with {current.user}</h2>
+				<section className="adm-card">
+					<div className="adm-card-head">
+						<h2>{current.subject || "Conversation"} with {current.user}</h2>
+					</div>
 					<div className="contact-body">
 						{current.messages.map((m, i) => (
 							<div key={i} className={"bubble " + (m.from === "admin" ? "from-me" : "from-admin")}>
@@ -563,11 +1554,11 @@ function AdminContacts({ list, reload }) {
 						{error && <p className="error">{error}</p>}
 						<div className="reply-row">
 							<textarea rows={3} placeholder="Reply to this user" value={reply} onChange={(e) => setReply(e.target.value)} maxLength={2000} />
-							<button className="button" disabled={!reply.trim()} onClick={send}>Send reply</button>
+							<button type="button" className="button" disabled={!reply.trim()} onClick={send}>Send reply</button>
 						</div>
 						<div className="row-actions">
 							{current.status !== "closed" && (
-								<button className="button danger" onClick={() => api("POST", `/api/admin/contacts/${current.id}/close`).then(reload).catch((e) => setError(e.message))}>
+								<button type="button" className="button danger" onClick={() => api("POST", `/api/admin/contacts/${current.id}/close`).then(reload).catch((e) => setError(e.message))}>
 									Close conversation
 								</button>
 							)}

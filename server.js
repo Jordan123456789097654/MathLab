@@ -581,15 +581,84 @@ function renameUserAccount(oldName, newName) {
 }
 
 // Passwords are stored as salted scrypt hashes, never in plain text.
+const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 };
+const COMMON_PASSWORDS = new Set([
+	"password",
+	"password1",
+	"password123",
+	"12345678",
+	"123456789",
+	"qwerty123",
+	"admin123",
+	"letmein1",
+	"welcome1",
+	"iloveyou1",
+]);
+
 function hashPassword(password) {
 	const salt = crypto.randomBytes(16).toString("hex");
-	return { salt, hash: crypto.scryptSync(password, salt, 64).toString("hex") };
+	const hash = crypto.scryptSync(password, salt, 64, SCRYPT_PARAMS).toString("hex");
+	return { v: 2, ...SCRYPT_PARAMS, salt, hash };
 }
 
 function checkPassword(password, record) {
-	if (!record || !record.salt || !record.hash) return false;
-	const hash = crypto.scryptSync(password, record.salt, 64).toString("hex");
+	if (typeof password !== "string" || !record || !record.salt || !record.hash) return false;
+	const opts = record.v === 2
+		? { N: Number(record.N) || 16384, r: Number(record.r) || 8, p: Number(record.p) || 1 }
+		: SCRYPT_PARAMS;
+	const hash = crypto.scryptSync(password, record.salt, 64, opts).toString("hex");
 	return safeEqual(hash, record.hash);
+}
+
+function validatePasswordStrength(password, username = "") {
+	if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+		return { ok: false, error: "Passwords must be 8 to 128 characters." };
+	}
+	if (!/[a-zA-Z]/.test(password) || !/(\d|[^a-zA-Z0-9\s])/.test(password)) {
+		return { ok: false, error: "Password must include at least one letter and one number or symbol." };
+	}
+	const lower = password.toLowerCase();
+	if (COMMON_PASSWORDS.has(lower)) {
+		return { ok: false, error: "That password is too common. Choose a stronger password." };
+	}
+	const userLower = String(username || "").trim().toLowerCase();
+	if (userLower.length >= 3 && lower.includes(userLower)) {
+		return { ok: false, error: "Password cannot contain your username." };
+	}
+	return { ok: true };
+}
+
+function appendSecurityLog(user, event, detail = "", ip = "") {
+	if (!user) return;
+	user.securityLog ??= [];
+	user.securityLog.unshift({
+		id: crypto.randomBytes(6).toString("hex"),
+		event,
+		detail: String(detail || "").slice(0, 160),
+		ip: String(ip || "").slice(0, 64),
+		at: Date.now(),
+	});
+	if (user.securityLog.length > 30) user.securityLog.length = 30;
+}
+
+const RECOVERY_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+function normalizeRecoveryCode(code) {
+	return String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function generateRecoveryCodes(count = 8) {
+	const plaintext = [];
+	const hashed = [];
+	for (let i = 0; i < count; i++) {
+		let raw = "";
+		for (let j = 0; j < 8; j++) {
+			raw += RECOVERY_CODE_ALPHABET[crypto.randomInt(0, RECOVERY_CODE_ALPHABET.length)];
+		}
+		const formatted = `${raw.slice(0, 4)}-${raw.slice(4)}`;
+		plaintext.push(formatted);
+		hashed.push({ hash: sha256(raw), usedAt: null });
+	}
+	return { plaintext, hashed };
 }
 
 function randomPassword() {
@@ -617,6 +686,7 @@ function startSession(name, req, remember = true) {
 		lastSeen: now,
 		expires: now + SESSION_TTL_MS,
 		device: describeDevice(req.headers["user-agent"]),
+		ua: String(req.headers["user-agent"] || "").slice(0, 160),
 		ip: clientIp(req),
 	};
 	const maxAge = remember ? `; Max-Age=${SESSION_TTL_MS / 1000}` : "";
@@ -900,8 +970,8 @@ async function handleApi(req, res, pathname) {
 	}
 
 	pruneExpired();
-	const OPEN_ROUTES = ["/api/config", "/api/auth/login", "/api/auth/signup", "/api/contact", "/api/favicon"];
-	const MUST_CHANGE_ROUTES = ["/api/me", "/api/auth/password", "/api/auth/username", "/api/auth/logout"];
+	const OPEN_ROUTES = ["/api/config", "/api/auth/login", "/api/auth/signup", "/api/auth/recover", "/api/contact", "/api/favicon"];
+	const MUST_CHANGE_ROUTES = ["/api/me", "/api/auth/password", "/api/auth/username", "/api/auth/logout", "/api/auth/migrate", "/api/auth/recovery-codes/regenerate", "/api/auth/recovery-codes", "/api/auth/profile"];
 	const PENDING_ROUTES = [/^\/api\/contact(\/.*)?$/, /^\/api\/me$/, /^\/api\/auth\/logout$/, /^\/api\/auth\/password$/, /^\/api\/sessions(\/.*)?$/, /^\/api\/account$/];
 	const gate = OPEN_ROUTES.includes(pathname) ? null : sessionFor(req);
 	if (!OPEN_ROUTES.includes(pathname)) {
@@ -912,6 +982,9 @@ async function handleApi(req, res, pathname) {
 		}
 		if ((db.users[gate.email]?.mustChangeUsername || isImpersonatingUsername(gate.email)) && !MUST_CHANGE_ROUTES.includes(pathname)) {
 			return sendJson(res, 403, { error: "This username is reserved. Choose a new username first.", mustChangeUsername: true });
+		}
+		if ((db.users[gate.email]?.accountVersion || 1) < 2 && !MUST_CHANGE_ROUTES.includes(pathname)) {
+			return sendJson(res, 403, { error: "Your legacy account must be migrated before continuing.", needsMigration: true });
 		}
 		if (db.users[gate.email]?.banned) {
 			return sendJson(res, 403, { error: "This account has been banned.", banned: true });
@@ -1028,7 +1101,8 @@ async function handleApi(req, res, pathname) {
 			return sendJson(res, 403, { error: "That username is reserved and cannot be used." });
 		}
 		const password = typeof body?.password === "string" ? body.password : "";
-		if (password.length < 8 || password.length > 128) return sendJson(res, 400, { error: "Passwords must be 8 to 128 characters." });
+		const pwCheck = validatePasswordStrength(password, name);
+		if (!pwCheck.ok) return sendJson(res, 400, { error: pwCheck.error });
 		if (db.users[name]) return sendJson(res, 409, { error: "That username is already taken." });
 		// Admin usernames are reserved. Their accounts are created with tools/set-password.mjs --admin.
 		if (ADMIN_EMAILS.includes(name)) return sendJson(res, 409, { error: "That username is already taken." });
@@ -1041,12 +1115,34 @@ async function handleApi(req, res, pathname) {
 		}
 
 		const now = Date.now();
-		db.users[name] = { email: name, createdAt: now, lastSignInAt: now, state: null, password: hashPassword(password), status: "approved" };
+		const { plaintext: recoveryCodes, hashed: hashedRecoveryCodes } = generateRecoveryCodes(8);
+		db.users[name] = {
+			email: name,
+			createdAt: now,
+			migratedAt: now,
+			lastSignInAt: now,
+			state: null,
+			password: hashPassword(password),
+			status: "approved",
+			accountVersion: 2,
+			recoveryCodes: hashedRecoveryCodes,
+			securityLog: [],
+		};
+		appendSecurityLog(db.users[name], "account-created", "Account created", ip);
 		if (invite) invite.usedBy = name;
 		db.signIns.push(now);
 		audit(name, "account-created", ip);
 		saveDb();
-		return sendJson(res, 201, { email: name, username: name, isAdmin: isAdminAccount(name), status: accessOf(name) }, { "Set-Cookie": startSession(name, req) });
+		return sendJson(res, 201, {
+			email: name,
+			username: name,
+			isAdmin: isAdminAccount(name),
+			status: accessOf(name),
+			accountVersion: 2,
+			isLegacy: false,
+			needsMigration: false,
+			recoveryCodes,
+		}, { "Set-Cookie": startSession(name, req) });
 	}
 
 	if (req.method === "POST" && pathname === "/api/auth/login") {
@@ -1060,7 +1156,22 @@ async function handleApi(req, res, pathname) {
 			return sendJson(res, 429, { error: "Too many attempts for this account. Try again in 15 minutes." });
 		}
 		const user = db.users[name];
+		if (user && user.lockedUntil && user.lockedUntil > Date.now()) {
+			const mins = Math.max(1, Math.ceil((user.lockedUntil - Date.now()) / 60000));
+			return sendJson(res, 429, { error: `Too many failed sign-in attempts. Account locked for ${mins} more minute${mins === 1 ? "" : "s"}.` });
+		}
 		if (!user || !checkPassword(password, user.password)) {
+			if (user) {
+				user.failedLogins = (user.failedLogins || 0) + 1;
+				if (user.failedLogins >= 5) {
+					user.lockedUntil = Date.now() + 15 * 60 * 1000;
+					appendSecurityLog(user, "account-locked", "5 consecutive failed sign-in attempts", ip);
+					saveDb();
+					return sendJson(res, 429, { error: "Too many failed sign-in attempts. Account locked for 15 minutes." });
+				}
+				appendSecurityLog(user, "failed-login", `Attempt ${user.failedLogins} of 5`, ip);
+				saveDb();
+			}
 			return sendJson(res, 401, { error: "Wrong username or password." });
 		}
 		if (user.suspended) return sendJson(res, 403, { error: "This account has been suspended." });
@@ -1069,6 +1180,8 @@ async function handleApi(req, res, pathname) {
 		if (db.config.maintenance && !admin) return sendJson(res, 503, { error: "MathLab is down for maintenance. Try again later." });
 
 		const now = Date.now();
+		user.failedLogins = 0;
+		delete user.lockedUntil;
 		user.lastSignInAt = now;
 		// Devices: each browser gets a random id in a cookie. A sign-in from a device we have not seen before
 		// adds a notice to the account, which the desktop shows as a notification.
@@ -1076,24 +1189,38 @@ async function handleApi(req, res, pathname) {
 		const knownDevice = typeof cookies[DEVICE_COOKIE] === "string" && /^[a-f0-9]{32}$/.test(cookies[DEVICE_COOKIE]);
 		const deviceId = knownDevice ? cookies[DEVICE_COOKIE] : crypto.randomBytes(16).toString("hex");
 		user.devices ??= {};
-		if (!user.devices[deviceId] && Object.keys(user.devices).length > 0) {
+		const existing = user.devices[deviceId];
+		const ua = String(req.headers["user-agent"] || "").slice(0, 120);
+		if (Object.keys(user.devices).length > 0 && !existing?.trusted) {
 			user.notices ??= [];
 			user.notices.unshift({
 				id: crypto.randomBytes(8).toString("hex"),
 				from: "security",
-				text: "New sign-in from a device you have not used before, at " + new Date(now).toISOString().replace("T", " ").slice(0, 16) + " UTC. If this was not you, change your password.",
+				text: "Sign-in from an unrecognized or untrusted device at " + new Date(now).toISOString().replace("T", " ").slice(0, 16) + " UTC. If this was not you, change your password.",
 				at: now,
 			});
 			if (user.notices.length > 100) user.notices.length = 100;
+			appendSecurityLog(user, "untrusted-device-login", ua, ip);
 		}
-		user.devices[deviceId] = { lastSeen: now, ua: String(req.headers["user-agent"] || "").slice(0, 120) };
+		user.devices[deviceId] = {
+			id: deviceId,
+			lastSeen: now,
+			createdAt: existing?.createdAt || now,
+			ua,
+			ip,
+			trusted: !!existing?.trusted,
+			label: existing?.label || "",
+		};
 		const deviceEntries = Object.entries(user.devices).sort((a, b) => b[1].lastSeen - a[1].lastSeen).slice(0, 20);
 		user.devices = Object.fromEntries(deviceEntries);
 		const deviceCookie = DEVICE_COOKIE + "=" + deviceId + "; " + cookieFlags() + "; Max-Age=31536000";
 		db.signIns.push(now);
+		appendSecurityLog(user, "sign-in", describeDevice(req.headers["user-agent"]), ip);
 		audit(name, "sign-in", ip);
 		const mustChangeUsername = user.mustChangeUsername === true || isImpersonatingUsername(name);
 		if (mustChangeUsername) user.mustChangeUsername = true;
+		const accountVersion = user.accountVersion || 1;
+		const isLegacy = accountVersion < 2;
 		saveDb();
 		return sendJson(res, 200, {
 			email: name,
@@ -1102,6 +1229,15 @@ async function handleApi(req, res, pathname) {
 			status: accessOf(name),
 			mustChangePassword: user.mustChangePassword === true,
 			mustChangeUsername,
+			accountVersion,
+			isLegacy,
+			needsMigration: isLegacy,
+			displayName: user.chatV2DisplayName || user.displayName || "",
+			bio: user.bio || "",
+			recoveryEmail: user.recoveryEmail || "",
+			recoveryCodesRemaining: (user.recoveryCodes || []).filter((c) => !c.usedAt).length,
+			createdAt: user.createdAt,
+			migratedAt: user.migratedAt || null,
 		}, { "Set-Cookie": [startSession(name, req, body?.remember !== false), deviceCookie] });
 	}
 
@@ -1144,15 +1280,28 @@ async function handleApi(req, res, pathname) {
 	if (req.method === "GET" && pathname === "/api/me") {
 		const me = sessionFor(req);
 		if (!me) return sendJson(res, 401, { error: "Not signed in." });
-		const mustChangeUsername = db.users[me.email]?.mustChangeUsername === true || isImpersonatingUsername(me.email);
+		const user = db.users[me.email] || {};
+		const mustChangeUsername = user.mustChangeUsername === true || isImpersonatingUsername(me.email);
+		const accountVersion = user.accountVersion || 1;
+		const isLegacy = accountVersion < 2;
 		return sendJson(res, 200, {
 			email: me.email,
 			username: me.email,
 			isAdmin: isAdminAccount(me.email),
 			status: accessOf(me.email),
-			mustChangePassword: db.users[me.email]?.mustChangePassword === true,
+			mustChangePassword: user.mustChangePassword === true,
 			mustChangeUsername,
-			notices: (db.users[me.email]?.notices || []).slice(0, 10),
+			accountVersion,
+			isLegacy,
+			needsMigration: isLegacy,
+			displayName: user.chatV2DisplayName || user.displayName || "",
+			bio: user.bio || "",
+			recoveryEmail: user.recoveryEmail || "",
+			recoveryCodesRemaining: (user.recoveryCodes || []).filter((c) => !c.usedAt).length,
+			createdAt: user.createdAt,
+			migratedAt: user.migratedAt || null,
+			securityLog: (user.securityLog || []).slice(0, 20),
+			notices: (user.notices || []).slice(0, 10),
 		});
 	}
 
@@ -1226,15 +1375,199 @@ async function handleApi(req, res, pathname) {
 			return sendJson(res, 401, { error: "Your current password is wrong." });
 		}
 		const next = typeof body?.next === "string" ? body.next : "";
-		if (next.length < 8 || next.length > 128) return sendJson(res, 400, { error: "New passwords must be 8 to 128 characters." });
+		const pwCheck = validatePasswordStrength(next, session.email);
+		if (!pwCheck.ok) return sendJson(res, 400, { error: pwCheck.error });
 		user.password = hashPassword(next);
 		delete user.mustChangePassword;
 		for (const [key, s] of Object.entries(db.sessions)) {
 			if (s.email === session.email && key !== session.key) delete db.sessions[key];
 		}
+		appendSecurityLog(user, "password-changed", "Password updated", ip);
 		audit(session.email, "password-changed", "");
 		saveDb();
 		return sendJson(res, 200, { ok: true });
+	}
+
+	if (req.method === "POST" && pathname === "/api/auth/migrate") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		if (rateLimited("migrate:" + session.email, 10, 15 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many migration attempts. Try again later." });
+		}
+		const user = db.users[session.email];
+		if (!user) return sendJson(res, 404, { error: "Account not found." });
+		const currentPassword = typeof body?.currentPassword === "string" ? body.currentPassword : "";
+		if (!checkPassword(currentPassword, user.password)) {
+			return sendJson(res, 401, { error: "Your current password is wrong." });
+		}
+
+		const oldName = session.email;
+		let finalName = oldName;
+		const requestedName = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
+		if (requestedName && requestedName !== oldName) {
+			const nextName = normalizeUsername(requestedName);
+			if (!nextName) return sendJson(res, 400, { error: "Usernames are 3 to 20 characters: letters, numbers and underscores." });
+			if (isImpersonatingUsername(nextName) || ADMIN_EMAILS.includes(nextName)) {
+				return sendJson(res, 403, { error: "That username is reserved. Please pick a different username." });
+			}
+			if (db.users[nextName]) {
+				return sendJson(res, 409, { error: "That username is already taken." });
+			}
+			finalName = nextName;
+		}
+		if (isImpersonatingUsername(finalName)) {
+			return sendJson(res, 403, { error: "This username is reserved. Choose a non-impersonating username." });
+		}
+
+		const nextPassword = typeof body?.nextPassword === "string" ? body.nextPassword : "";
+		const pwCheck = validatePasswordStrength(nextPassword, finalName);
+		if (!pwCheck.ok) return sendJson(res, 400, { error: pwCheck.error });
+
+		let displayName;
+		if (body?.displayName !== undefined) {
+			displayName = String(body.displayName || "").trim().slice(0, 32);
+		}
+		let recoveryEmail;
+		if (body?.recoveryEmail !== undefined) {
+			recoveryEmail = String(body.recoveryEmail || "").trim().slice(0, 120);
+			if (recoveryEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recoveryEmail)) {
+				return sendJson(res, 400, { error: "Enter a valid recovery email address." });
+			}
+		}
+
+		if (finalName !== oldName) {
+			disconnectUserSockets(oldName);
+			renameUserAccount(oldName, finalName);
+		}
+
+		const migratedUser = db.users[finalName];
+		migratedUser.password = hashPassword(nextPassword);
+		delete migratedUser.mustChangePassword;
+		delete migratedUser.mustChangeUsername;
+		migratedUser.accountVersion = 2;
+		migratedUser.migratedAt = Date.now();
+		if (displayName !== undefined) {
+			migratedUser.displayName = displayName;
+			migratedUser.chatV2DisplayName = displayName;
+		}
+		if (recoveryEmail !== undefined) {
+			migratedUser.recoveryEmail = recoveryEmail;
+		}
+
+		const { plaintext: recoveryCodes, hashed: hashedRecoveryCodes } = generateRecoveryCodes(8);
+		migratedUser.recoveryCodes = hashedRecoveryCodes;
+
+		for (const [key, s] of Object.entries(db.sessions)) {
+			if (s.email === finalName || s.email === oldName) delete db.sessions[key];
+		}
+		const sessionCookie = startSession(finalName, req, true);
+		appendSecurityLog(migratedUser, "account-migrated", finalName !== oldName ? `Renamed from ${oldName}` : "Migrated to v2", ip);
+		audit(finalName, "account-migrated", ip);
+		saveDb();
+
+		return sendJson(res, 200, {
+			ok: true,
+			username: finalName,
+			email: finalName,
+			isAdmin: isAdminAccount(finalName),
+			status: accessOf(finalName),
+			accountVersion: 2,
+			isLegacy: false,
+			needsMigration: false,
+			recoveryCodes,
+		}, { "Set-Cookie": sessionCookie });
+	}
+
+	if (req.method === "POST" && pathname === "/api/auth/recover") {
+		if (rateLimited("recover:" + ip, 10, 15 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many recovery attempts from this network. Try again later." });
+		}
+		const name = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
+		const recoveryCode = typeof body?.recoveryCode === "string" ? body.recoveryCode : "";
+		const newPassword = typeof body?.newPassword === "string" ? body.newPassword : "";
+		if (!name || !recoveryCode || !newPassword) {
+			return sendJson(res, 400, { error: "Enter your username, recovery code, and new password." });
+		}
+		if (rateLimited(`recover-user:${ip}:${name}`, 6, 15 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many recovery attempts for this account. Try again later." });
+		}
+		const user = db.users[name];
+		const codeHash = sha256(normalizeRecoveryCode(recoveryCode));
+		const match = Array.isArray(user?.recoveryCodes)
+			? user.recoveryCodes.find((c) => !c.usedAt && c.hash && safeEqual(c.hash, codeHash))
+			: null;
+		if (!user || !match) {
+			return sendJson(res, 401, { error: "Invalid username or recovery code." });
+		}
+		if (user.suspended) return sendJson(res, 403, { error: "This account has been suspended." });
+		if (user.banned) return sendJson(res, 403, { error: "This account has been banned." });
+
+		const pwCheck = validatePasswordStrength(newPassword, name);
+		if (!pwCheck.ok) return sendJson(res, 400, { error: pwCheck.error });
+
+		match.usedAt = Date.now();
+		user.password = hashPassword(newPassword);
+		user.failedLogins = 0;
+		delete user.lockedUntil;
+		delete user.mustChangePassword;
+		for (const [key, s] of Object.entries(db.sessions)) {
+			if (s.email === name) delete db.sessions[key];
+		}
+		const sessionCookie = startSession(name, req, true);
+		appendSecurityLog(user, "recovered-with-code", "Account recovered with backup code", ip);
+		audit(name, "account-recovered", ip);
+		saveDb();
+
+		const accountVersion = user.accountVersion || 1;
+		const isLegacy = accountVersion < 2;
+		return sendJson(res, 200, {
+			ok: true,
+			username: name,
+			email: name,
+			isAdmin: isAdminAccount(name),
+			status: accessOf(name),
+			accountVersion,
+			isLegacy,
+			needsMigration: isLegacy,
+		}, { "Set-Cookie": sessionCookie });
+	}
+
+	if (req.method === "POST" && (pathname === "/api/auth/recovery-codes/regenerate" || pathname === "/api/auth/recovery-codes")) {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		if (rateLimited("regen-codes:" + session.email, 10, 15 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many attempts. Try again later." });
+		}
+		const user = db.users[session.email];
+		const password = typeof body?.password === "string" ? body.password : "";
+		if (!user || !checkPassword(password, user.password)) {
+			return sendJson(res, 401, { error: "Your password is wrong." });
+		}
+		const { plaintext: recoveryCodes, hashed: hashedRecoveryCodes } = generateRecoveryCodes(8);
+		user.recoveryCodes = hashedRecoveryCodes;
+		appendSecurityLog(user, "recovery-codes-regenerated", "Generated 8 new backup codes", ip);
+		saveDb();
+		return sendJson(res, 200, { ok: true, recoveryCodes });
+	}
+
+	if (req.method === "POST" && pathname === "/api/auth/profile") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const user = db.users[session.email];
+		if (!user) return sendJson(res, 404, { error: "Account not found." });
+		const displayName = typeof body?.displayName === "string" ? body.displayName.trim().slice(0, 32) : (user.displayName || "");
+		const bio = typeof body?.bio === "string" ? body.bio.trim().slice(0, 160) : (user.bio || "");
+		const recoveryEmail = typeof body?.recoveryEmail === "string" ? body.recoveryEmail.trim().slice(0, 120) : (user.recoveryEmail || "");
+		if (recoveryEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recoveryEmail)) {
+			return sendJson(res, 400, { error: "Enter a valid recovery email address." });
+		}
+		user.displayName = displayName;
+		user.chatV2DisplayName = displayName;
+		user.bio = bio;
+		user.recoveryEmail = recoveryEmail;
+		appendSecurityLog(user, "profile-updated", "Updated profile details", ip);
+		saveDb();
+		return sendJson(res, 200, { ok: true, displayName, bio, recoveryEmail });
 	}
 
 	// ----- contact threads: a user writes in, admins reply, the user can answer back -----
@@ -1303,6 +1636,8 @@ async function handleApi(req, res, pathname) {
 				id: key.slice(0, 16),
 				current: key === session.key,
 				device: s.device || "Unknown device",
+				ua: s.ua || "",
+				ip: s.ip || "",
 				createdAt: s.createdAt || 0,
 				lastSeen: s.lastSeen || 0,
 			}))
@@ -1316,6 +1651,7 @@ async function handleApi(req, res, pathname) {
 		for (const [key, s] of Object.entries(db.sessions)) {
 			if (s.email === session.email && key !== session.key) delete db.sessions[key];
 		}
+		appendSecurityLog(db.users[session.email], "sessions-revoked", "Signed out other devices", ip);
 		saveDb();
 		return sendJson(res, 200, { ok: true });
 	}
@@ -1327,6 +1663,63 @@ async function handleApi(req, res, pathname) {
 		const key = Object.keys(db.sessions).find((k) => k.startsWith(sessionMatch[1]) && db.sessions[k].email === session.email);
 		if (!key) return sendJson(res, 404, { error: "That session no longer exists." });
 		delete db.sessions[key];
+		saveDb();
+		return sendJson(res, 200, { ok: true });
+	}
+
+	// ----- trusted devices -----
+
+	if (req.method === "GET" && pathname === "/api/devices") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const user = db.users[session.email];
+		if (!user) return sendJson(res, 404, { error: "Account not found." });
+		const currentDeviceId = parseCookies(req.headers.cookie)[DEVICE_COOKIE] || null;
+		const devices = Object.entries(user.devices || {})
+			.map(([id, d]) => ({ id, ...d, current: id === currentDeviceId }))
+			.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+		return sendJson(res, 200, { currentDeviceId, devices });
+	}
+
+	const deviceTrustMatch = pathname.match(/^\/api\/devices\/([^/]+)\/trust$/);
+	if (req.method === "POST" && deviceTrustMatch) {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const user = db.users[session.email];
+		if (!user) return sendJson(res, 404, { error: "Account not found." });
+		const deviceId = safeDecode(deviceTrustMatch[1]);
+		if (!deviceId || !user.devices?.[deviceId]) {
+			return sendJson(res, 404, { error: "Device not found." });
+		}
+		const trusted = Boolean(body?.trusted);
+		user.devices[deviceId].id = deviceId;
+		user.devices[deviceId].trusted = trusted;
+		if (typeof body?.label === "string") {
+			user.devices[deviceId].label = body.label.trim().slice(0, 40);
+		}
+		appendSecurityLog(
+			user,
+			trusted ? "device-trusted" : "device-untrusted",
+			user.devices[deviceId].label || user.devices[deviceId].ua || deviceId,
+			ip
+		);
+		saveDb();
+		return sendJson(res, 200, { ok: true, device: user.devices[deviceId] });
+	}
+
+	const deviceDeleteMatch = pathname.match(/^\/api\/devices\/([^/]+)$/);
+	if (req.method === "DELETE" && deviceDeleteMatch) {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const user = db.users[session.email];
+		if (!user) return sendJson(res, 404, { error: "Account not found." });
+		const deviceId = safeDecode(deviceDeleteMatch[1]);
+		if (!deviceId || !user.devices?.[deviceId]) {
+			return sendJson(res, 404, { error: "Device not found." });
+		}
+		const detail = user.devices[deviceId].label || user.devices[deviceId].ua || deviceId;
+		delete user.devices[deviceId];
+		appendSecurityLog(user, "device-removed", detail, ip);
 		saveDb();
 		return sendJson(res, 200, { ok: true });
 	}
@@ -1692,9 +2085,16 @@ async function handleApi(req, res, pathname) {
 
 		if (req.method === "GET" && pathname === "/api/admin/overview") {
 			const now = Date.now();
+			const userList = Object.values(db.users);
 			return sendJson(res, 200, {
-				users: Object.keys(db.users).length,
-				suspended: Object.values(db.users).filter((u) => u.suspended).length,
+				users: userList.length,
+				suspended: userList.filter((u) => u.suspended).length,
+				legacyUsers: userList.filter((u) => (u.accountVersion || 1) < 2).length,
+				migratedUsers: userList.filter((u) => (u.accountVersion || 1) >= 2).length,
+				lockedUsers: userList.filter((u) => u.lockedUntil && u.lockedUntil > now).length,
+				bannedUsers: userList.filter((u) => u.banned).length,
+				chatMessages: (db.chatV2?.messages || []).filter((m) => !m.deleted).length,
+				chatDms: (db.chatV2?.dmMessages || []).filter((m) => !m.deleted).length,
 				extensions: Object.keys(db.extensions).length,
 				openReports: db.reports.filter((r) => r.status === "open").length,
 				activeSessions: Object.values(db.sessions).filter((s) => s.expires > now).length,
@@ -1717,12 +2117,68 @@ async function handleApi(req, res, pathname) {
 				sessions: Object.values(db.sessions).filter((s) => s.email === u.email).length,
 				extensions: Object.values(db.extensions).filter((e) => e.author === u.email).length,
 				isAdmin: isAdminAccount(u.email),
+				accountVersion: u.accountVersion || 1,
+				isLegacy: (u.accountVersion || 1) < 2,
+				lockedUntil: u.lockedUntil || 0,
+				failedLogins: u.failedLogins || 0,
+				recoveryCodesRemaining: (u.recoveryCodes || []).filter((c) => !c.usedAt).length,
+				deviceCount: Object.keys(u.devices || {}).length,
+				trustedDeviceCount: Object.values(u.devices || {}).filter((d) => d.trusted).length,
+				securityLogCount: (u.securityLog || []).length,
+				displayName: u.chatV2DisplayName || u.displayName || "",
+				banned: !!u.banned,
+				mustChangeUsername: !!u.mustChangeUsername,
+				mustChangePassword: !!u.mustChangePassword,
 			}));
 			users.sort((a, b) => (b.lastSignInAt || 0) - (a.lastSignInAt || 0));
 			return sendJson(res, 200, { users });
 		}
 
-		const userMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)(\/suspend|\/sign-out)?$/);
+		if (req.method === "POST" && pathname === "/api/admin/users/force-migrate-all") {
+			let count = 0;
+			for (const [name, u] of Object.entries(db.users)) {
+				if (isAdminAccount(name)) continue;
+				u.accountVersion = 1;
+				delete u.migratedAt;
+				appendSecurityLog(u, "admin-force-migrate", `Bulk force-migrate by ${actor}`, ip);
+				count++;
+			}
+			audit(actor, "force-migrate-all", `${count} users`);
+			saveDb();
+			return sendJson(res, 200, { ok: true, count });
+		}
+
+		const userSecurityMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/security$/);
+		if (req.method === "GET" && userSecurityMatch) {
+			const rawEmail = safeDecode(userSecurityMatch[1]);
+			if (!rawEmail) return sendJson(res, 400, { error: "Bad username." });
+			const target = rawEmail.toLowerCase();
+			const u = db.users[target];
+			if (!u) return sendJson(res, 404, { error: "No such user." });
+			const sessions = Object.entries(db.sessions)
+				.filter(([, s]) => s.email === target)
+				.map(([key, s]) => ({
+					id: key.slice(0, 16),
+					device: s.device || "Unknown device",
+					ua: s.ua || "",
+					ip: s.ip || "",
+					createdAt: s.createdAt || 0,
+					lastSeen: s.lastSeen || 0,
+				}))
+				.sort((a, b) => b.lastSeen - a.lastSeen);
+			return sendJson(res, 200, {
+				username: target,
+				accountVersion: u.accountVersion || 1,
+				isLegacy: (u.accountVersion || 1) < 2,
+				lockedUntil: u.lockedUntil || 0,
+				failedLogins: u.failedLogins || 0,
+				devices: Object.entries(u.devices || {}).map(([id, d]) => ({ id, ...d })),
+				sessions,
+				securityLog: u.securityLog || [],
+			});
+		}
+
+		const userMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)(\/suspend|\/sign-out|\/force-migrate|\/unlock|\/revoke-sessions)?$/);
 		if (userMatch) {
 			const rawEmail = safeDecode(userMatch[1]);
 			if (!rawEmail) return sendJson(res, 400, { error: "Bad username." });
@@ -1749,6 +2205,39 @@ async function handleApi(req, res, pathname) {
 				saveDb();
 				return sendJson(res, 200, { ok: true });
 			}
+			if (req.method === "POST" && action === "/force-migrate") {
+				const user = db.users[email];
+				user.accountVersion = 1;
+				delete user.migratedAt;
+				appendSecurityLog(user, "admin-force-migrate", `Forced by ${actor}`, ip);
+				audit(actor, "force-migrate", email);
+				saveDb();
+				return sendJson(res, 200, { ok: true });
+			}
+			if (req.method === "POST" && action === "/unlock") {
+				const user = db.users[email];
+				user.failedLogins = 0;
+				delete user.lockedUntil;
+				appendSecurityLog(user, "admin-unlocked", `Unlocked by ${actor}`, ip);
+				audit(actor, "user-unlocked", email);
+				saveDb();
+				return sendJson(res, 200, { ok: true });
+			}
+			if (req.method === "POST" && action === "/revoke-sessions") {
+				const user = db.users[email];
+				let revoked = 0;
+				for (const [key, s] of Object.entries(db.sessions)) {
+					if (s.email === email && (email !== actor || key !== session.key)) {
+						delete db.sessions[key];
+						revoked++;
+					}
+				}
+				if (email !== actor) disconnectUserSockets(email);
+				appendSecurityLog(user, "admin-sessions-revoked", `Revoked ${revoked} session(s) by ${actor}`, ip);
+				audit(actor, "sessions-revoked", email);
+				saveDb();
+				return sendJson(res, 200, { ok: true, revoked });
+			}
 			if (req.method === "DELETE" && action === "") {
 				if (email === actor) return sendJson(res, 400, { error: "Use Delete account in Settings to remove yourself." });
 				deleteUserData(email);
@@ -1756,6 +2245,44 @@ async function handleApi(req, res, pathname) {
 				saveDb();
 				return sendJson(res, 200, { ok: true });
 			}
+		}
+
+		if (req.method === "POST" && pathname === "/api/admin/broadcast") {
+			const message = typeof body?.message === "string" ? body.message.trim() : "";
+			if (message.length < 1 || message.length > 500) {
+				return sendJson(res, 400, { error: "Broadcast message must be 1 to 500 characters." });
+			}
+			const target = typeof body?.target === "string" ? body.target.trim().toLowerCase() : "";
+			const now = Date.now();
+			let sentCount = 0;
+			if (target) {
+				const user = db.users[target];
+				if (!user) return sendJson(res, 404, { error: "No such user." });
+				user.notices ??= [];
+				user.notices.unshift({
+					id: crypto.randomBytes(8).toString("hex"),
+					from: "admin",
+					text: message,
+					at: now,
+				});
+				if (user.notices.length > 100) user.notices.length = 100;
+				sentCount = 1;
+			} else {
+				for (const user of Object.values(db.users)) {
+					user.notices ??= [];
+					user.notices.unshift({
+						id: crypto.randomBytes(8).toString("hex"),
+						from: "admin",
+						text: message,
+						at: now,
+					});
+					if (user.notices.length > 100) user.notices.length = 100;
+					sentCount++;
+				}
+			}
+			audit(actor, "admin-broadcast", target || `all (${sentCount})`);
+			saveDb();
+			return sendJson(res, 200, { ok: true, sentCount });
 		}
 
 		if (req.method === "GET" && pathname === "/api/admin/extensions") {

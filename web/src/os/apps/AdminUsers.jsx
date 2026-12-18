@@ -1,5 +1,5 @@
-// Admin: every account, with status, role, sessions and storage, and actions on one account at a time.
-// Every action needs a reason. The server checks admin rights and writes each action to the access log.
+// Admin: every account, with status, role, migration version, lock state, sessions, security log, and actions.
+// Every OS action needs a reason. The server checks admin rights and writes each action to the access log.
 import { useEffect, useMemo, useState } from "react";
 import { api, timeAgo } from "../../lib/api.js";
 
@@ -7,10 +7,21 @@ const FILTERS = [
 	["all", "All"],
 	["admin", "Admins"],
 	["moderator", "Moderators"],
+	["v1", "Legacy v1"],
+	["v2", "Migrated v2"],
+	["locked", "Locked"],
 	["suspended", "Suspended"],
 	["banned", "Banned"],
 	["muted", "Muted or banned"],
 ];
+
+function isUserV2(u) {
+	return u?.schemaVersion === 2 || u?.version === 2 || u?.migrated === true || u?.isV2 === true || u?.authVersion === 2;
+}
+
+function isUserLocked(u) {
+	return !!u?.locked || (!!u?.lockedUntil && u.lockedUntil > Date.now()) || u?.status === "locked";
+}
 
 function formatBytes(n) {
 	if (!n) return "0 B";
@@ -36,7 +47,13 @@ function RoleBadge({ role }) {
 	return <span className={"os-adminOs-badge os-adminOs-role-" + role}>{role}</span>;
 }
 
-// One action with its own reason box. Used for every button in the detail panel.
+function VersionBadge({ user }) {
+	return isUserV2(user)
+		? <span className="os-adminOs-badge os-adminOs-badge-v2">v2</span>
+		: <span className="os-adminOs-badge os-adminOs-badge-v1">v1 Legacy</span>;
+}
+
+// One action with its own reason box. Used for OS actions in the detail panel.
 function ActionForm({ label, danger, needsTypedName, name, onRun, busy }) {
 	const [open, setOpen] = useState(false);
 	const [reason, setReason] = useState("");
@@ -81,7 +98,22 @@ function Detail({ user, onChanged, onClose, setNotice }) {
 	const [busy, setBusy] = useState(false);
 	const [temp, setTemp] = useState("");
 	const [error, setError] = useState("");
+	const [securityOpen, setSecurityOpen] = useState(false);
+	const [securityLoading, setSecurityLoading] = useState(false);
+	const [securityErr, setSecurityErr] = useState("");
+	const [securityData, setSecurityData] = useState(null);
+
 	const isAdmin = user.role === "admin";
+	const locked = isUserLocked(user);
+	const userId = user.email || user.username;
+
+	useEffect(() => {
+		setTemp("");
+		setError("");
+		setSecurityOpen(false);
+		setSecurityErr("");
+		setSecurityData(null);
+	}, [user.username]);
 
 	async function run(action, reason, extra = {}) {
 		setBusy(true);
@@ -97,6 +129,38 @@ function Detail({ user, onChanged, onClose, setNotice }) {
 			throw e;
 		} finally {
 			setBusy(false);
+		}
+	}
+
+	async function runDirect(method, path, successMessage) {
+		setBusy(true);
+		setError("");
+		try {
+			await api(method, path, {});
+			setNotice(successMessage);
+			onChanged();
+		} catch (e) {
+			setError(e.message);
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function inspectSecurity() {
+		if (securityOpen && securityData) {
+			setSecurityOpen(false);
+			return;
+		}
+		setSecurityOpen(true);
+		setSecurityLoading(true);
+		setSecurityErr("");
+		try {
+			const data = await api("GET", `/api/admin/users/${encodeURIComponent(userId)}/security`);
+			setSecurityData(data || {});
+		} catch (e) {
+			setSecurityErr(e.message);
+		} finally {
+			setSecurityLoading(false);
 		}
 	}
 
@@ -132,13 +196,18 @@ function Detail({ user, onChanged, onClose, setNotice }) {
 		}
 	}
 
+	const devices = securityData?.devices || [];
+	const securityLog = securityData?.securityLog || securityData?.log || securityData?.events || [];
+
 	return (
 		<aside className="os-adminOs-detail">
 			<div className="os-adminOs-row">
 				<Avatar name={user.username} />
-				<div>
+				<div style={{ flex: 1, minWidth: 0 }}>
 					<h3>{user.username}</h3>
 					<RoleBadge role={user.role} />
+					<VersionBadge user={user} />
+					{locked && <span className="os-adminOs-badge os-adminOs-badge-locked">Locked</span>}
 					{user.banned && <span className="os-adminOs-badge os-adminOs-role-suspended">banned</span>}
 					{user.suspended && <span className="os-adminOs-badge os-adminOs-role-suspended">suspended</span>}
 					{user.chatBanned && <span className="os-adminOs-badge os-adminOs-role-suspended">banned from chat</span>}
@@ -163,10 +232,94 @@ function Detail({ user, onChanged, onClose, setNotice }) {
 			)}
 
 			<div className="os-adminOs-actions">
+				<button type="button" className="os-adminOs-btn" onClick={inspectSecurity} disabled={securityLoading}>
+					{securityLoading ? "Loading security…" : securityOpen ? "Hide Security Log & Devices" : "Inspect Security Log & Devices"}
+				</button>
+
+				{securityOpen && (
+					<div className="os-adminOs-security-box">
+						{securityErr && <p className="os-adminOs-error">{securityErr}</p>}
+						{!securityLoading && !securityErr && (
+							<>
+								<div>
+									<h4>Devices ({devices.length})</h4>
+									{devices.length === 0 ? (
+										<p className="os-adminOs-muted">No registered devices.</p>
+									) : (
+										<ul className="os-adminOs-security-list">
+											{devices.map((d, idx) => (
+												<li key={d.id || idx} className="os-adminOs-security-item">
+													<div className="os-adminOs-security-item-head">
+														<span>{d.name || d.label || d.userAgent || d.id || "Unknown device"}</span>
+														<span className={"os-adminOs-badge " + (d.trusted ? "os-adminOs-badge-trusted" : "os-adminOs-badge-untrusted")}>
+															{d.trusted ? "Trusted" : "Untrusted"}
+														</span>
+													</div>
+													<span className="os-adminOs-muted">
+														{d.lastSeenAt || d.lastUsedAt || d.createdAt ? `Seen ${timeAgo(d.lastSeenAt || d.lastUsedAt || d.createdAt)}` : "No timestamp"}
+													</span>
+												</li>
+											))}
+										</ul>
+									)}
+								</div>
+								<div>
+									<h4>Security Log ({securityLog.length})</h4>
+									{securityLog.length === 0 ? (
+										<p className="os-adminOs-muted">No recent security events.</p>
+									) : (
+										<ul className="os-adminOs-security-list">
+											{securityLog.map((ev, idx) => (
+												<li key={ev.id || idx} className="os-adminOs-security-item">
+													<div className="os-adminOs-security-item-head">
+														<span>{ev.event || ev.action || ev.type || "Event"}</span>
+														<span className="os-adminOs-muted">{timeAgo(ev.at || ev.timestamp || ev.createdAt)}</span>
+													</div>
+													{(ev.detail || ev.reason || ev.ip) && (
+														<span className="os-adminOs-muted">
+															{[ev.detail || ev.reason, ev.ip].filter(Boolean).join(" · ")}
+														</span>
+													)}
+												</li>
+											))}
+										</ul>
+									)}
+								</div>
+							</>
+						)}
+					</div>
+				)}
+
 				<ActionForm label="Open account (read-only)" name={user.username} busy={busy} onRun={openAccount} />
 				<ActionForm label="Set storage limit" name={user.username} busy={busy} onRun={setLimit} />
 				{!isAdmin && (
 					<>
+						<button
+							type="button"
+							className="os-adminOs-btn"
+							disabled={busy}
+							onClick={() => runDirect("POST", `/api/admin/users/${encodeURIComponent(userId)}/force-migrate`, `Forced re-migration for ${user.username}.`)}
+						>
+							Force Re-Migrate
+						</button>
+						{locked && (
+							<button
+								type="button"
+								className="os-adminOs-btn"
+								disabled={busy}
+								onClick={() => runDirect("POST", `/api/admin/users/${encodeURIComponent(userId)}/unlock`, `Unlocked account ${user.username}.`)}
+							>
+								Unlock Account
+							</button>
+						)}
+						<button
+							type="button"
+							className="os-adminOs-btn os-adminOs-btn-danger"
+							disabled={busy}
+							onClick={() => runDirect("POST", `/api/admin/users/${encodeURIComponent(userId)}/revoke-sessions`, `Revoked all sessions for ${user.username}.`)}
+						>
+							Revoke All Sessions
+						</button>
 						<ActionForm label="Reset password" name={user.username} busy={busy} onRun={(reason) => run("reset-password", reason)} />
 						<ActionForm label="Sign out everywhere" name={user.username} busy={busy} onRun={(reason) => run("sign-out", reason)} />
 						{user.banned ? (
@@ -203,8 +356,22 @@ export function UsersTab() {
 	const [notice, setNotice] = useState("");
 
 	function load() {
-		api("GET", "/api/admin/os/users")
-			.then((d) => setUsers(d.users || []))
+		Promise.all([
+			api("GET", "/api/admin/os/users"),
+			api("GET", "/api/admin/users").catch(() => ({ users: [] })),
+		])
+			.then(([osData, adminData]) => {
+				const byName = new Map();
+				for (const u of adminData?.users || []) {
+					const key = (u.email || u.username || "").toLowerCase();
+					if (key) byName.set(key, u);
+				}
+				const merged = (osData?.users || []).map((u) => {
+					const extra = byName.get((u.username || "").toLowerCase());
+					return extra ? { ...extra, ...u } : u;
+				});
+				setUsers(merged);
+			})
 			.catch((e) => setError(e.message));
 	}
 
@@ -231,9 +398,12 @@ export function UsersTab() {
 		if (!users) return [];
 		const q = query.trim().toLowerCase();
 		return users.filter((u) => {
-			if (q && !u.username.includes(q)) return false;
+			if (q && !u.username.toLowerCase().includes(q)) return false;
 			if (filter === "admin") return u.role === "admin";
 			if (filter === "moderator") return u.role === "moderator";
+			if (filter === "v1") return !isUserV2(u);
+			if (filter === "v2") return isUserV2(u);
+			if (filter === "locked") return isUserLocked(u);
 			if (filter === "suspended") return u.suspended;
 			if (filter === "banned") return u.banned;
 			if (filter === "muted") return u.chatMuted || u.chatBanned;
@@ -272,6 +442,7 @@ export function UsersTab() {
 								<tr>
 									<th>Username</th>
 									<th>Role</th>
+									<th>Version</th>
 									<th>Status</th>
 									<th>Joined</th>
 									<th>Last sign-in</th>
@@ -285,7 +456,11 @@ export function UsersTab() {
 									<tr key={u.username} className={selected === u.username ? "selected" : ""} onClick={() => setSelected(u.username)}>
 										<td><Avatar name={u.username} /> {u.username}</td>
 										<td><RoleBadge role={u.role} /></td>
-										<td>{u.banned ? "Banned" : u.suspended ? "Suspended" : "Active"}</td>
+										<td>
+											<VersionBadge user={u} />
+											{isUserLocked(u) && <span className="os-adminOs-badge os-adminOs-badge-locked">Locked</span>}
+										</td>
+										<td>{u.banned ? "Banned" : u.suspended ? "Suspended" : isUserLocked(u) ? "Locked" : "Active"}</td>
 										<td>{dateText(u.createdAt)}</td>
 										<td>{u.lastSignInAt ? timeAgo(u.lastSignInAt) : "never"}</td>
 										<td>{u.sessions}</td>

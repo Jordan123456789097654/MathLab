@@ -5,6 +5,7 @@ try {
 }
 
 const SCRAMJET_PREFIX = "/scramjet/";
+const SCRAMJET_STATIC_RE = /^\/scramjet\/(scramjet\.[^/]+|[^/]+\.(js|mjs|wasm|css|map))$/i;
 
 self.addEventListener("install", () => {
 	self.skipWaiting();
@@ -35,6 +36,7 @@ addEventListener("fetch", (e) => {
 	if (typeof $scramjetController === "undefined") return;
 	const url = new URL(e.request.url);
 	if (url.origin !== self.location.origin) return;
+	if (SCRAMJET_STATIC_RE.test(url.pathname)) return;
 
 	if ($scramjetController.shouldRoute(e)) {
 		e.respondWith($scramjetController.route(e));
