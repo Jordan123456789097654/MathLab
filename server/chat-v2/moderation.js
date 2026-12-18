@@ -45,15 +45,26 @@ function getTracker(v2) {
 
 /**
  * Checks for duplicate/flood spam, unreadable/zalgo spam, and repeat harassment.
+ * Accepts optional automod config { spamThreshold, burstLimit, autoMuteMinutes }.
  * Returns { block: string | null, autoMuted: boolean }.
  */
-export function checkSpamAndAbuse(v2, userId, rawText, wasFiltered, isAdmin = false) {
+export function checkSpamAndAbuse(v2, userId, rawText, wasFiltered, isAdmin = false, automod = null) {
 	if (isAdmin) return { block: null, autoMuted: false };
 	const raw = String(rawText || "");
 	const combiningCount = (raw.match(/[\u0300-\u036F\u0483-\u0489\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]/g) || []).length;
 	if (/(.)\1{24,}/u.test(raw) || combiningCount >= 15) {
 		return { block: "Spam / unreadable characters detected.", autoMuted: false };
 	}
+
+	const spamThreshold = Number.isFinite(Number(automod?.spamThreshold)) && Number(automod.spamThreshold) >= 2
+		? Number(automod.spamThreshold)
+		: 3;
+	const burstLimit = Number.isFinite(Number(automod?.burstLimit)) && Number(automod.burstLimit) >= 2
+		? Number(automod.burstLimit)
+		: 6;
+	const hasCustomMute = Number.isFinite(Number(automod?.autoMuteMinutes)) && Number(automod.autoMuteMinutes) >= 1;
+	const autoMuteMinutes = hasCustomMute ? Number(automod.autoMuteMinutes) : 5;
+	const burstMuteMinutes = hasCustomMute ? autoMuteMinutes : 3;
 
 	const now = Date.now();
 	const tracker = getTracker(v2);
@@ -67,12 +78,12 @@ export function checkSpamAndAbuse(v2, userId, rawText, wasFiltered, isAdmin = fa
 	rec.burstTimes = (rec.burstTimes || []).filter((t) => now - t < 6_000);
 
 	rec.burstTimes.push(now);
-	if (rec.burstTimes.length >= 8) {
-		v2.mutes[userId] = { until: now + 3 * 60_000 };
-		writeAudit(v2, { by: "system", action: "auto-mute", target: userId, detail: "3 min (rapid message flooding)" });
-		return { block: "You were auto-muted for 3 minutes for flooding.", autoMuted: true };
+	if (rec.burstTimes.length >= burstLimit + 2) {
+		v2.mutes[userId] = { until: now + burstMuteMinutes * 60_000 };
+		writeAudit(v2, { by: "system", action: "auto-mute", target: userId, detail: `${burstMuteMinutes} min (rapid message flooding)` });
+		return { block: `You were auto-muted for ${burstMuteMinutes} minutes for flooding.`, autoMuted: true };
 	}
-	if (rec.burstTimes.length >= 6) {
+	if (rec.burstTimes.length >= burstLimit) {
 		return { block: "You are sending messages too fast. Slow down.", autoMuted: false };
 	}
 
@@ -80,12 +91,12 @@ export function checkSpamAndAbuse(v2, userId, rawText, wasFiltered, isAdmin = fa
 	if (norm) {
 		const dupCount = rec.recent.filter((x) => x.norm === norm).length;
 		rec.recent.push({ norm, at: now });
-		if (dupCount >= 3) {
-			v2.mutes[userId] = { until: now + 5 * 60_000 };
-			writeAudit(v2, { by: "system", action: "auto-mute", target: userId, detail: "5 min (spamming identical messages)" });
-			return { block: "You were auto-muted for 5 minutes for spamming.", autoMuted: true };
+		if (dupCount >= spamThreshold) {
+			v2.mutes[userId] = { until: now + autoMuteMinutes * 60_000 };
+			writeAudit(v2, { by: "system", action: "auto-mute", target: userId, detail: `${autoMuteMinutes} min (spamming identical messages)` });
+			return { block: `You were auto-muted for ${autoMuteMinutes} minutes for spamming.`, autoMuted: true };
 		}
-		if (dupCount >= 2) {
+		if (dupCount >= Math.max(1, spamThreshold - 1)) {
 			return { block: "Stop repeating the same message.", autoMuted: false };
 		}
 	}

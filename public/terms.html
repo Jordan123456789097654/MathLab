@@ -22,7 +22,7 @@
 
 	<main class="legal-doc">
 		<h1>Terms of Service</h1>
-		<p class="meta">Last updated: November 29, 2026. Effective: November 29, 2026.</p>
+		<p class="meta">Last updated: December 18, 2026. Effective: December 18, 2026.</p>
 
 
 		<h2>1. Who we are</h2>
@@ -38,10 +38,18 @@
 		<p>The Service may be limited to invited users. Where sign-ups are invite-only, we may refuse, remove, or suspend any account without giving a reason. Invitations and invite codes are personal. You may not share a password, a session, or an invite code with anyone who has not been invited.</p>
 
 		<h2>4. Accounts and sign-in</h2>
-		<p>An account is identified by a username that you choose, and is protected by a password that you set. Passwords must be at least eight characters. We store passwords only as salted, one-way hashes. A sign-in creates a session on the device you used. Sessions last up to thirty days unless you sign out earlier, sign out other devices, change your password, or we end them.</p>
+		<p>An account is identified by a username that you choose, and is protected by a password that you set (up to 128 characters; legacy users may keep or update their password during v2 migration). We store passwords only as salted, one-way <code>scrypt-v2</code> hashes. A sign-in creates a session on the device you used. Sessions last up to thirty days unless you sign out earlier, sign out other devices, change your password, or we end them.</p>
+		<p><strong>Account security, recovery, and migration:</strong></p>
+		<ul>
+			<li><strong>Failed sign-in lockout.</strong> Five consecutive failed sign-in attempts lock the account for 15 minutes to protect against brute-force guessing.</li>
+			<li><strong>Backup Recovery Codes.</strong> v2 accounts are issued 8 one-time Backup Recovery Codes. Keep them in a safe place; each code can only be used once to regain access if you lose your password.</li>
+			<li><strong>Trusted Devices and alerts.</strong> We recognize trusted devices and may send unrecognized-login alerts when your account is accessed from a new device. You can review and manage trusted devices in your account settings.</li>
+			<li><strong>Legacy v1 &rarr; v2 migration.</strong> Accounts created under our legacy v1 format must complete migration to v2 security (updating credentials to <code>scrypt-v2</code> and generating Backup Recovery Codes) when prompted or required by an administrator.</li>
+			<li><strong>Anti-impersonation.</strong> The username <code>jordan</code> and staff, moderator, or administrator names are reserved. You may not choose a username or display name that impersonates <code>jordan</code>, staff, moderators, or administrators; violating accounts may be forcibly renamed or suspended.</li>
+		</ul>
 		<p>You are responsible for:</p>
 		<ul>
-			<li>keeping your password secret, because anyone who knows it can sign in as you;</li>
+			<li>keeping your password and Backup Recovery Codes secret, because anyone who has them can sign in as you;</li>
 			<li>signing out of shared or public devices;</li>
 			<li>all activity that happens through your account, including activity by anyone you allow to use it.</li>
 		</ul>
@@ -52,11 +60,13 @@
 		<h2>5. What you can do with the Service</h2>
 		<p>Subject to these Terms, we grant you a limited, personal, non-exclusive, non-transferable, revocable licence to use the Service for lawful, personal, non-commercial purposes. You may:</p>
 		<ul>
-			<li>browse websites through the proxy, search, bookmark, and view history;</li>
-			<li>change settings, including search engine, homepage, accent colour, and privacy toggles;</li>
+			<li>browse websites through the proxy, search, bookmark, view history, and use Split-Screen or Picture-in-Picture (PiP) modes;</li>
+			<li>use the built-in Ad &amp; Tracker Blocker and adjust privacy, search engine, homepage, and appearance settings;</li>
+			<li>sync OS apps and preferences across devices via OS Cloud Sync (including Notes, To-Do, Stickies, Calendar, wallpaper, and shell preferences);</li>
 			<li>export and import your saved data as a file;</li>
-			<li>browse, install, enable, disable, and remove community extensions;</li>
+			<li>browse, install, enable, disable, rate, review, and remove apps and community extensions in the App Store;</li>
 			<li>publish your own extensions, subject to the Acceptable Use Policy;</li>
+			<li>participate in Discord-style Chat v2, Polls, Threads, Voice Channels, and 1-on-1 Direct Message (DM) Calls (including WebRTC peer-to-peer audio and screen sharing);</li>
 			<li>send feedback and report content that you believe breaks these rules.</li>
 		</ul>
 
@@ -83,14 +93,14 @@
 		<p>You are solely responsible for Your Content. We do not promise to back up Your Content, although we may do so, and you should keep your own copies using the export feature.</p>
 
 		<h2>9. Acceptable use</h2>
-		<p>You must follow the <a href="/acceptable-use.html">Acceptable Use Policy</a>. Breaking it may result in warnings, removal of content, suspension, or termination without refund, and may also be reported to the relevant authorities.</p>
-		<p><strong>Global chat and direct messages.</strong> The global chat (mathlab://chat) and direct messages are shared spaces and are subject to the chat rules in the Acceptable Use Policy. Moderators may remove or hide messages, mute accounts for a set time, and ban accounts from chat and messages. Global chat messages may be purged on a weekly schedule, and pinned chat messages are kept. Direct messages are kept until they are deleted, or until a conversation is removed with an account. Do not treat chat or direct messages as private: the other person can copy or share what you send.</p>
+		<p>You must follow the <a href="/acceptable-use.html">Acceptable Use Policy</a>. Breaking it may result in warnings, removal of content, forced rename, suspension, or termination without refund, and may also be reported to the relevant authorities.</p>
+		<p><strong>Chat v2, voice channels, polls, threads, and direct messages.</strong> Discord-style Chat v2 (<code>mathlab://chat</code>), Polls, Threads, Voice Channels, 1-on-1 DM Calls (WebRTC peer-to-peer audio and screen sharing), and direct messages are shared spaces subject to the Acceptable Use Policy. Anti-Harassment &amp; Auto-Mod systems automatically filter prohibited content and apply flood/spam auto-mutes. Moderators and administrators may remove or hide messages, perform manual chat purges, end voice/screen-share sessions, mute accounts for a set time, and ban accounts from chat and messages. Global chat messages may be purged manually or on a schedule, while pinned chat messages are kept. Direct messages are kept until they are deleted, or until a conversation is removed with an account. Do not treat chat, voice calls, or direct messages as private: other participants can hear, view, copy, or record what you share.</p>
 
 		<h2>10. Fees</h2>
 		<p>The Service is currently provided free of charge. We may introduce paid features in the future. We will give you notice before any charge applies, and nothing will be charged without your consent.</p>
 
 		<h2>11. Availability and changes</h2>
-		<p>The Service is provided on a best-efforts basis. It may be unavailable because of maintenance, outages, upstream providers, network restrictions, or circumstances beyond our control. We may change, suspend, or discontinue any part of the Service, including features, supported websites, extension rules, and sign-in methods. Where a change materially reduces the Service, we will try to give reasonable notice and an export option.</p>
+		<p>The Service is provided on a best-efforts basis. It may be unavailable because of maintenance (including Scheduled Maintenance windows announced with in-app countdowns), outages, upstream providers, network restrictions, or circumstances beyond our control. We may change, suspend, or discontinue any part of the Service, including features, supported websites, extension rules, and sign-in methods. Where a change materially reduces the Service, we will try to give reasonable notice and an export option.</p>
 		<p>We may update these Terms. If we make material changes we will post the new date and, where practical, notify you in the Service. Continued use after the effective date means you accept the updated Terms. If you do not accept them, stop using the Service and delete your account.</p>
 
 		<h2>12. Suspension, termination, and account deletion</h2>
@@ -104,7 +114,7 @@
 
 		<h2>14. Limitation of liability</h2>
 		<p>TO THE FULLEST EXTENT PERMITTED BY LAW, WE WILL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF PROFITS, DATA, GOODWILL, OR BUSINESS OPPORTUNITY, ARISING OUT OF OR RELATED TO THE SERVICE, EVEN IF WE HAVE BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.</p>
-		<p>OUR TOTAL LIABILITY FOR ALL CLAIMS RELATED TO THE SERVICE WILL NOT EXCEED THE GREATER OF (A) THE AMOUNT YOU PAID US FOR THE SERVICE IN THE TWELVE MONTHS BEFORE THE CLAIM, OR (B) <strong>[AMOUNT, e.g. USD 50]</strong>.</p>
+		<p>OUR TOTAL LIABILITY FOR ALL CLAIMS RELATED TO THE SERVICE WILL NOT EXCEED THE GREATER OF (A) THE AMOUNT YOU PAID US FOR THE SERVICE IN THE TWELVE MONTHS BEFORE THE CLAIM, OR (B) <strong>USD 50</strong>.</p>
 
 		<h2>15. Indemnity</h2>
 		<p>You will defend and indemnify us against claims, losses, and reasonable legal costs arising from (a) your use of the Service in breach of these Terms or the law; (b) extensions or content you publish; (c) websites you access through the Service; or (d) your infringement of anyone else's rights.</p>

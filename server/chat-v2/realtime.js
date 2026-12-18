@@ -1,11 +1,46 @@
 // server/chat-v2/realtime.js
-// WebSocket management for chat-v2: connections, presence, heartbeats, event fan-out.
+// WebSocket management for chat-v2: connections, presence, heartbeats, event fan-out, voice & call signaling.
 import { WebSocketServer } from "ws";
+import { publicUser } from "./store.js";
 
-export function createRealtime({ sessionFor, getDb }) {
+const VOICE_ROOM_IDS = ["study", "lounge", "gaming"];
+
+export function createRealtime({ sessionFor, getDb, getPublicUser }) {
 	const wss = new WebSocketServer({ noServer: true });
 	// Set of { ws, user, alive, lastTyping }
 	const clients = new Set();
+	// Map<roomId, Map<userId, { user, muted, screenSharing }>>
+	const voiceRooms = new Map(VOICE_ROOM_IDS.map((id) => [id, new Map()]));
+
+	function resolvePublicUser(userId) {
+		if (typeof getPublicUser === "function") return getPublicUser(userId);
+		return publicUser(getDb() || {}, userId, onlineUsers());
+	}
+
+	function getVoiceRoomsSnapshot() {
+		const rooms = {};
+		for (const [roomId, members] of voiceRooms.entries()) {
+			rooms[roomId] = [...members.entries()].map(([userId, state]) => ({
+				userId,
+				user: state.user,
+				muted: !!state.muted,
+				screenSharing: !!state.screenSharing,
+			}));
+		}
+		return rooms;
+	}
+
+	function broadcastVoiceState() {
+		notify({ type: "voice-state", rooms: getVoiceRoomsSnapshot() });
+	}
+
+	function removeUserFromVoice(userId) {
+		let changed = false;
+		for (const members of voiceRooms.values()) {
+			if (members.delete(userId)) changed = true;
+		}
+		return changed;
+	}
 
 	function send(client, payload) {
 		if (client.ws.readyState === 1) {
@@ -59,23 +94,36 @@ export function createRealtime({ sessionFor, getDb }) {
 				try { c.ws.close(4403, "Session ended."); } catch {}
 			}
 		}
-		if (removed) broadcastPresence();
+		if (removed) {
+			broadcastPresence();
+			if (removeUserFromVoice(email)) broadcastVoiceState();
+		}
 	}
 
 	// 30-second ping/pong heartbeat to evict dead/half-open connections and keep presence accurate.
 	const heartbeat = setInterval(() => {
 		let changed = false;
+		const evictedUsers = new Set();
 		for (const c of [...clients]) {
 			if (!c.alive) {
 				clients.delete(c);
 				changed = true;
+				if (c.user) evictedUsers.add(c.user);
 				try { c.ws.terminate(); } catch {}
 				continue;
 			}
 			c.alive = false;
 			try { c.ws.ping(); } catch {}
 		}
-		if (changed) broadcastPresence();
+		if (changed) {
+			broadcastPresence();
+			const stillOnline = onlineUsers();
+			let voiceChanged = false;
+			for (const u of evictedUsers) {
+				if (!stillOnline.has(u) && removeUserFromVoice(u)) voiceChanged = true;
+			}
+			if (voiceChanged) broadcastVoiceState();
+		}
 	}, 30_000);
 	heartbeat.unref();
 
@@ -135,17 +183,89 @@ export function createRealtime({ sessionFor, getDb }) {
 						}
 					}
 				}
+				return;
+			}
+
+			if (msg.type === "voice-join") {
+				const roomId = typeof msg.roomId === "string" ? msg.roomId : "";
+				if (!voiceRooms.has(roomId)) return;
+				removeUserFromVoice(client.user);
+				voiceRooms.get(roomId).set(client.user, {
+					user: resolvePublicUser(client.user),
+					muted: false,
+					screenSharing: false,
+				});
+				broadcastVoiceState();
+				return;
+			}
+
+			if (msg.type === "voice-leave") {
+				let changed = false;
+				if (typeof msg.roomId === "string" && voiceRooms.has(msg.roomId)) {
+					changed = voiceRooms.get(msg.roomId).delete(client.user);
+				} else {
+					changed = removeUserFromVoice(client.user);
+				}
+				if (changed) broadcastVoiceState();
+				return;
+			}
+
+			if (msg.type === "voice-update") {
+				const roomId = typeof msg.roomId === "string" ? msg.roomId : "";
+				let entry = voiceRooms.get(roomId)?.get(client.user);
+				if (!entry) {
+					for (const members of voiceRooms.values()) {
+						if (members.has(client.user)) {
+							entry = members.get(client.user);
+							break;
+						}
+					}
+				}
+				if (!entry) return;
+				if (typeof msg.muted === "boolean") entry.muted = msg.muted;
+				if (typeof msg.screenSharing === "boolean") entry.screenSharing = msg.screenSharing;
+				broadcastVoiceState();
+				return;
+			}
+
+			if (msg.type === "webrtc-signal") {
+				const toUserId = typeof msg.toUserId === "string" ? msg.toUserId : "";
+				if (!toUserId) return;
+				notify({
+					type: "webrtc-signal",
+					fromUserId: client.user,
+					roomId: msg.roomId || null,
+					signalType: msg.signalType,
+					payload: msg.payload ?? null,
+				}, (u) => u === toUserId);
+				return;
+			}
+
+			if (msg.type === "dm-call") {
+				const toUserId = typeof msg.toUserId === "string" ? msg.toUserId : "";
+				const action = msg.action;
+				if (!toUserId || !["invite", "accept", "decline", "end"].includes(action)) return;
+				notify({
+					type: "dm-call",
+					fromUserId: client.user,
+					fromUser: resolvePublicUser(client.user),
+					action,
+					payload: msg.payload ?? null,
+				}, (u) => u === toUserId);
 			}
 		});
 
-		ws.on("close", () => {
-			if (clients.delete(client)) broadcastPresence();
-		});
+		function cleanupClient() {
+			if (!clients.delete(client)) return;
+			broadcastPresence();
+			if (!onlineUsers().has(client.user) && removeUserFromVoice(client.user)) {
+				broadcastVoiceState();
+			}
+		}
 
-		ws.on("error", () => {
-			if (clients.delete(client)) broadcastPresence();
-		});
+		ws.on("close", cleanupClient);
+		ws.on("error", cleanupClient);
 	});
 
-	return { wss, notify, notifyChannel, notifyDm, onlineUsers, disconnectUser };
+	return { wss, notify, notifyChannel, notifyDm, onlineUsers, disconnectUser, getVoiceRoomsSnapshot };
 }

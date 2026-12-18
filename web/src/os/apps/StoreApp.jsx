@@ -76,6 +76,34 @@ function AppIcon({ icon, name, size = 56 }) {
 	);
 }
 
+function StarRating({ avgRating, ratingCount, compact = false }) {
+	const count = Number(ratingCount || 0);
+	const avg = Number(avgRating || 0);
+	const rounded = Math.round(avg);
+	return (
+		<span
+			className="st-rating"
+			style={{
+				display: "inline-flex",
+				alignItems: "center",
+				gap: 4,
+				fontSize: compact ? 11 : 13,
+				color: "var(--os-muted, #9aa0a6)",
+			}}
+			aria-label={count > 0 ? `${avg.toFixed(1)} out of 5 stars (${count} ratings)` : "No ratings yet"}
+		>
+			<span style={{ color: "#fbbc04", letterSpacing: 1 }} aria-hidden="true">
+				{[1, 2, 3, 4, 5].map((n) => (n <= rounded ? "★" : "☆")).join("")}
+			</span>
+			{count > 0 ? (
+				<span>{avg.toFixed(1)} ({count})</span>
+			) : (
+				<span>{compact ? "New" : "No ratings yet"}</span>
+			)}
+		</span>
+	);
+}
+
 // One app in a grid or row.
 function AppCard({ app, installed, onOpen }) {
 	const status = statusOf(app, installed);
@@ -85,9 +113,17 @@ function AppCard({ app, installed, onOpen }) {
 			<span className="st-card-body">
 				<span className="st-card-name">{app.name}</span>
 				<span className="st-card-dev">{app.developer}</span>
+				<StarRating avgRating={app.avgRating} ratingCount={app.ratingCount} compact />
 				<span className="st-card-summary">{app.summary}</span>
 			</span>
-			{status !== "none" && <span className="st-card-badge">{status === "update" ? "Update" : "Installed"}</span>}
+			{status !== "none" && (
+				<span
+					className={"st-card-badge" + (status === "update" ? " st-card-badge--update" : "")}
+					style={status === "update" ? { background: "#fbbc04", color: "#111" } : undefined}
+				>
+					{status === "update" ? "Update available" : "Installed"}
+				</span>
+			)}
 		</button>
 	);
 }
@@ -124,6 +160,13 @@ function Detail({ appId, installed, onChange, onBack, onOpenApp, onRemoveApp, on
 	const [confirmUninstall, setConfirmUninstall] = useState(false);
 	const [removePromptOpen, setRemovePromptOpen] = useState(false);
 	const [removeReason, setRemoveReason] = useState("");
+	const [ratingInput, setRatingInput] = useState(0);
+	const [hoverRating, setHoverRating] = useState(0);
+	const [reviewText, setReviewText] = useState("");
+	const [rateBusy, setRateBusy] = useState(false);
+	const [rateMsg, setRateMsg] = useState("");
+	const [rateErr, setRateErr] = useState("");
+	const [galleryIdx, setGalleryIdx] = useState(null);
 	const isAdmin = viewerIsAdmin();
 
 	useEffect(() => {
@@ -133,11 +176,59 @@ function Detail({ appId, installed, onChange, onBack, onOpenApp, onRemoveApp, on
 		setConfirmUninstall(false);
 		setRemovePromptOpen(false);
 		setRemoveReason("");
+		setRatingInput(0);
+		setHoverRating(0);
+		setReviewText("");
+		setRateMsg("");
+		setRateErr("");
+		setGalleryIdx(null);
 		api("GET", "/api/store/apps/" + encodeURIComponent(appId))
 			.then((res) => !cancelled && setApp(res.app))
 			.catch((err) => !cancelled && setError(err.message));
 		return () => { cancelled = true; };
 	}, [appId]);
+
+	useEffect(() => {
+		if (galleryIdx === null || !app?.screenshots?.length) return undefined;
+		function onKey(e) {
+			if (e.key === "Escape") setGalleryIdx(null);
+			else if (e.key === "ArrowRight") setGalleryIdx((i) => (i + 1) % app.screenshots.length);
+			else if (e.key === "ArrowLeft") setGalleryIdx((i) => (i - 1 + app.screenshots.length) % app.screenshots.length);
+		}
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [galleryIdx, app?.screenshots]);
+
+	async function submitRating(e) {
+		e.preventDefault();
+		if (!ratingInput) {
+			setRateErr("Select 1 to 5 stars first.");
+			return;
+		}
+		setRateBusy(true);
+		setRateErr("");
+		setRateMsg("");
+		try {
+			const res = await api("POST", "/api/store/apps/" + encodeURIComponent(app.id) + "/rate", {
+				rating: ratingInput,
+				review: reviewText.trim(),
+			});
+			const updated = res.app || {
+				...app,
+				avgRating: res.avgRating ?? app.avgRating,
+				ratingCount: res.ratingCount ?? app.ratingCount,
+				reviews: res.reviews ?? app.reviews,
+			};
+			setApp(updated);
+			onUpdateApp?.(updated);
+			setReviewText("");
+			setRateMsg("Thanks! Your rating has been saved.");
+		} catch (err) {
+			setRateErr(err.message);
+		} finally {
+			setRateBusy(false);
+		}
+	}
 
 	if (error) return <div className="st-page"><BackButton onBack={onBack} /><p className="st-error">{error}</p></div>;
 	if (!app) return <div className="st-page"><BackButton onBack={onBack} /><p className="st-empty">Loading…</p></div>;
@@ -183,8 +274,21 @@ function Detail({ appId, installed, onChange, onBack, onOpenApp, onRemoveApp, on
 			<header className="st-hero">
 				<AppIcon icon={app.icon} name={app.name} size={96} />
 				<div className="st-hero-text">
-					<h1>{app.name}</h1>
+					<div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+						<h1 style={{ margin: 0 }}>{app.name}</h1>
+						{status === "update" && (
+							<span
+								className="st-card-badge st-card-badge--update"
+								style={{ position: "static", background: "#fbbc04", color: "#111" }}
+							>
+								Update available
+							</span>
+						)}
+					</div>
 					<p className="st-dev">{app.developer} · {app.category}</p>
+					<div style={{ margin: "4px 0 8px" }}>
+						<StarRating avgRating={app.avgRating} ratingCount={app.ratingCount} />
+					</div>
 					<p className="st-summary">{app.summary}</p>
 					<div className="st-actions">
 						{status === "none" && <button className="st-btn st-btn--primary" onClick={doInstall}>Install</button>}
@@ -242,10 +346,66 @@ function Detail({ appId, installed, onChange, onBack, onOpenApp, onRemoveApp, on
 			</header>
 
 			{app.screenshots && app.screenshots.length > 0 && (
-				<div className="st-shots">
-					{app.screenshots.map((src, i) => (
-						<img key={i} src={src} alt={app.name + " screenshot " + (i + 1)} />
-					))}
+				<section className="st-block">
+					<h2>Screenshots</h2>
+					<div className="st-shots">
+						{app.screenshots.map((src, i) => (
+							<button
+								key={i}
+								type="button"
+								onClick={() => setGalleryIdx(i)}
+								aria-label={`Preview ${app.name} screenshot ${i + 1}`}
+								style={{ padding: 0, border: "none", background: "transparent", cursor: "pointer" }}
+							>
+								<img src={src} alt={app.name + " screenshot " + (i + 1)} />
+							</button>
+						))}
+					</div>
+				</section>
+			)}
+
+			{galleryIdx !== null && app.screenshots?.[galleryIdx] && (
+				<div
+					role="dialog"
+					aria-modal="true"
+					aria-label={`${app.name} screenshot preview`}
+					onClick={() => setGalleryIdx(null)}
+					style={{
+						position: "fixed",
+						inset: 0,
+						background: "rgba(0,0,0,0.82)",
+						display: "flex",
+						flexDirection: "column",
+						alignItems: "center",
+						justifyContent: "center",
+						zIndex: 1000,
+						padding: 20,
+						gap: 12,
+					}}
+				>
+					<div onClick={(e) => e.stopPropagation()} style={{ maxWidth: "90%", maxHeight: "80vh", display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+						<img
+							src={app.screenshots[galleryIdx]}
+							alt={`${app.name} screenshot ${galleryIdx + 1}`}
+							style={{ maxWidth: "100%", maxHeight: "72vh", borderRadius: 10, boxShadow: "0 12px 40px rgba(0,0,0,0.6)" }}
+						/>
+						<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+							{app.screenshots.length > 1 && (
+								<>
+									<button type="button" className="st-btn" onClick={() => setGalleryIdx((i) => (i - 1 + app.screenshots.length) % app.screenshots.length)}>
+										Prev
+									</button>
+									<span className="st-muted">{galleryIdx + 1} / {app.screenshots.length}</span>
+									<button type="button" className="st-btn" onClick={() => setGalleryIdx((i) => (i + 1) % app.screenshots.length)}>
+										Next
+									</button>
+								</>
+							)}
+							<button type="button" className="st-btn st-btn--primary" onClick={() => setGalleryIdx(null)}>
+								Close
+							</button>
+						</div>
+					</div>
 				</div>
 			)}
 
@@ -260,6 +420,72 @@ function Detail({ appId, installed, onChange, onBack, onOpenApp, onRemoveApp, on
 					<p className="st-muted">This app asks for no special permissions.</p>
 				) : (
 					<ul className="st-list">{permList.map((p) => <li key={p}>{p}</li>)}</ul>
+				)}
+			</section>
+
+			<section className="st-block">
+				<h2>Ratings &amp; Reviews</h2>
+				<div style={{ marginBottom: 12 }}>
+					<StarRating avgRating={app.avgRating} ratingCount={app.ratingCount} />
+				</div>
+				<form onSubmit={submitRating} style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 460, marginBottom: 16 }}>
+					<div style={{ display: "flex", alignItems: "center", gap: 4 }} role="radiogroup" aria-label="Rate this app">
+						{[1, 2, 3, 4, 5].map((star) => {
+							const active = (hoverRating || ratingInput) >= star;
+							return (
+								<button
+									key={star}
+									type="button"
+									aria-label={`Rate ${star} star${star === 1 ? "" : "s"}`}
+									aria-pressed={ratingInput === star}
+									onMouseEnter={() => setHoverRating(star)}
+									onMouseLeave={() => setHoverRating(0)}
+									onClick={() => setRatingInput(star)}
+									style={{
+										background: "transparent",
+										border: "none",
+										cursor: "pointer",
+										fontSize: 22,
+										lineHeight: 1,
+										padding: "2px 4px",
+										color: active ? "#fbbc04" : "var(--os-muted, #666)",
+									}}
+								>
+									{active ? "★" : "☆"}
+								</button>
+							);
+						})}
+						{ratingInput > 0 && <span className="st-muted" style={{ marginLeft: 6 }}>{ratingInput} / 5</span>}
+					</div>
+					<textarea
+						rows={2}
+						maxLength={500}
+						value={reviewText}
+						onChange={(e) => setReviewText(e.target.value)}
+						placeholder="Write a review (optional)…"
+						aria-label="Review text"
+						disabled={rateBusy}
+						style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid var(--os-border, #3c4043)", background: "var(--os-surface, #202124)", color: "inherit", resize: "vertical" }}
+					/>
+					<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+						<button type="submit" className="st-btn st-btn--primary" disabled={rateBusy}>
+							{rateBusy ? "Submitting…" : "Submit rating"}
+						</button>
+						{rateMsg && <span className="st-muted" role="status">{rateMsg}</span>}
+						{rateErr && <span className="st-error" role="alert">{rateErr}</span>}
+					</div>
+				</form>
+				{Array.isArray(app.reviews) && app.reviews.length > 0 && (
+					<ul className="st-versions">
+						{app.reviews.slice(0, 15).map((r, i) => (
+							<li key={r.id || `${r.user || r.username || "u"}-${i}`}>
+								<strong>{r.username || r.user || "User"}</strong>
+								<span style={{ color: "#fbbc04", marginLeft: 8 }}>{"★".repeat(Math.max(1, Math.min(5, Number(r.rating || 5))))}</span>
+								{r.createdAt && <span className="st-muted"> · {dateText(r.createdAt)}</span>}
+								{r.review && <p className="st-muted" style={{ marginTop: 4 }}>{r.review}</p>}
+							</li>
+						))}
+					</ul>
 				)}
 			</section>
 
@@ -409,6 +635,11 @@ export default function StoreApp() {
 									<AppIcon icon={app.icon} name={app.name} size={40} />
 									<button className="st-installed-name" onClick={() => openDetail(app.id)}>{app.name}</button>
 									<span className="st-muted">{installed[app.id].version}</span>
+									{installed[app.id].version !== app.version && (
+										<span className="st-card-badge st-card-badge--update" style={{ position: "static", background: "#fbbc04", color: "#111" }}>
+											Update available
+										</span>
+									)}
 									<button className="st-btn" onClick={() => openApp("store:" + app.id)}>Open</button>
 								</li>
 							))}

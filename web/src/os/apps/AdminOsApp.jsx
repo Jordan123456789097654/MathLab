@@ -54,6 +54,78 @@ function MigrationSecurityTab() {
 	const [keepPinned, setKeepPinned] = useState(true);
 	const [purgeBusy, setPurgeBusy] = useState("");
 
+	const [telemetry, setTelemetry] = useState(null);
+	const [maintMinutes, setMaintMinutes] = useState("15");
+	const [maintDuration, setMaintDuration] = useState("30");
+	const [maintMessage, setMaintMessage] = useState("");
+	const [maintBusy, setMaintBusy] = useState(false);
+	const [backupBusy, setBackupBusy] = useState(false);
+
+	useEffect(() => {
+		let cancelled = false;
+		function fetchTelemetry() {
+			api("GET", "/api/admin/telemetry")
+				.then((t) => { if (!cancelled) setTelemetry(t); })
+				.catch(() => {});
+		}
+		fetchTelemetry();
+		const timer = setInterval(fetchTelemetry, 5000);
+		return () => {
+			cancelled = true;
+			clearInterval(timer);
+		};
+	}, []);
+
+	async function handleScheduleMaintenance(clear = false) {
+		setMaintBusy(true);
+		setErr("");
+		setNotice("");
+		try {
+			const payload = clear
+				? { clear: true }
+				: {
+					minutesFromNow: Math.max(0, Number(maintMinutes || 0)),
+					durationMinutes: Math.max(1, Number(maintDuration || 15)),
+					duration: Math.max(1, Number(maintDuration || 15)),
+					message: maintMessage.trim(),
+				};
+			await api("POST", "/api/admin/maintenance/schedule", payload);
+			setNotice(clear ? "Scheduled maintenance cleared." : "Maintenance window scheduled.");
+			if (clear) setMaintMessage("");
+		} catch (e) {
+			setErr(e.message);
+		} finally {
+			setMaintBusy(false);
+		}
+	}
+
+	async function handleDownloadBackup() {
+		setBackupBusy(true);
+		setErr("");
+		setNotice("");
+		try {
+			const res = await fetch("/api/admin/backup", { credentials: "same-origin" });
+			if (!res.ok) {
+				const errData = await res.json().catch(() => ({}));
+				throw new Error(errData.error || `Backup failed (${res.status})`);
+			}
+			const blob = await res.blob();
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement("a");
+			a.href = url;
+			a.download = `mathlab-backup-${new Date().toISOString().slice(0, 10)}.json`;
+			document.body.appendChild(a);
+			a.click();
+			a.remove();
+			URL.revokeObjectURL(url);
+			setNotice("Database backup downloaded.");
+		} catch (e) {
+			setErr(e.message);
+		} finally {
+			setBackupBusy(false);
+		}
+	}
+
 	const load = useCallback(() => {
 		setLoading(true);
 		setErr("");
@@ -272,6 +344,118 @@ function MigrationSecurityTab() {
 						onClick={() => handlePurge("all")}
 					>
 						{purgeBusy === "all" ? "Purging…" : "Purge All Chat"}
+					</button>
+				</div>
+			</section>
+
+			<section className="os-adminOs-card">
+				<div className="os-adminOs-card-head">
+					<div>
+						<h3 className="os-adminOs-card-title">Live Telemetry</h3>
+						<p className="os-adminOs-card-desc">Auto-refreshing every 5s: online presence, voice, memory/CPU, and security events.</p>
+					</div>
+				</div>
+				<div className="os-adminOs-stat-grid">
+					<div className="os-adminOs-stat-card">
+						<span className="os-adminOs-stat-label">Online Users</span>
+						<span className="os-adminOs-stat-value">{telemetry ? (telemetry.onlineUsers ?? telemetry.online ?? 0) : "—"}</span>
+					</div>
+					<div className="os-adminOs-stat-card">
+						<span className="os-adminOs-stat-label">Active Sessions</span>
+						<span className="os-adminOs-stat-value">{telemetry ? (telemetry.activeSessions ?? telemetry.sessions ?? 0) : "—"}</span>
+					</div>
+					<div className="os-adminOs-stat-card">
+						<span className="os-adminOs-stat-label">Voice Users</span>
+						<span className="os-adminOs-stat-value">{telemetry ? (telemetry.activeVoiceUsers ?? telemetry.voiceUsers ?? 0) : "—"}</span>
+					</div>
+					<div className="os-adminOs-stat-card">
+						<span className="os-adminOs-stat-label">Memory / CPU</span>
+						<span className="os-adminOs-stat-value" style={{ fontSize: 16 }}>
+							{telemetry
+								? `${telemetry.memoryMb ?? telemetry.memory?.rssMb ?? "—"} MB · ${telemetry.cpuPercent ?? telemetry.cpuLoad ?? "—"}%`
+								: "—"}
+						</span>
+					</div>
+				</div>
+				{Array.isArray(telemetry?.securityEvents || telemetry?.recentSecurityEvents || telemetry?.events) &&
+					(telemetry.securityEvents || telemetry.recentSecurityEvents || telemetry.events).length > 0 && (
+					<ul style={{ margin: "10px 0 0", paddingLeft: 18, fontSize: 12 }}>
+						{(telemetry.securityEvents || telemetry.recentSecurityEvents || telemetry.events).slice(0, 6).map((ev, idx) => (
+							<li key={ev.id || idx} style={{ marginBottom: 4 }}>
+								<span>{ev.action || ev.type || "Security event"}</span>
+								{ev.email || ev.username ? <span> · <strong>{ev.email || ev.username}</strong></span> : null}
+								{ev.at || ev.ts ? <span style={{ opacity: 0.7 }}> · {timeAgo(ev.at || ev.ts)}</span> : null}
+							</li>
+						))}
+					</ul>
+				)}
+			</section>
+
+			<section className="os-adminOs-card">
+				<h3 className="os-adminOs-card-title">Scheduled Maintenance</h3>
+				<p className="os-adminOs-card-desc">Schedule an upcoming maintenance window or clear the active schedule.</p>
+				<form
+					onSubmit={(e) => { e.preventDefault(); handleScheduleMaintenance(false); }}
+					className="os-adminOs-form-grid"
+				>
+					<label className="os-adminOs-field">
+						<span>Minutes from now</span>
+						<input
+							className="os-adminOs-input"
+							type="number"
+							min={0}
+							value={maintMinutes}
+							onChange={(e) => setMaintMinutes(e.target.value)}
+							disabled={maintBusy}
+						/>
+					</label>
+					<label className="os-adminOs-field">
+						<span>Duration (minutes)</span>
+						<input
+							className="os-adminOs-input"
+							type="number"
+							min={1}
+							value={maintDuration}
+							onChange={(e) => setMaintDuration(e.target.value)}
+							disabled={maintBusy}
+						/>
+					</label>
+					<label className="os-adminOs-field os-adminOs-field-wide">
+						<span>Message</span>
+						<input
+							className="os-adminOs-input"
+							type="text"
+							maxLength={240}
+							placeholder="Scheduled maintenance window…"
+							value={maintMessage}
+							onChange={(e) => setMaintMessage(e.target.value)}
+							disabled={maintBusy}
+						/>
+					</label>
+					<div className="os-adminOs-row" style={{ marginBottom: 0 }}>
+						<button type="submit" className="os-adminOs-btn os-adminOs-btn-primary" disabled={maintBusy}>
+							{maintBusy ? "Saving…" : "Schedule Maintenance"}
+						</button>
+						<button type="button" className="os-adminOs-btn" disabled={maintBusy} onClick={() => handleScheduleMaintenance(true)}>
+							Clear
+						</button>
+					</div>
+				</form>
+			</section>
+
+			<section className="os-adminOs-card">
+				<div className="os-adminOs-card-head">
+					<div>
+						<h3 className="os-adminOs-card-title">Database Backup</h3>
+						<p className="os-adminOs-card-desc">Download a full JSON database backup snapshot.</p>
+					</div>
+					<button
+						type="button"
+						className="os-adminOs-btn os-adminOs-btn-primary"
+						disabled={backupBusy}
+						onClick={handleDownloadBackup}
+					>
+						{backupBusy ? "Preparing…" : "Download Backup"}
 					</button>
 				</div>
 			</section>

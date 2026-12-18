@@ -1,5 +1,7 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { Icon } from "../components/Icons.jsx";
+import { VOICE_ROOMS, VoiceConnectedBar } from "./ChatVoice.jsx";
+import { STATUS_PRESETS, statusColorOf } from "./ChatProfile.jsx";
 
 const BASE = "/api/v2/chat";
 
@@ -30,10 +32,33 @@ export default function ChatSidebar({
 	onCreateChannel,
 	onOpenProfile,
 	onOpenFriends,
+	onChangeStatusPreset,
+	voiceRooms,
+	activeVoiceRoomId,
+	dmCall,
+	voiceMuted,
+	voiceScreenSharing,
+	onJoinVoice,
+	onLeaveVoice,
+	onToggleVoiceMute,
+	onToggleVoiceScreenShare,
 	collapsed,
 	me,
 }) {
 	const [dmFilter, setDmFilter] = useState("");
+	const [showStatusMenu, setShowStatusMenu] = useState(false);
+	const statusMenuRef = useRef(null);
+
+	useEffect(() => {
+		if (!showStatusMenu) return;
+		const onDocClick = (e) => {
+			if (statusMenuRef.current && !statusMenuRef.current.contains(e.target)) {
+				setShowStatusMenu(false);
+			}
+		};
+		document.addEventListener("mousedown", onDocClick);
+		return () => document.removeEventListener("mousedown", onDocClick);
+	}, [showStatusMenu]);
 
 	// Merge active DM threads and friends so newly-added friends with 0 messages appear immediately
 	const mergedDms = useMemo(() => {
@@ -209,29 +234,135 @@ export default function ChatSidebar({
 								</div>
 							);
 						})}
+
+						{/* Voice Channels */}
+						<div className="c2-section-label" style={{ marginTop: 14 }}>
+							<span>Voice Channels</span>
+						</div>
+						{VOICE_ROOMS.map((room) => {
+							const participants = voiceRooms?.[room.id] || [];
+							const isJoined = activeVoiceRoomId === room.id;
+							return (
+								<div key={room.id} className="c2-voice-room-group">
+									<div
+										className={`c2-channel-item c2-voice-room${isJoined ? " active" : ""}`}
+										onClick={() => onJoinVoice?.(room.id)}
+										title={isJoined ? `Connected to ${room.name}` : `Join ${room.name}`}
+									>
+										<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style={{ color: isJoined ? "#23a55a" : "#80848e", flexShrink: 0 }}>
+											<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+										</svg>
+										<span className="c2-channel-name">{room.name}</span>
+										{participants.length > 0 && (
+											<span className="c2-voice-count">{participants.length}</span>
+										)}
+									</div>
+									{participants.length > 0 && (
+										<div className="c2-voice-participants">
+											{participants.map((p) => {
+												const pname = p.displayName || p.name || p.userId;
+												return (
+													<div key={p.userId} className="c2-voice-participant">
+														<div className="c2-voice-participant-avatar">
+															{p.avatarFileId
+																? <img src={fileUrl(p.avatarFileId)} alt="" />
+																: <span style={{ color: colorFor(p.name || pname) }}>{(pname[0] || "?").toUpperCase()}</span>
+															}
+														</div>
+														<span className="c2-voice-participant-name">{pname}</span>
+														{p.screenSharing && <span className="c2-voice-live-pill">LIVE</span>}
+														{p.muted && (
+															<span className="c2-voice-muted-icon" title="Muted">
+																<Icon name="mute" size={12} />
+															</span>
+														)}
+													</div>
+												);
+											})}
+										</div>
+									)}
+								</div>
+							);
+						})}
 					</div>
 				</>
 			)}
 
+			{/* Voice Connected Bar */}
+			<VoiceConnectedBar
+				activeRoomId={activeVoiceRoomId}
+				dmCall={dmCall}
+				muted={voiceMuted}
+				screenSharing={voiceScreenSharing}
+				onToggleMute={onToggleVoiceMute}
+				onToggleScreenShare={onToggleVoiceScreenShare}
+				onDisconnect={onLeaveVoice}
+			/>
+
 			{/* Bottom User Dock (#232428) */}
 			{me && (
-				<div className="c2-sidebar-me" onClick={onOpenProfile} title="User Settings & Profile">
-					<div className="c2-sidebar-me-avatar-wrap">
-						<div className="c2-sidebar-me-avatar">
-							{me.avatarFileId
-								? <img src={fileUrl(me.avatarFileId)} alt="" />
-								: <span style={{ color: colorFor(me.name || "?") }}>
-										{(me.displayName || me.name || "?")[0]?.toUpperCase()}
-									</span>
-							}
+				<div className="c2-sidebar-me-wrap" ref={statusMenuRef}>
+					{showStatusMenu && (
+						<div className="c2-status-popover">
+							<div className="c2-status-popover-title">Set Status</div>
+							{STATUS_PRESETS.map((p) => (
+								<button
+									key={p.id}
+									type="button"
+									className={`c2-status-popover-item${(me.statusPreset || "Online") === p.id ? " active" : ""}`}
+									onClick={() => {
+										setShowStatusMenu(false);
+										onChangeStatusPreset?.(p.id);
+									}}
+								>
+									<span className="c2-status-dot" style={{ background: p.color }} />
+									<span>{p.label}</span>
+								</button>
+							))}
 						</div>
-						<div className="c2-sidebar-me-dot" />
+					)}
+					<div className="c2-sidebar-me">
+						<div
+							className="c2-sidebar-me-avatar-wrap"
+							onClick={(e) => {
+								e.stopPropagation();
+								setShowStatusMenu((v) => !v);
+							}}
+							title="Change status preset"
+							style={{ cursor: "pointer" }}
+						>
+							<div className="c2-sidebar-me-avatar">
+								{me.avatarFileId
+									? <img src={fileUrl(me.avatarFileId)} alt="" />
+									: <span style={{ color: colorFor(me.name || "?") }}>
+											{(me.displayName || me.name || "?")[0]?.toUpperCase()}
+										</span>
+								}
+							</div>
+							<div
+								className="c2-sidebar-me-dot"
+								style={{ background: statusColorOf(me.statusPreset) }}
+							/>
+						</div>
+						<div
+							style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
+							onClick={onOpenProfile}
+							title="User Settings & Profile"
+						>
+							<div className="c2-sidebar-me-name">{me.displayName || me.name}</div>
+							<div className="c2-sidebar-me-status">
+								{me.status || me.statusPreset || "Online"}
+							</div>
+						</div>
+						<button
+							type="button"
+							className="c2-sidebar-me-settings-btn"
+							onClick={onOpenProfile}
+							title="User Settings & Profile"
+						>
+							<Icon name="settings" size={16} />
+						</button>
 					</div>
-					<div style={{ flex: 1, minWidth: 0 }}>
-						<div className="c2-sidebar-me-name">{me.displayName || me.name}</div>
-						<div className="c2-sidebar-me-status">{me.status || "Online"}</div>
-					</div>
-					<Icon name="settings" size={16} />
 				</div>
 			)}
 		</div>

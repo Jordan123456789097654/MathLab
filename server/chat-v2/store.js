@@ -25,6 +25,7 @@ export function data(getDb) {
 			mutes: {},          // { [userId]: { until: number } }  — 0/missing = not muted
 			bans: {},           // { [userId]: { until: number|null } } — null = permanent
 			readReceipts: {},   // { [dmId]: { [userId]: lastReadAt } }
+			automod: { customPhrases: [], customRegexes: [], spamThreshold: 3, burstLimit: 6, autoMuteMinutes: 5 },
 			lastPurgeWeek: null,
 		};
 	}
@@ -41,6 +42,7 @@ export function data(getDb) {
 	v2.mutes          ??= {};
 	v2.bans           ??= {};
 	v2.readReceipts   ??= {};
+	v2.automod        ??= { customPhrases: [], customRegexes: [], spamThreshold: 3, burstLimit: 6, autoMuteMinutes: 5 };
 	return v2;
 }
 
@@ -109,11 +111,19 @@ export function publicUser(db, name, onlineSet) {
 	if (u.role === "admin") role = "admin";
 	// ADMIN_EMAILS is not accessible here; callers who know should override role.
 	if (u.role === "mod") role = "moderator";
+	const badges = [];
+	if (role === "admin" || role === "moderator") badges.push("Staff");
+	if ((u.accountVersion || 0) >= 2) badges.push("Verified");
+	if (u.migratedAt) badges.push("Early Migrator");
 	return {
 		id: name,
 		name,
 		displayName: u.chatV2DisplayName || u.email || name,
 		status: u.chatV2Status || "",
+		statusPreset: u.chatV2StatusPreset || "online",
+		bio: u.chatV2Bio ?? u.bio ?? "",
+		bannerColor: u.chatV2BannerColor || "#5865f2",
+		badges,
 		pronouns: u.chatV2Pronouns || "",
 		avatarFileId: u.chatV2AvatarFileId || null,
 		role,
@@ -136,7 +146,12 @@ export function publicMessage(msg, v2Files, db, onlineSet, roleOverride) {
 	const files = v2Files || [];
 	const attachments = (msg.attachments || []).map((id) => publicFile(files.find((f) => f.id === id))).filter(Boolean);
 	const authorUser = publicUser(db, msg.author, onlineSet);
-	if (roleOverride && roleOverride[msg.author]) authorUser.role = roleOverride[msg.author];
+	if (roleOverride && roleOverride[msg.author]) {
+		authorUser.role = roleOverride[msg.author];
+		if (["admin", "owner", "moderator"].includes(authorUser.role) && !authorUser.badges.includes("Staff")) {
+			authorUser.badges.unshift("Staff");
+		}
+	}
 	let replyTo = null;
 	if (msg.replyTo) {
 		const replyAuthorName = typeof msg.replyTo.author === "string" ? msg.replyTo.author : msg.replyTo.author?.id || msg.replyTo.author?.name || "";
@@ -155,6 +170,8 @@ export function publicMessage(msg, v2Files, db, onlineSet, roleOverride) {
 		text: msg.text,
 		html: msg.html,
 		replyTo,
+		threadParentId: msg.threadParentId || null,
+		poll: msg.poll || null,
 		attachments,
 		reactions: msg.reactions || {},
 		pinned: !!msg.pinned,

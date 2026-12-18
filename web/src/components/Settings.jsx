@@ -156,6 +156,9 @@ export default function Settings({ state, account, isAdmin, onChange, onReplaceS
 
 			<section className="internal-section">
 				<h2>Privacy and data</h2>
+				<Row label="Ad & tracker blocker" hint="Block known ad networks and tracking domains before they load.">
+					<Toggle value={s.adBlock !== false} onChange={(v) => set("adBlock", v)} />
+				</Row>
 				<Row label="Browsing history" hint={`${state.history.length} saved visits.`}>
 					{confirmAction === "history" ? (
 						<div className="row-actions">

@@ -4,24 +4,40 @@
 import crypto from "node:crypto";
 import { data, newId, dmKey, publicUser, publicFile, publicMessage, renderMarkdown, DEFAULT_CHANNELS } from "./store.js";
 import { isMuted, isBanned, filterText, writeAudit, ALLOWED_REACTIONS, checkSpamAndAbuse } from "./moderation.js";
+import { setCustomFilterConfig } from "../../chat-filter.js";
 import { MEMBER_MAX, VOICE_MAX, ALLOWED_MIME, kindOf, readRaw } from "./files.js";
 import { createRealtime } from "./realtime.js";
 
 const BASE = "/api/v2/chat";
 const TEXT_MAX = 2000;
 const SEARCH_MAX = 200;
+const STATUS_PRESETS = new Set(["online", "in_class", "studying", "dnd"]);
 
 // Weekly purge: Georgia UTC+4, Sunday 03:00.
 const PURGE_TZ_OFFSET_MS = 4 * 60 * 60 * 1000;
 
 export function createChatV2(ctx) {
 	const { getDb, saveDb, sessionFor, isAdminAccount, isModerator, sendJson, rateLimited, audit } = ctx;
-	const { wss, notify, notifyChannel, notifyDm, onlineUsers, disconnectUser } = createRealtime({ sessionFor, getDb });
+	const { wss, notify, notifyChannel, notifyDm, onlineUsers, disconnectUser, getVoiceRoomsSnapshot } = createRealtime({
+		sessionFor,
+		getDb,
+		getPublicUser: (id) => userShape(id),
+	});
 
 	// ---- helpers ----
 
 	function v2() { return data(getDb); }
 	function db() { return getDb(); }
+
+	// Initialize dynamic auto-mod filter config from store on startup.
+	if (getDb()) {
+		const initStore = v2();
+		initStore.automod ??= { customPhrases: [], customRegexes: [], spamThreshold: 3, burstLimit: 6, autoMuteMinutes: 5 };
+		setCustomFilterConfig({
+			phrases: initStore.automod.customPhrases || [],
+			regexes: initStore.automod.customRegexes || [],
+		});
+	}
 
 	function safeDecode(v) {
 		try { return decodeURIComponent(v); } catch { return null; }
@@ -41,6 +57,9 @@ export function createChatV2(ctx) {
 	function userShape(name) {
 		const u = publicUser(db(), name, onlineUsers());
 		u.role = roleOf(name);
+		if (["admin", "owner", "moderator"].includes(u.role) && !u.badges.includes("Staff")) {
+			u.badges.unshift("Staff");
+		}
 		return u;
 	}
 
@@ -48,7 +67,13 @@ export function createChatV2(ctx) {
 	function msgShape(msg) {
 		if (!msg) return null;
 		const overrides = { [msg.author]: roleOf(msg.author) };
-		return publicMessage(msg, v2().files, db(), onlineUsers(), overrides);
+		const pub = publicMessage(msg, v2().files, db(), onlineUsers(), overrides);
+		if (pub && !pub.deleted) {
+			pub.threadCount = msg.channelId
+				? v2().messages.filter((m) => !m.deleted && m.threadParentId === msg.id).length
+				: 0;
+		}
+		return pub;
 	}
 
 	function canAccessMessage(store, msg, me) {
@@ -307,11 +332,33 @@ export function createChatV2(ctx) {
 			if (rateLimited("chatv2:" + me, 5, 10 * 1000)) return sendJson(res, 429, { error: "Slow down." });
 			const rawText = typeof body?.text === "string" ? body.text.trim() : "";
 			const hasFiles = Array.isArray(body?.attachments) && body.attachments.length > 0;
-			if (!rawText && !hasFiles) return sendJson(res, 400, { error: "Message text or attachment required." });
+			const hasPoll = body?.poll !== undefined && body?.poll !== null;
+			if (!rawText && !hasFiles && !hasPoll) return sendJson(res, 400, { error: "Message text, poll, or attachment required." });
 			if (rawText.length > TEXT_MAX) return sendJson(res, 400, { error: `Message too long (max ${TEXT_MAX} characters).` });
 
+			let threadParentId = null;
+			if (body?.threadParentId !== undefined && body?.threadParentId !== null && body?.threadParentId !== "") {
+				const parent = store.messages.find((m) => m.id === body.threadParentId && m.channelId === ch.id && !m.deleted);
+				if (!parent) return sendJson(res, 404, { error: "Parent message not found." });
+				threadParentId = parent.id;
+			}
+
+			let poll = null;
+			if (hasPoll) {
+				const rawQ = typeof body.poll?.question === "string" ? body.poll.question.trim() : "";
+				const rawOpts = Array.isArray(body.poll?.options)
+					? body.poll.options.map((o) => (typeof o === "string" ? o.trim().slice(0, 100) : "")).filter(Boolean)
+					: [];
+				if (!rawQ || rawQ.length > 200) return sendJson(res, 400, { error: "Poll question required (max 200 chars)." });
+				if (rawOpts.length < 2 || rawOpts.length > 6) return sendJson(res, 400, { error: "Poll must have 2 to 6 options." });
+				poll = {
+					question: filterText(rawQ).text,
+					options: rawOpts.map((t, i) => ({ id: "opt" + i, text: filterText(t).text, votes: [] })),
+				};
+			}
+
 			const { text: filteredText, filtered } = filterText(rawText);
-			const abuse = checkSpamAndAbuse(store, me, rawText, filtered, admin);
+			const abuse = checkSpamAndAbuse(store, me, rawText, filtered, admin, store.automod);
 			if (abuse.block) {
 				if (abuse.autoMuted) saveDb();
 				return sendJson(res, abuse.autoMuted ? 403 : 429, { error: abuse.block });
@@ -340,6 +387,8 @@ export function createChatV2(ctx) {
 				text: filteredText,
 				html,
 				replyTo,
+				threadParentId,
+				poll,
 				attachments,
 				reactions: {},
 				pinned: false,
@@ -454,6 +503,43 @@ export function createChatV2(ctx) {
 			saveDb();
 			notifyChannel({ type: "pin", message: msgShape(msg) });
 			return sendJson(res, 200, { ok: true });
+		}
+
+		// ----- POST /messages/:id/vote -----
+		const voteMatch = path.match(/^\/messages\/([^/]+)\/vote$/);
+		if (req.method === "POST" && voteMatch) {
+			const msg = store.messages.find((m) => m.id === voteMatch[1] && !m.deleted) ||
+			            store.dmMessages.find((m) => m.id === voteMatch[1] && !m.deleted);
+			if (!msg || !canAccessMessage(store, msg, me)) return sendJson(res, 404, { error: "Message not found." });
+			if (isBanned(store, me) || isMuted(store, me)) return sendJson(res, 403, { error: "You cannot vote right now." });
+			if (!msg.poll || !Array.isArray(msg.poll.options)) return sendJson(res, 400, { error: "Message has no poll." });
+			const optionId = typeof body?.optionId === "string" ? body.optionId : "";
+			const targetOpt = msg.poll.options.find((o) => o.id === optionId);
+			if (!targetOpt) return sendJson(res, 400, { error: "Invalid poll option." });
+			const alreadyVoted = Array.isArray(targetOpt.votes) && targetOpt.votes.includes(me);
+			for (const opt of msg.poll.options) {
+				opt.votes = Array.isArray(opt.votes) ? opt.votes.filter((u) => u !== me) : [];
+			}
+			if (!alreadyVoted) targetOpt.votes.push(me);
+			saveDb();
+			const pub = msgShape(msg);
+			if (msg.channelId) notifyChannel({ type: "message-update", message: pub });
+			else if (msg.dmId) {
+				const dm = store.dms[msg.dmId];
+				if (dm) notifyDm({ type: "message-update", message: pub }, dm.members[0], dm.members[1]);
+			}
+			return sendJson(res, 200, { message: pub });
+		}
+
+		// ----- GET /messages/:id/thread -----
+		const threadMatch = path.match(/^\/messages\/([^/]+)\/thread$/);
+		if (req.method === "GET" && threadMatch) {
+			const parent = store.messages.find((m) => m.id === threadMatch[1] && !m.deleted);
+			if (!parent || !canAccessMessage(store, parent, me)) return sendJson(res, 404, { error: "Message not found." });
+			const replies = store.messages
+				.filter((m) => !m.deleted && m.threadParentId === parent.id)
+				.map(msgShape);
+			return sendJson(res, 200, { parent: msgShape(parent), replies });
 		}
 
 		// ----- DELETE /messages/:id/pin -----
@@ -661,7 +747,7 @@ export function createChatV2(ctx) {
 			if (rawText.length > TEXT_MAX) return sendJson(res, 400, { error: `Message too long (max ${TEXT_MAX} characters).` });
 
 			const { text: filteredText, filtered } = filterText(rawText);
-			const abuse = checkSpamAndAbuse(store, me, rawText, filtered, admin);
+			const abuse = checkSpamAndAbuse(store, me, rawText, filtered, admin, store.automod);
 			if (abuse.block) {
 				if (abuse.autoMuted) saveDb();
 				return sendJson(res, abuse.autoMuted ? 403 : 429, { error: abuse.block });
@@ -776,6 +862,14 @@ export function createChatV2(ctx) {
 			return sendJson(res, 200, { user: userShape(me) });
 		}
 
+		// ----- GET /users/:id/profile -----
+		const userProfileMatch = path.match(/^\/users\/([^/]+)\/profile$/);
+		if (req.method === "GET" && userProfileMatch) {
+			const target = (safeDecode(userProfileMatch[1]) || "").toLowerCase();
+			if (!db().users?.[target]) return sendJson(res, 404, { error: "User not found." });
+			return sendJson(res, 200, { user: userShape(target) });
+		}
+
 		// ----- GET /users/:id -----
 		const userMatch = path.match(/^\/users\/([^/]+)$/);
 		if (req.method === "GET" && userMatch) {
@@ -784,8 +878,8 @@ export function createChatV2(ctx) {
 			return sendJson(res, 200, { user: userShape(target) });
 		}
 
-		// ----- PUT /me/profile -----
-		if (req.method === "PUT" && path === "/me/profile") {
+		// ----- PUT /me/profile and PUT /users/me -----
+		if (req.method === "PUT" && (path === "/me/profile" || path === "/users/me")) {
 			const user = db().users?.[me];
 			if (!user) return sendJson(res, 404, { error: "User not found." });
 			if (typeof body?.displayName === "string") {
@@ -797,6 +891,22 @@ export function createChatV2(ctx) {
 				const v = body.status.trim();
 				if (v.length > 80) return sendJson(res, 400, { error: "status max 80 characters." });
 				user.chatV2Status = v;
+			}
+			if (typeof body?.statusPreset === "string") {
+				if (!STATUS_PRESETS.has(body.statusPreset)) {
+					return sendJson(res, 400, { error: "statusPreset must be online, in_class, studying, or dnd." });
+				}
+				user.chatV2StatusPreset = body.statusPreset;
+			}
+			if (typeof body?.bio === "string") {
+				const v = body.bio.trim();
+				if (v.length > 160) return sendJson(res, 400, { error: "bio max 160 characters." });
+				user.chatV2Bio = v;
+			}
+			if (typeof body?.bannerColor === "string") {
+				const v = body.bannerColor.trim();
+				if (!/^#[0-9a-fA-F]{6}$/.test(v)) return sendJson(res, 400, { error: "bannerColor must be a 6-digit hex color." });
+				user.chatV2BannerColor = v;
 			}
 			if (typeof body?.pronouns === "string") {
 				const v = body.pronouns.trim();
@@ -843,6 +953,57 @@ export function createChatV2(ctx) {
 			store.reports.push(report);
 			saveDb();
 			return sendJson(res, 201, { report: { id: report.id } });
+		}
+
+		// ----- GET /voice -----
+		if (req.method === "GET" && path === "/voice") {
+			return sendJson(res, 200, { rooms: getVoiceRoomsSnapshot() });
+		}
+
+		// ----- GET /mod/automod & PUT /mod/automod -----
+		if (req.method === "GET" && path === "/mod/automod") {
+			if (!mod) return sendJson(res, 403, { error: "Moderators only." });
+			return sendJson(res, 200, { automod: store.automod });
+		}
+		if (req.method === "PUT" && path === "/mod/automod") {
+			if (!mod) return sendJson(res, 403, { error: "Moderators only." });
+			const next = { ...store.automod };
+			if (body?.customPhrases !== undefined) {
+				if (!Array.isArray(body.customPhrases)) return sendJson(res, 400, { error: "customPhrases must be an array." });
+				next.customPhrases = body.customPhrases
+					.filter((x) => typeof x === "string")
+					.map((x) => x.trim())
+					.filter(Boolean)
+					.slice(0, 50);
+			}
+			if (body?.customRegexes !== undefined) {
+				if (!Array.isArray(body.customRegexes)) return sendJson(res, 400, { error: "customRegexes must be an array." });
+				next.customRegexes = body.customRegexes
+					.filter((x) => typeof x === "string")
+					.map((x) => x.trim())
+					.filter(Boolean)
+					.slice(0, 50);
+			}
+			if (body?.spamThreshold !== undefined) {
+				const n = Number(body.spamThreshold);
+				if (!Number.isFinite(n) || n < 2 || n > 20) return sendJson(res, 400, { error: "spamThreshold must be 2–20." });
+				next.spamThreshold = Math.floor(n);
+			}
+			if (body?.burstLimit !== undefined) {
+				const n = Number(body.burstLimit);
+				if (!Number.isFinite(n) || n < 2 || n > 50) return sendJson(res, 400, { error: "burstLimit must be 2–50." });
+				next.burstLimit = Math.floor(n);
+			}
+			if (body?.autoMuteMinutes !== undefined) {
+				const n = Number(body.autoMuteMinutes);
+				if (!Number.isFinite(n) || n < 1 || n > 43200) return sendJson(res, 400, { error: "autoMuteMinutes must be 1–43200." });
+				next.autoMuteMinutes = Math.floor(n);
+			}
+			store.automod = next;
+			setCustomFilterConfig({ phrases: next.customPhrases, regexes: next.customRegexes });
+			writeAudit(store, { by: me, action: "automod-updated", detail: `${next.customPhrases.length} phrases, ${next.customRegexes.length} regexes` });
+			saveDb();
+			return sendJson(res, 200, { automod: store.automod });
 		}
 
 		// ----- GET /mod/reports -----

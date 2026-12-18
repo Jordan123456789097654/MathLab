@@ -185,6 +185,63 @@ function ReactionBar({ reactions = {}, myId, messageId, onToggle }) {
 	);
 }
 
+function PollCard({ poll, myId, messageId, onVote }) {
+	if (!poll || !poll.question) return null;
+	const options = Array.isArray(poll.options) ? poll.options : [];
+
+	const normalized = options.map((opt, idx) => {
+		if (typeof opt === "string") {
+			const voters = Array.isArray(poll.votes?.[idx]) ? poll.votes[idx] : [];
+			return { id: idx, text: opt, voters, count: voters.length };
+		}
+		const voters = Array.isArray(opt.voters)
+			? opt.voters
+			: Array.isArray(opt.votes)
+			? opt.votes
+			: [];
+		const count = typeof opt.count === "number" ? opt.count : voters.length;
+		return { id: opt.id ?? idx, text: opt.text || opt.label || "", voters, count };
+	});
+
+	const totalVotes = typeof poll.totalVotes === "number"
+		? poll.totalVotes
+		: normalized.reduce((sum, o) => sum + o.count, 0);
+
+	return (
+		<div className="c2-poll-card">
+			<div className="c2-poll-question">{poll.question}</div>
+			<div className="c2-poll-options">
+				{normalized.map((opt, idx) => {
+					const pct = totalVotes > 0 ? Math.round((opt.count / totalVotes) * 100) : 0;
+					const voted = myId ? (opt.voters.includes(myId) || poll.myVote === idx || poll.myVote === opt.id) : false;
+					return (
+						<button
+							key={opt.id}
+							type="button"
+							className={`c2-poll-option${voted ? " voted" : ""}`}
+							onClick={() => onVote(messageId, idx, opt.id)}
+						>
+							<div className="c2-poll-option-bar" style={{ width: `${pct}%` }} />
+							<div className="c2-poll-option-content">
+								<span className="c2-poll-option-label">
+									{voted && <span className="c2-poll-check">✓</span>}
+									{opt.text}
+								</span>
+								<span className="c2-poll-option-stats">
+									{pct}% ({opt.count})
+								</span>
+							</div>
+						</button>
+					);
+				})}
+			</div>
+			<div className="c2-poll-footer">
+				{totalVotes} {totalVotes === 1 ? "vote" : "votes"} · Click an option to vote
+			</div>
+		</div>
+	);
+}
+
 function Message({
 	msg,
 	prev,
@@ -196,7 +253,9 @@ function Message({
 	onPin,
 	onReport,
 	onReaction,
-	onScrollToMessage,
+	onVote,
+	onOpenThread,
+	onOpenProfilePopover,
 }) {
 	if (msg.deleted) return null;
 
@@ -238,7 +297,7 @@ function Message({
 					<div
 						className="c2-msg-avatar"
 						title={msg.author?.displayName || msg.author?.name}
-						onClick={() => onScrollToMessage && onScrollToMessage(msg.author?.id)}
+						onClick={(e) => onOpenProfilePopover?.(msg.author, e)}
 					>
 						{msg.author?.avatarFileId
 							? <img src={fileUrl(msg.author.avatarFileId)} alt="" />
@@ -252,7 +311,11 @@ function Message({
 
 				{isFirst && (
 					<div className="c2-msg-header">
-						<span className="c2-msg-author" style={{ color: authorColor }}>
+						<span
+							className="c2-msg-author c2-msg-author-clickable"
+							style={{ color: authorColor }}
+							onClick={(e) => onOpenProfilePopover?.(msg.author, e)}
+						>
 							{msg.author?.displayName || msg.author?.name || "Unknown"}
 						</span>
 						{msg.author?.role && msg.author.role !== "member" && (
@@ -298,6 +361,28 @@ function Message({
 					</div>
 				)}
 
+				{msg.poll && (
+					<PollCard
+						poll={msg.poll}
+						myId={myId}
+						messageId={msg.id}
+						onVote={onVote}
+					/>
+				)}
+
+				{Boolean(msg.channelId) && msg.threadCount > 0 && (
+					<button
+						type="button"
+						className="c2-thread-pill"
+						onClick={() => onOpenThread?.(msg)}
+					>
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+							<path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
+						</svg>
+						<span>{msg.threadCount} {msg.threadCount === 1 ? "reply" : "replies"}</span>
+					</button>
+				)}
+
 				<ReactionBar
 					reactions={msg.reactions}
 					myId={myId}
@@ -322,6 +407,13 @@ function Message({
 							<path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/>
 						</svg>
 					</button>
+					{Boolean(msg.channelId) && (
+						<button className="c2-msg-action-btn" title="Thread" onClick={() => onOpenThread?.(msg)}>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+								<path d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/>
+							</svg>
+						</button>
+					)}
 					{canEdit && (
 						<button className="c2-msg-action-btn" title="Edit" onClick={() => onEdit(msg)}>
 							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -361,6 +453,8 @@ export default function ChatMessages({
 	highlightMessageId,
 	onReply,
 	onEdit,
+	onOpenThread,
+	onOpenProfilePopover,
 }) {
 	const [messages, setMessages] = useState([]);
 	const [loadingMore, setLoadingMore] = useState(false);
@@ -455,6 +549,16 @@ export default function ChatMessages({
 				(dmId && m.dmId === dmId));
 
 			if (type === "message" && isHere(event.message)) {
+				if (event.message.threadParentId) {
+					setMessages((prev) =>
+						prev.map((m) =>
+							m.id === event.message.threadParentId
+								? { ...m, threadCount: (m.threadCount || 0) + 1 }
+								: m
+						)
+					);
+					return;
+				}
 				setMessages((prev) => {
 					if (prev.some((m) => m.id === event.message.id)) return prev;
 					return [...prev, event.message];
@@ -462,6 +566,22 @@ export default function ChatMessages({
 				if (dmUserId) {
 					api("POST", `${BASE}/dms/${dmUserId}/read`).catch(() => {});
 				}
+			} else if ((type === "vote" || type === "poll-vote" || type === "poll") && (event.message || event.messageId)) {
+				const msgId = event.message?.id || event.messageId;
+				const nextPoll = event.message?.poll || event.poll;
+				if (msgId && nextPoll) {
+					setMessages((prev) =>
+						prev.map((m) => (m.id === msgId ? { ...m, poll: nextPoll } : m))
+					);
+				}
+			} else if (type === "thread-reply" && event.parentId) {
+				setMessages((prev) =>
+					prev.map((m) =>
+						m.id === event.parentId
+							? { ...m, threadCount: typeof event.threadCount === "number" ? event.threadCount : (m.threadCount || 0) + 1 }
+							: m
+					)
+				);
 			} else if (type === "edit" && event.message) {
 				setMessages((prev) =>
 					prev.map((m) => (m.id === event.message.id ? { ...m, ...event.message } : m))
@@ -508,6 +628,23 @@ export default function ChatMessages({
 				listRef.current.scrollTop = prevScrollTop + diff;
 			}
 		});
+	};
+
+	const handleVote = async (msgId, optionIndex, optionId) => {
+		try {
+			const res = await api("POST", `${BASE}/messages/${msgId}/vote`, {
+				optionIndex,
+				optionId,
+			});
+			const updated = res?.message || res;
+			if (updated?.poll) {
+				setMessages((prev) =>
+					prev.map((m) => (m.id === msgId ? { ...m, poll: updated.poll } : m))
+				);
+			}
+		} catch (e) {
+			setError(e.message);
+		}
 	};
 
 	const handleReaction = async (msgId, emoji, alreadyReacted) => {
@@ -591,6 +728,9 @@ export default function ChatMessages({
 					onPin={handlePin}
 					onReport={handleReport}
 					onReaction={handleReaction}
+					onVote={handleVote}
+					onOpenThread={onOpenThread}
+					onOpenProfilePopover={onOpenProfilePopover}
 				/>
 			))}
 		</div>

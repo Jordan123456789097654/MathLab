@@ -4,6 +4,29 @@ import { Icon } from "../components/Icons.jsx";
 
 const BASE = "/api/v2/chat";
 
+export const STATUS_PRESETS = [
+	{ id: "Online", label: "Online", color: "#23a55a" },
+	{ id: "In Class", label: "In Class", color: "#f0b232" },
+	{ id: "Studying", label: "Studying", color: "#5865f2" },
+	{ id: "Do Not Disturb", label: "Do Not Disturb", color: "#f23f43" },
+];
+
+export const BANNER_SWATCHES = [
+	"#5865f2",
+	"#3ba55d",
+	"#eb459e",
+	"#faa61a",
+	"#ed4245",
+	"#00a8fc",
+	"#9b59b6",
+	"#2b2d31",
+];
+
+export function statusColorOf(preset) {
+	const found = STATUS_PRESETS.find((p) => p.id === preset || p.label === preset);
+	return found ? found.color : "#23a55a";
+}
+
 function colorFor(name) {
 	let hash = 0;
 	for (const ch of String(name)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
@@ -12,7 +35,10 @@ function colorFor(name) {
 
 export default function ChatProfile({ me, onClose, onSaved }) {
 	const [displayName, setDisplayName] = useState(me?.displayName || "");
+	const [statusPreset, setStatusPreset] = useState(me?.statusPreset || "Online");
 	const [status, setStatus] = useState(me?.status || "");
+	const [bio, setBio] = useState(me?.bio || "");
+	const [bannerColor, setBannerColor] = useState(me?.bannerColor || "#5865f2");
 	const [pronouns, setPronouns] = useState(me?.pronouns || "");
 	const [avatarFileId, setAvatarFileId] = useState(me?.avatarFileId || null);
 	const [saving, setSaving] = useState(false);
@@ -55,6 +81,9 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 			const user = await api("PUT", `${BASE}/me/profile`, {
 				displayName: displayName.trim(),
 				status: status.trim(),
+				statusPreset,
+				bio: bio.slice(0, 160).trim(),
+				bannerColor,
 				pronouns: pronouns.trim(),
 				avatarFileId: avatarFileId ?? null,
 			});
@@ -136,7 +165,24 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 			</div>
 
 			<div>
-				<div className="c2-form-label">Status</div>
+				<div className="c2-form-label">Status Preset</div>
+				<div className="c2-status-preset-grid">
+					{STATUS_PRESETS.map((p) => (
+						<button
+							key={p.id}
+							type="button"
+							className={`c2-status-preset-btn${statusPreset === p.id ? " active" : ""}`}
+							onClick={() => setStatusPreset(p.id)}
+						>
+							<span className="c2-status-dot" style={{ background: p.color }} />
+							<span>{p.label}</span>
+						</button>
+					))}
+				</div>
+			</div>
+
+			<div>
+				<div className="c2-form-label">Custom Status</div>
 				<input
 					className="c2-form-input"
 					value={status}
@@ -144,6 +190,46 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 					placeholder="What are you up to?"
 					maxLength={80}
 				/>
+			</div>
+
+			<div>
+				<div className="c2-form-label" style={{ display: "flex", justifyContent: "space-between" }}>
+					<span>About Me (Bio)</span>
+					<span style={{ color: "#949ba4", fontWeight: 400 }}>{bio.length}/160</span>
+				</div>
+				<textarea
+					className="c2-form-input"
+					value={bio}
+					onChange={(e) => setBio(e.target.value.slice(0, 160))}
+					placeholder="Tell others a bit about yourself…"
+					maxLength={160}
+					rows={3}
+					style={{ resize: "vertical", fontFamily: "inherit" }}
+				/>
+			</div>
+
+			<div>
+				<div className="c2-form-label">Profile Banner Color</div>
+				<div className="c2-banner-picker">
+					{BANNER_SWATCHES.map((c) => (
+						<button
+							key={c}
+							type="button"
+							className={`c2-banner-swatch${bannerColor === c ? " active" : ""}`}
+							style={{ background: c }}
+							onClick={() => setBannerColor(c)}
+							title={c}
+						/>
+					))}
+					<label className="c2-banner-custom" title="Custom banner color">
+						<input
+							type="color"
+							value={bannerColor || "#5865f2"}
+							onChange={(e) => setBannerColor(e.target.value)}
+						/>
+						<span>Custom</span>
+					</label>
+				</div>
 			</div>
 
 			<div>

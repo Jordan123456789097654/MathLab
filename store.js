@@ -316,6 +316,35 @@ export function createStore(ctx) {
 			return sendJson(res, 200, { app: publicApp(app) });
 		}
 
+		// --- POST /api/store/apps/:id/rate  (authenticated)
+		const matchRate = pathname.match(/^\/api\/store\/apps\/([a-f0-9]+)\/rate$/);
+		if (req.method === "POST" && matchRate) {
+			if (!session) return sendJson(res, 401, { error: "Sign in required." });
+			if (session.status !== "approved") return sendJson(res, 403, { error: "Account pending approval." });
+			const store = data(getDb);
+			const app = store.apps[matchRate[1]];
+			if (!app || app.status !== "approved") return sendJson(res, 404, { error: "App not found." });
+
+			const rating = Number(body?.rating);
+			if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+				return sendJson(res, 400, { error: "Rating must be an integer from 1 to 5." });
+			}
+			const rawReview = body?.review;
+			if (rawReview !== undefined && typeof rawReview !== "string") {
+				return sendJson(res, 400, { error: "Review must be a string." });
+			}
+			const review = typeof rawReview === "string" ? rawReview.trim() : "";
+			if (review.length > 300) {
+				return sendJson(res, 400, { error: "Review must be 300 characters or fewer." });
+			}
+
+			app.ratings ||= {};
+			app.ratings[session.email] = { rating, review, at: Date.now(), author: session.email };
+			const { avgRating, ratingCount } = computeRatings(app);
+			saveDb();
+			return sendJson(res, 200, { ok: true, avgRating, ratingCount, ratings: app.ratings });
+		}
+
 		// --- POST /api/store/apps/:id/reject  (admin)
 		const matchReject = pathname.match(/^\/api\/store\/apps\/([a-f0-9]+)\/reject$/);
 		if (req.method === "POST" && matchReject) {
@@ -338,8 +367,22 @@ export function createStore(ctx) {
 	return { handle };
 }
 
+function computeRatings(app) {
+	const entries = Object.values(app.ratings || {});
+	const ratingCount = entries.length;
+	const avgRating = ratingCount > 0
+		? Math.round((entries.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / ratingCount) * 10) / 10
+		: 0;
+	const reviews = entries
+		.filter((r) => typeof r.review === "string" && r.review.length > 0)
+		.sort((a, b) => (b.at || 0) - (a.at || 0))
+		.slice(0, 20);
+	return { avgRating, ratingCount, reviews };
+}
+
 // Strip internal fields before sending to clients
 function publicApp(app) {
-	const { submittedBy, ...rest } = app;
-	return rest;
+	const { submittedBy, ratings, ...rest } = app;
+	const { avgRating, ratingCount, reviews } = computeRatings(app);
+	return { ...rest, avgRating, ratingCount, reviews };
 }

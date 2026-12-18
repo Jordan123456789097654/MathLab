@@ -18,20 +18,23 @@ export const ACCENTS = {
 	red: { name: "Red", accent: "#f28b82", primary: "#c5221f" },
 };
 
+export const DEFAULT_SETTINGS = {
+	searchEngine: "duckduckgo",
+	homepage: "",
+	showBookmarksBar: true,
+	showHomeButton: true,
+	onStartup: "session",
+	accent: "blue",
+	theme: "system",
+	saveHistory: true,
+	rememberTabs: true,
+	searchSuggestions: true,
+	adBlock: true,
+};
+
 export function defaultState() {
 	return {
-		settings: {
-			searchEngine: "duckduckgo",
-			homepage: "",
-			showBookmarksBar: true,
-			showHomeButton: true,
-			onStartup: "session",
-			accent: "blue",
-			theme: "system",
-			saveHistory: true,
-			rememberTabs: true,
-			searchSuggestions: true,
-		},
+		settings: { ...DEFAULT_SETTINGS },
 		bookmarks: [],
 		history: [],
 		session: [],

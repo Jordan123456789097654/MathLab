@@ -10,17 +10,31 @@ function timeStr(ts) {
 }
 
 export default function ChatModerate({ myRole, onClose }) {
-	const [tab, setTab] = useState("reports"); // reports | actions | audit
+	const [tab, setTab] = useState("reports"); // reports | actions | automod | audit
 	const [reports, setReports] = useState([]);
 	const [audit, setAudit] = useState([]);
 	const [mutes, setMutes] = useState([]);
 	const [bans, setBans] = useState([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
+	const [success, setSuccess] = useState("");
 	const [muteTarget, setMuteTarget] = useState("");
 	const [muteMinutes, setMuteMinutes] = useState("30");
 	const [banTarget, setBanTarget] = useState("");
 	const [banMinutes, setBanMinutes] = useState("");
+
+	// Auto-Mod state
+	const [automod, setAutomod] = useState({
+		enabled: true,
+		blockedPhrases: [],
+		blockedRegexes: [],
+		burstLimit: 5,
+		burstWindowSec: 5,
+		autoMuteMinutes: 10,
+	});
+	const [phraseInput, setPhraseInput] = useState("");
+	const [regexInput, setRegexInput] = useState("");
+	const [savingAutomod, setSavingAutomod] = useState(false);
 
 	const canBan = myRole === "owner" || myRole === "admin";
 	const canMod = canBan || myRole === "moderator";
@@ -34,6 +48,20 @@ export default function ChatModerate({ myRole, onClose }) {
 			api("GET", `${BASE}/mod/punishments`).then((d) => {
 				setMutes(d.mutes || []);
 				setBans(d.bans || []);
+			}).catch(() => {}),
+			api("GET", `${BASE}/mod/automod`).then((d) => {
+				const cfg = d?.automod || d?.config || d;
+				if (cfg && typeof cfg === "object") {
+					setAutomod((prev) => ({
+						...prev,
+						enabled: cfg.enabled !== undefined ? !!cfg.enabled : prev.enabled,
+						blockedPhrases: Array.isArray(cfg.blockedPhrases) ? cfg.blockedPhrases : (Array.isArray(cfg.phrases) ? cfg.phrases : prev.blockedPhrases),
+						blockedRegexes: Array.isArray(cfg.blockedRegexes) ? cfg.blockedRegexes : (Array.isArray(cfg.regexes) ? cfg.regexes : prev.blockedRegexes),
+						burstLimit: Number(cfg.burstLimit ?? cfg.spamBurstLimit ?? prev.burstLimit) || 5,
+						burstWindowSec: Number(cfg.burstWindowSec ?? cfg.spamWindowSec ?? prev.burstWindowSec) || 5,
+						autoMuteMinutes: Number(cfg.autoMuteMinutes ?? cfg.muteMinutes ?? prev.autoMuteMinutes) || 10,
+					}));
+				}
 			}).catch(() => {}),
 			canBan ? api("GET", `${BASE}/admin/audit`).then((d) => setAudit(d.entries || [])) : Promise.resolve(),
 		]).catch((e) => setError(e.message)).finally(() => setLoading(false));
@@ -104,6 +132,67 @@ export default function ChatModerate({ myRole, onClose }) {
 		}
 	};
 
+	const addPhrase = () => {
+		const p = phraseInput.trim();
+		if (!p) return;
+		if (!automod.blockedPhrases.includes(p)) {
+			setAutomod((prev) => ({ ...prev, blockedPhrases: [...prev.blockedPhrases, p] }));
+		}
+		setPhraseInput("");
+	};
+
+	const removePhrase = (phrase) => {
+		setAutomod((prev) => ({
+			...prev,
+			blockedPhrases: prev.blockedPhrases.filter((x) => x !== phrase),
+		}));
+	};
+
+	const addRegex = () => {
+		const r = regexInput.trim();
+		if (!r) return;
+		try {
+			new RegExp(r, "i");
+		} catch (e) {
+			setError("Invalid regular expression: " + e.message);
+			return;
+		}
+		setError("");
+		if (!automod.blockedRegexes.includes(r)) {
+			setAutomod((prev) => ({ ...prev, blockedRegexes: [...prev.blockedRegexes, r] }));
+		}
+		setRegexInput("");
+	};
+
+	const removeRegex = (rx) => {
+		setAutomod((prev) => ({
+			...prev,
+			blockedRegexes: prev.blockedRegexes.filter((x) => x !== rx),
+		}));
+	};
+
+	const saveAutomod = async () => {
+		setSavingAutomod(true);
+		setError("");
+		setSuccess("");
+		try {
+			await api("PUT", `${BASE}/mod/automod`, {
+				enabled: automod.enabled,
+				blockedPhrases: automod.blockedPhrases,
+				blockedRegexes: automod.blockedRegexes,
+				burstLimit: Math.max(2, Number(automod.burstLimit) || 5),
+				burstWindowSec: Math.max(1, Number(automod.burstWindowSec) || 5),
+				autoMuteMinutes: Math.max(1, Number(automod.autoMuteMinutes) || 10),
+			});
+			setSuccess("Auto-Mod settings saved!");
+			setTimeout(() => setSuccess(""), 2500);
+		} catch (e) {
+			setError(e.message);
+		} finally {
+			setSavingAutomod(false);
+		}
+	};
+
 	if (!canMod) {
 		return (
 			<div className="c2-mod-panel">
@@ -125,6 +214,7 @@ export default function ChatModerate({ myRole, onClose }) {
 			</div>
 
 			{error && <div className="c2-banner error">{error}</div>}
+			{success && <div className="c2-banner info">{success}</div>}
 
 			<div className="c2-mod-tabs">
 				<button className={`c2-mod-tab${tab === "reports" ? " active" : ""}`} onClick={() => setTab("reports")}>
@@ -132,6 +222,9 @@ export default function ChatModerate({ myRole, onClose }) {
 				</button>
 				<button className={`c2-mod-tab${tab === "actions" ? " active" : ""}`} onClick={() => setTab("actions")}>
 					Actions
+				</button>
+				<button className={`c2-mod-tab${tab === "automod" ? " active" : ""}`} onClick={() => setTab("automod")}>
+					Auto-Mod
 				</button>
 				{canBan && (
 					<button className={`c2-mod-tab${tab === "audit" ? " active" : ""}`} onClick={() => setTab("audit")}>
@@ -313,6 +406,116 @@ export default function ChatModerate({ myRole, onClose }) {
 							</div>
 						</div>
 					)}
+				</div>
+			)}
+
+			{/* Auto-Mod tab */}
+			{tab === "automod" && !loading && (
+				<div className="c2-automod-panel">
+					<label className="c2-automod-toggle">
+						<input
+							type="checkbox"
+							checked={automod.enabled}
+							onChange={(e) => setAutomod((prev) => ({ ...prev, enabled: e.target.checked }))}
+						/>
+						<span>Enable Auto-Moderation (blocked words, regexes &amp; spam burst protection)</span>
+					</label>
+
+					<div>
+						<div className="c2-form-label">Custom Blocked Phrases ({automod.blockedPhrases.length})</div>
+						<div className="c2-automod-input-row">
+							<input
+								className="c2-form-input"
+								placeholder="Add blocked phrase…"
+								value={phraseInput}
+								onChange={(e) => setPhraseInput(e.target.value)}
+								onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addPhrase(); } }}
+							/>
+							<button type="button" className="c2-btn-secondary" onClick={addPhrase}>
+								Add Phrase
+							</button>
+						</div>
+						<div className="c2-automod-chips">
+							{automod.blockedPhrases.length === 0 && (
+								<span style={{ color: "#949ba4", fontSize: 12 }}>No custom blocked phrases.</span>
+							)}
+							{automod.blockedPhrases.map((p) => (
+								<span key={p} className="c2-automod-chip">
+									<span>{p}</span>
+									<button type="button" onClick={() => removePhrase(p)} title="Remove">×</button>
+								</span>
+							))}
+						</div>
+					</div>
+
+					<div>
+						<div className="c2-form-label">Custom Regex Filters ({automod.blockedRegexes.length})</div>
+						<div className="c2-automod-input-row">
+							<input
+								className="c2-form-input"
+								placeholder="e.g. (free|cheap)\s+nitro"
+								value={regexInput}
+								onChange={(e) => setRegexInput(e.target.value)}
+								onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addRegex(); } }}
+							/>
+							<button type="button" className="c2-btn-secondary" onClick={addRegex}>
+								Add Regex
+							</button>
+						</div>
+						<div className="c2-automod-chips">
+							{automod.blockedRegexes.length === 0 && (
+								<span style={{ color: "#949ba4", fontSize: 12 }}>No custom regexes.</span>
+							)}
+							{automod.blockedRegexes.map((rx) => (
+								<span key={rx} className="c2-automod-chip regex">
+									<code>/{rx}/i</code>
+									<button type="button" onClick={() => removeRegex(rx)} title="Remove">×</button>
+								</span>
+							))}
+						</div>
+					</div>
+
+					<div className="c2-automod-thresholds">
+						<div>
+							<div className="c2-form-label">Burst Limit (msgs)</div>
+							<input
+								className="c2-form-input"
+								type="number"
+								min={2}
+								max={50}
+								value={automod.burstLimit}
+								onChange={(e) => setAutomod((prev) => ({ ...prev, burstLimit: e.target.value }))}
+							/>
+						</div>
+						<div>
+							<div className="c2-form-label">Window (seconds)</div>
+							<input
+								className="c2-form-input"
+								type="number"
+								min={1}
+								max={120}
+								value={automod.burstWindowSec}
+								onChange={(e) => setAutomod((prev) => ({ ...prev, burstWindowSec: e.target.value }))}
+							/>
+						</div>
+						<div>
+							<div className="c2-form-label">Auto-Mute (minutes)</div>
+							<input
+								className="c2-form-input"
+								type="number"
+								min={1}
+								max={1440}
+								value={automod.autoMuteMinutes}
+								onChange={(e) => setAutomod((prev) => ({ ...prev, autoMuteMinutes: e.target.value }))}
+							/>
+						</div>
+					</div>
+
+					<div>
+						<button className="c2-btn-primary" onClick={saveAutomod} disabled={savingAutomod}>
+							{savingAutomod ? "Saving…" : "Save Auto-Mod Settings"}
+						</button>
+					</div>
 				</div>
 			)}
 

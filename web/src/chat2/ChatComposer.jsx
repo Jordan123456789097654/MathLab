@@ -54,6 +54,9 @@ export default function ChatComposer({
 	const [recSeconds, setRecSeconds] = useState(0);
 	const [showEmoji, setShowEmoji] = useState(false);
 	const [emojiSearch, setEmojiSearch] = useState("");
+	const [showPoll, setShowPoll] = useState(false);
+	const [pollQuestion, setPollQuestion] = useState("");
+	const [pollOptions, setPollOptions] = useState(["", ""]);
 	const [sending, setSending] = useState(false);
 	const [error, setError] = useState("");
 
@@ -78,6 +81,9 @@ export default function ChatComposer({
 		if (prevRoomRef.current !== roomKey) {
 			prevRoomRef.current = roomKey;
 			if (!editingMsg) setText(draftsRef.current[roomKey] || "");
+			setShowPoll(false);
+			setPollQuestion("");
+			setPollOptions(["", ""]);
 		}
 	}, [roomKey]);
 
@@ -298,13 +304,19 @@ export default function ChatComposer({
 	}, [cancelRecording]);
 
 	const anyUploading = pendingFiles.some((p) => p.uploading);
+	const cleanPollOptions = pollOptions.map((o) => o.trim()).filter(Boolean);
+	const validPoll = showPoll && !editingMsg && pollQuestion.trim().length > 0 && cleanPollOptions.length >= 2;
 
 	const handleSend = async () => {
 		if (sending || anyUploading) return;
 		const trimmed = text.trim();
 		const readyFiles = pendingFiles.filter((p) => !p.uploading && !p.error && p.fileId);
 
-		if (!trimmed && readyFiles.length === 0) return;
+		if (showPoll && !editingMsg && !validPoll) {
+			setError("Poll needs a question and at least 2 options.");
+			return;
+		}
+		if (!trimmed && readyFiles.length === 0 && !validPoll) return;
 		if (trimmed.length > 2000) {
 			setError("Message is too long (max 2000 characters).");
 			return;
@@ -324,6 +336,7 @@ export default function ChatComposer({
 					text: trimmed,
 					...(replyTo ? { replyTo: replyTo.id } : {}),
 					...(readyFiles.length ? { attachments: readyFiles.map((f) => f.fileId) } : {}),
+					...(validPoll ? { poll: { question: pollQuestion.trim(), options: cleanPollOptions } } : {}),
 				};
 				const endpoint = dmUserId
 					? `${BASE}/dms/${dmUserId}/messages`
@@ -333,6 +346,9 @@ export default function ChatComposer({
 				if (roomKey) draftsRef.current[roomKey] = "";
 				const sentIds = new Set(readyFiles.map((f) => f.fileId));
 				setPendingFiles((prev) => prev.filter((p) => !sentIds.has(p.fileId) && !p.error));
+				setShowPoll(false);
+				setPollQuestion("");
+				setPollOptions(["", ""]);
 				onReplyCancel?.();
 				onSent?.();
 			}
@@ -410,7 +426,82 @@ export default function ChatComposer({
 					const url = window.prompt("URL:");
 					if (url) insertFormatting("[", `](${url})`);
 				}}><Icon name="link" size={16} /></button>
+				{!editingMsg && (
+					<button
+						type="button"
+						className={`c2-toolbar-btn c2-poll-toggle-btn${showPoll ? " active" : ""}`}
+						title="Create Poll"
+						onClick={() => setShowPoll((v) => !v)}
+					>
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+							<path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/>
+						</svg>
+						<span>Poll</span>
+					</button>
+				)}
 			</div>
+
+			{showPoll && !editingMsg && (
+				<div className="c2-poll-creator">
+					<div className="c2-poll-creator-head">
+						<span>Create a Poll</span>
+						<button
+							type="button"
+							className="c2-composer-reply-close"
+							onClick={() => {
+								setShowPoll(false);
+								setPollQuestion("");
+								setPollOptions(["", ""]);
+							}}
+							title="Close poll creator"
+						>
+							<Icon name="close" size={14} />
+						</button>
+					</div>
+					<input
+						className="c2-form-input c2-poll-question-input"
+						placeholder="Ask a question…"
+						value={pollQuestion}
+						onChange={(e) => setPollQuestion(e.target.value)}
+						maxLength={200}
+					/>
+					<div className="c2-poll-options-edit">
+						{pollOptions.map((opt, idx) => (
+							<div key={idx} className="c2-poll-option-row">
+								<input
+									className="c2-form-input"
+									placeholder={`Option ${idx + 1}`}
+									value={opt}
+									onChange={(e) => {
+										const val = e.target.value;
+										setPollOptions((prev) => prev.map((o, i) => (i === idx ? val : o)));
+									}}
+									maxLength={100}
+								/>
+								{pollOptions.length > 2 && (
+									<button
+										type="button"
+										className="c2-poll-opt-remove"
+										title="Remove option"
+										onClick={() => setPollOptions((prev) => prev.filter((_, i) => i !== idx))}
+									>
+										<Icon name="close" size={14} />
+									</button>
+								)}
+							</div>
+						))}
+					</div>
+					{pollOptions.length < 5 && (
+						<button
+							type="button"
+							className="c2-poll-add-opt"
+							onClick={() => setPollOptions((prev) => [...prev, ""])}
+						>
+							+ Add Option
+						</button>
+					)}
+				</div>
+			)}
 
 			{recording ? (
 				<div className="c2-recording">
@@ -512,7 +603,7 @@ export default function ChatComposer({
 					<button
 						className="c2-composer-send"
 						onClick={handleSend}
-						disabled={sending || anyUploading || (!text.trim() && pendingFiles.filter((p) => !p.uploading && !p.error && p.fileId).length === 0)}
+						disabled={sending || anyUploading || (!text.trim() && pendingFiles.filter((p) => !p.uploading && !p.error && p.fileId).length === 0 && !validPoll)}
 						title={anyUploading ? "Uploading…" : "Send (Enter)"}
 					>
 						<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">

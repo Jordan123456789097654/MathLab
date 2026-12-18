@@ -7,8 +7,9 @@ import ChatMessages from "./ChatMessages.jsx";
 import ChatComposer from "./ChatComposer.jsx";
 import ChatMembers from "./ChatMembers.jsx";
 import ChatSearch from "./ChatSearch.jsx";
-import ChatProfile from "./ChatProfile.jsx";
+import ChatProfile, { statusColorOf } from "./ChatProfile.jsx";
 import ChatModerate from "./ChatModerate.jsx";
+import { useChatVoice, VoiceMediaRenderer, DmCallBanner } from "./ChatVoice.jsx";
 import "./chat2.css";
 
 const BASE = "/api/v2/chat";
@@ -54,6 +55,266 @@ function UserAvatar({ user, online, size = 36, bgBorder = "#313338" }) {
 					style={{ borderColor: bgBorder }}
 				/>
 			)}
+		</div>
+	);
+}
+
+const BADGE_META = {
+	Staff: { label: "Staff", color: "#5865f2", icon: "🛡️" },
+	Verified: { label: "Verified", color: "#23a55a", icon: "✓" },
+	"Early Migrator": { label: "Early Migrator", color: "#faa61a", icon: "★" },
+};
+
+function ProfilePopoverCard({ user, online, isSelf, position, onClose, onMessage, onCall, onEditProfile }) {
+	const cardRef = useRef(null);
+
+	useEffect(() => {
+		const onKey = (e) => {
+			if (e.key === "Escape") onClose();
+		};
+		const onDown = (e) => {
+			if (cardRef.current && !cardRef.current.contains(e.target)) {
+				onClose();
+			}
+		};
+		document.addEventListener("keydown", onKey);
+		document.addEventListener("mousedown", onDown);
+		return () => {
+			document.removeEventListener("keydown", onKey);
+			document.removeEventListener("mousedown", onDown);
+		};
+	}, [onClose]);
+
+	if (!user) return null;
+
+	const displayName = user.displayName || user.name || "Unknown";
+	const initials = (displayName[0] || "?").toUpperCase();
+	const fallbackColor = colorFor(user.name || displayName);
+	const banner = user.bannerColor || fallbackColor;
+	const preset = user.statusPreset || (online ? "Online" : "Offline");
+	const presetColor = online || user.statusPreset ? statusColorOf(user.statusPreset || "Online") : "#80848e";
+
+	const earnedBadges = Array.isArray(user.badges) && user.badges.length > 0
+		? user.badges
+		: [
+			...(user.role === "owner" || user.role === "admin" || user.role === "moderator" ? ["Staff"] : []),
+		];
+
+	// Clamp popover position inside viewport
+	const style = {};
+	if (position) {
+		const left = Math.min(Math.max(12, position.x), Math.max(12, window.innerWidth - 332));
+		const top = Math.min(Math.max(12, position.y), Math.max(12, window.innerHeight - 400));
+		style.left = `${left}px`;
+		style.top = `${top}px`;
+	}
+
+	return (
+		<div className="c2-profile-popover" ref={cardRef} style={style}>
+			<div className="c2-popover-banner" style={{ background: banner }} />
+			<div className="c2-popover-avatar-row">
+				<div className="c2-popover-avatar">
+					{user.avatarFileId
+						? <img src={fileUrl(user.avatarFileId)} alt="" />
+						: <span style={{ color: fallbackColor }}>{initials}</span>
+					}
+					<span className="c2-popover-status-dot" style={{ background: presetColor }} />
+				</div>
+				{earnedBadges.length > 0 && (
+					<div className="c2-popover-badges">
+						{earnedBadges.map((b) => {
+							const meta = BADGE_META[b] || { label: b, color: "#949ba4", icon: "◆" };
+							return (
+								<span
+									key={b}
+									className="c2-popover-badge"
+									style={{ color: meta.color, borderColor: `${meta.color}44`, background: `${meta.color}18` }}
+									title={meta.label}
+								>
+									<span>{meta.icon}</span>
+									<span>{meta.label}</span>
+								</span>
+							);
+						})}
+					</div>
+				)}
+			</div>
+
+			<div className="c2-popover-body">
+				<div className="c2-popover-names">
+					<span className="c2-popover-display">{displayName}</span>
+					{user.role && user.role !== "member" && (
+						<span className={`c2-msg-role ${user.role}`}>{user.role}</span>
+					)}
+				</div>
+				<div className="c2-popover-handle">
+					@{user.name}
+					{user.pronouns && <span className="c2-popover-pronouns"> · {user.pronouns}</span>}
+				</div>
+
+				<div className="c2-popover-status-pill">
+					<span className="c2-status-dot" style={{ background: presetColor }} />
+					<span>{preset}</span>
+					{user.status && <span className="c2-popover-custom-status">— {user.status}</span>}
+				</div>
+
+				{user.bio && (
+					<div className="c2-popover-section">
+						<div className="c2-popover-section-title">About Me</div>
+						<div className="c2-popover-bio">{user.bio}</div>
+					</div>
+				)}
+
+				<div className="c2-popover-actions">
+					{isSelf ? (
+						<button type="button" className="c2-btn-primary" style={{ flex: 1 }} onClick={onEditProfile}>
+							Edit Profile
+						</button>
+					) : (
+						<>
+							<button type="button" className="c2-btn-primary" style={{ flex: 1 }} onClick={() => onMessage(user)}>
+								Message
+							</button>
+							<button type="button" className="c2-btn-success" style={{ flex: 1 }} onClick={() => onCall(user)}>
+								Voice Call
+							</button>
+						</>
+					)}
+				</div>
+			</div>
+		</div>
+	);
+}
+
+function ThreadDrawer({ parentMsg, channelId, channelName, wsEvents, onClose }) {
+	const [replies, setReplies] = useState([]);
+	const [loading, setLoading] = useState(true);
+	const [text, setText] = useState("");
+	const [sending, setSending] = useState(false);
+	const [error, setError] = useState("");
+	const listRef = useRef(null);
+
+	useEffect(() => {
+		if (!parentMsg?.id) return;
+		let cancelled = false;
+		setLoading(true);
+		setError("");
+		api("GET", `${BASE}/messages/${parentMsg.id}/thread`)
+			.then((d) => {
+				if (cancelled) return;
+				const list = Array.isArray(d?.replies) ? d.replies : (Array.isArray(d?.messages) ? d.messages : []);
+				setReplies(list);
+				requestAnimationFrame(() => {
+					if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+				});
+			})
+			.catch((e) => {
+				if (!cancelled) setError(e.message);
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false);
+			});
+		return () => { cancelled = true; };
+	}, [parentMsg?.id]);
+
+	useEffect(() => {
+		if (!wsEvents || !parentMsg?.id) return;
+		return wsEvents((event) => {
+			if (!event) return;
+			if (event.type === "message" && event.message?.threadParentId === parentMsg.id) {
+				setReplies((prev) => prev.some((m) => m.id === event.message.id) ? prev : [...prev, event.message]);
+				requestAnimationFrame(() => {
+					if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+				});
+			} else if (event.type === "edit" && event.message) {
+				setReplies((prev) => prev.map((m) => (m.id === event.message.id ? { ...m, ...event.message } : m)));
+			} else if (event.type === "delete" && event.message) {
+				setReplies((prev) => prev.filter((m) => m.id !== event.message.id));
+			}
+		});
+	}, [wsEvents, parentMsg?.id]);
+
+	const sendReply = async (e) => {
+		e.preventDefault();
+		const trimmed = text.trim();
+		if (!trimmed || sending || !channelId || !parentMsg?.id) return;
+		setSending(true);
+		setError("");
+		try {
+			const res = await api("POST", `${BASE}/channels/${channelId}/messages`, {
+				text: trimmed,
+				threadParentId: parentMsg.id,
+			});
+			setText("");
+			if (res?.message) {
+				setReplies((prev) => prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]);
+				requestAnimationFrame(() => {
+					if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+				});
+			}
+		} catch (err) {
+			setError(err.message);
+		} finally {
+			setSending(false);
+		}
+	};
+
+	if (!parentMsg) return null;
+
+	return (
+		<div className="c2-thread-drawer">
+			<div className="c2-thread-header">
+				<div>
+					<div className="c2-thread-title">Thread</div>
+					<div className="c2-thread-sub">#{channelName || "channel"}</div>
+				</div>
+				<button type="button" className="c2-header-btn" onClick={onClose} title="Close thread">
+					<Icon name="close" size={18} />
+				</button>
+			</div>
+
+			<div className="c2-thread-parent">
+				<div className="c2-thread-parent-author">
+					{parentMsg.author?.displayName || parentMsg.author?.name || "Unknown"}
+				</div>
+				<div className="c2-thread-parent-text">{parentMsg.text || "(attachment / poll)"}</div>
+			</div>
+
+			<div className="c2-thread-list" ref={listRef}>
+				{error && <div className="c2-banner error">{error}</div>}
+				{loading && <div style={{ color: "#949ba4", fontSize: 13, padding: 12 }}>Loading replies…</div>}
+				{!loading && replies.length === 0 && (
+					<div style={{ color: "#949ba4", fontSize: 13, padding: 12 }}>No replies yet. Start the thread!</div>
+				)}
+				{replies.map((r) => {
+					const name = r.author?.displayName || r.author?.name || "Unknown";
+					const color = colorFor(r.author?.name || name);
+					return (
+						<div key={r.id} className="c2-thread-reply">
+							<div className="c2-thread-reply-head">
+								<span style={{ color, fontWeight: 600 }}>{name}</span>
+								<span style={{ color: "#949ba4", fontSize: 11 }}>
+									{r.createdAt ? new Date(r.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}
+								</span>
+							</div>
+							<div className="c2-thread-reply-text">{r.text}</div>
+						</div>
+					);
+				})}
+			</div>
+
+			<form className="c2-thread-form" onSubmit={sendReply}>
+				<input
+					className="c2-form-input"
+					placeholder="Reply to thread…"
+					value={text}
+					onChange={(e) => setText(e.target.value)}
+					maxLength={2000}
+				/>
+				<button type="submit" className="c2-btn-primary" disabled={sending || !text.trim()}>
+					Send
+				</button>
+			</form>
 		</div>
 	);
 }
@@ -353,6 +614,8 @@ export default function ChatV2App({ windowId, props }) {
 
 	const [replyTo, setReplyTo] = useState(null);
 	const [editingMsg, setEditingMsg] = useState(null);
+	const [threadParent, setThreadParent] = useState(null);
+	const [profilePopover, setProfilePopover] = useState(null); // { user, position }
 
 	const [showSearch, setShowSearch] = useState(false);
 	const [showProfile, setShowProfile] = useState(false);
@@ -368,6 +631,8 @@ export default function ChatV2App({ windowId, props }) {
 
 	const [connected, setConnected] = useState(() => chatRealtime.isConnected());
 	const [error, setError] = useState("");
+
+	const voice = useChatVoice({ me, friends, dms });
 
 	const activeChannelIdRef = useRef(activeChannelId);
 	const activeDmUserIdRef = useRef(activeDmUserId);
@@ -581,6 +846,7 @@ export default function ChatV2App({ windowId, props }) {
 		setActiveDm(null);
 		setReplyTo(null);
 		setEditingMsg(null);
+		setThreadParent(null);
 		setShowSearch(false);
 		setShowProfile(false);
 		setShowModerate(false);
@@ -599,6 +865,7 @@ export default function ChatV2App({ windowId, props }) {
 		setActiveChannel(null);
 		setReplyTo(null);
 		setEditingMsg(null);
+		setThreadParent(null);
 		setShowSearch(false);
 		setShowProfile(false);
 		setShowModerate(false);
@@ -724,6 +991,31 @@ export default function ChatV2App({ windowId, props }) {
 		setTimeout(() => setHighlightMsgId((cur) => (cur === msg.id ? null : cur)), 4000);
 	};
 
+	const handleChangeStatusPreset = async (preset) => {
+		try {
+			const res = await api("PUT", `${BASE}/me/profile`, { statusPreset: preset });
+			const updated = res?.user || res;
+			setMe((prev) => ({ ...(prev || {}), ...(updated || {}), statusPreset: preset }));
+		} catch (e) {
+			setError(e.message);
+		}
+	};
+
+	const openProfilePopover = (user, event) => {
+		if (!user) return;
+		const rect = event?.currentTarget?.getBoundingClientRect?.();
+		const position = rect
+			? { x: rect.right + 10, y: rect.top }
+			: { x: 320, y: 120 };
+		// Merge richer user details from me / friends / dms if available
+		const fullUser =
+			(me && user.id === me.id ? me : null) ||
+			friends.find((f) => f.id === user.id) ||
+			dms.find((d) => d.with?.id === user.id)?.with ||
+			user;
+		setProfilePopover({ user: { ...user, ...fullUser }, position });
+	};
+
 	const isAdmin = me?.role === "owner" || me?.role === "admin";
 	const isModerator = isAdmin || me?.role === "moderator";
 
@@ -808,6 +1100,19 @@ export default function ChatV2App({ windowId, props }) {
 				onCreateChannel={() => setShowCreateChannel((v) => !v)}
 				onOpenProfile={() => { setShowProfile(true); setShowSearch(false); setShowModerate(false); }}
 				onOpenFriends={openFriendsView}
+				onChangeStatusPreset={handleChangeStatusPreset}
+				voiceRooms={voice.voiceRooms}
+				activeVoiceRoomId={voice.activeRoomId}
+				dmCall={voice.dmCall}
+				voiceMuted={voice.muted}
+				voiceScreenSharing={voice.screenSharing}
+				onJoinVoice={voice.joinVoiceRoom}
+				onLeaveVoice={() => {
+					if (voice.activeRoomId) voice.leaveVoiceRoom();
+					else if (voice.dmCall.status !== "idle") voice.endDmCall(true);
+				}}
+				onToggleVoiceMute={voice.toggleMute}
+				onToggleVoiceScreenShare={voice.toggleScreenShare}
 				collapsed={sidebarCollapsed}
 				me={me}
 			/>
@@ -887,7 +1192,20 @@ export default function ChatV2App({ windowId, props }) {
 						</>
 					)}
 
-					<div style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
+					<div style={{ marginLeft: "auto", display: "flex", gap: 4, alignItems: "center" }}>
+						{activeDm?.with && (
+							<button
+								className={`c2-header-btn c2-dm-call-header-btn${voice.dmCall.peerId === activeDm.with.id && voice.dmCall.status !== "idle" ? " active" : ""}`}
+								title="Start Voice Call"
+								onClick={() => voice.startDmCall(activeDm.with)}
+								disabled={voice.dmCall.status !== "idle"}
+							>
+								<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+									<path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.46.57 3.58.11.33.03.7-.25 1.01l-2.2 2.2z"/>
+								</svg>
+								<span>Call</span>
+							</button>
+						)}
 						{isModerator && (
 							<button
 								className={`c2-header-btn${showModerate ? " active" : ""}`}
@@ -927,6 +1245,31 @@ export default function ChatV2App({ windowId, props }) {
 						</button>
 					</div>
 				)}
+
+				{voice.voiceError && (
+					<div className="c2-banner error">
+						{voice.voiceError}{" "}
+						<button style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", textDecoration: "underline" }} onClick={voice.clearVoiceError}>
+							Dismiss
+						</button>
+					</div>
+				)}
+				<DmCallBanner
+					dmCall={voice.dmCall}
+					muted={voice.muted}
+					screenSharing={voice.screenSharing}
+					onAccept={voice.acceptDmCall}
+					onDecline={voice.declineDmCall}
+					onEnd={() => voice.endDmCall(true)}
+					onToggleMute={voice.toggleMute}
+					onToggleScreenShare={voice.toggleScreenShare}
+				/>
+				<VoiceMediaRenderer
+					remoteAudioStreams={voice.remoteAudioStreams}
+					remoteScreenStreams={voice.remoteScreenStreams}
+					localScreenStream={voice.localScreenStream}
+					onStopScreenShare={voice.toggleScreenShare}
+				/>
 
 				{showCreateChannel && isAdmin && (
 					<form
@@ -1020,6 +1363,8 @@ export default function ChatV2App({ windowId, props }) {
 								highlightMessageId={highlightMsgId}
 								onReply={(msg) => { setReplyTo(msg); setEditingMsg(null); }}
 								onEdit={(msg) => { setEditingMsg(msg); setReplyTo(null); }}
+								onOpenThread={(msg) => setThreadParent(msg)}
+								onOpenProfilePopover={openProfilePopover}
 							/>
 
 							<div className="c2-typing">
@@ -1060,7 +1405,17 @@ export default function ChatV2App({ windowId, props }) {
 							/>
 						</div>
 
-						{showMembers && membersData.length > 0 && (
+						{threadParent && activeChannelId && (
+							<ThreadDrawer
+								parentMsg={threadParent}
+								channelId={activeChannelId}
+								channelName={activeChannel?.name}
+								wsEvents={wsEventsProxy}
+								onClose={() => setThreadParent(null)}
+							/>
+						)}
+
+						{!threadParent && showMembers && membersData.length > 0 && (
 							<ChatMembers
 								members={membersData}
 								onlineUsers={onlineUsers}
@@ -1073,6 +1428,33 @@ export default function ChatV2App({ windowId, props }) {
 					</div>
 				)}
 			</div>
+
+			{profilePopover && (
+				<ProfilePopoverCard
+					user={profilePopover.user}
+					online={onlineUsers.has(profilePopover.user?.id) || profilePopover.user?.online}
+					isSelf={profilePopover.user?.id === me?.id}
+					position={profilePopover.position}
+					onClose={() => setProfilePopover(null)}
+					onEditProfile={() => {
+						setProfilePopover(null);
+						setShowProfile(true);
+						setShowSearch(false);
+						setShowModerate(false);
+					}}
+					onMessage={(u) => {
+						setProfilePopover(null);
+						const existing = dms.find((d) => d.with?.id === u.id);
+						selectDm(existing || { id: null, with: u, lastMessageAt: 0, unread: false, unreadCount: 0 });
+					}}
+					onCall={(u) => {
+						setProfilePopover(null);
+						const existing = dms.find((d) => d.with?.id === u.id);
+						selectDm(existing || { id: null, with: u, lastMessageAt: 0, unread: false, unreadCount: 0 });
+						voice.startDmCall(u);
+					}}
+				/>
+			)}
 		</div>
 	);
 }

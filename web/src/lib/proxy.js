@@ -1,5 +1,6 @@
 // Starts the Scramjet controller once, and hands back the same instance to every caller.
 import LibcurlClient from "@mercuryworkshop/libcurl-transport";
+import { isAdOrTrackerUrl, recordAdBlocked } from "./adblock.js";
 
 let started = null;
 
@@ -32,4 +33,14 @@ export function startController() {
 // Converts the proxied address of a page back into the real one.
 export function realUrl(href, frame) {
 	return window.$scramjet.unrewriteUrl(href, frame.context);
+}
+
+// Navigates a Scramjet frame unless the destination matches the built-in ad/tracker blocker.
+export function navigateFrame(frame, url, { adBlock = true } = {}) {
+	if (adBlock && isAdOrTrackerUrl(url)) {
+		recordAdBlocked();
+		return false;
+	}
+	frame.go(url);
+	return true;
 }

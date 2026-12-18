@@ -112,6 +112,7 @@ function normalize(parsed = {}) {
 		bypassCode: parsed.bypassCode || null,
 		customPages: parsed.customPages || [],
 		browserState: parsed.browserState || {},
+		osSync: parsed.osSync || {},
 		// Empty lists are not stored, so each part starts from its full defaults.
 		chat: { messages: [], reports: [], filter: [], files: [], lastPurgeWeek: null, ...(parsed.chat || {}) },
 		chatV2: parsed.chatV2 ? {
@@ -513,6 +514,10 @@ function renameUserAccount(oldName, newName) {
 		db.browserState[newName] = db.browserState[oldName];
 		delete db.browserState[oldName];
 	}
+	if (db.osSync?.[oldName]) {
+		db.osSync[newName] = db.osSync[oldName];
+		delete db.osSync[oldName];
+	}
 	if (db.adminOs?.userLimits?.[oldName]) {
 		db.adminOs.userLimits[newName] = db.adminOs.userLimits[oldName];
 		delete db.adminOs.userLimits[oldName];
@@ -610,20 +615,9 @@ function checkPassword(password, record) {
 	return safeEqual(hash, record.hash);
 }
 
-function validatePasswordStrength(password, username = "") {
-	if (typeof password !== "string" || password.length < 8 || password.length > 128) {
-		return { ok: false, error: "Passwords must be 8 to 128 characters." };
-	}
-	if (!/[a-zA-Z]/.test(password) || !/(\d|[^a-zA-Z0-9\s])/.test(password)) {
-		return { ok: false, error: "Password must include at least one letter and one number or symbol." };
-	}
-	const lower = password.toLowerCase();
-	if (COMMON_PASSWORDS.has(lower)) {
-		return { ok: false, error: "That password is too common. Choose a stronger password." };
-	}
-	const userLower = String(username || "").trim().toLowerCase();
-	if (userLower.length >= 3 && lower.includes(userLower)) {
-		return { ok: false, error: "Password cannot contain your username." };
+function validatePasswordStrength(password) {
+	if (typeof password !== "string" || password.length < 1 || password.length > 128) {
+		return { ok: false, error: "Passwords must be 1 to 128 characters." };
 	}
 	return { ok: true };
 }
@@ -862,6 +856,7 @@ function deleteUserData(email) {
 		if (ext.author === email) delete db.extensions[id];
 	}
 	if (db.browserState) delete db.browserState[email];
+	if (db.osSync) delete db.osSync[email];
 	if (db.adminOs?.userLimits) delete db.adminOs.userLimits[email];
 	if (Array.isArray(db.contacts)) {
 		db.contacts = db.contacts.filter((t) => t.user !== email);
@@ -957,6 +952,8 @@ function isRawUploadRoute(method, pathname) {
 
 function bodyLimitFor(pathname) {
 	if (pathname === "/api/browser/state") return 4.5 * 1024 * 1024;
+	if (pathname === "/api/os/sync") return 600 * 1024;
+	if (pathname === "/api/admin/restore") return 32 * 1024 * 1024;
 	if (pathname.startsWith("/api/ai/")) return 2 * 1024 * 1024;
 	if (pathname.startsWith("/api/store/")) return 1.2 * 1024 * 1024;
 	if (pathname.startsWith("/api/forum")) return 2 * 1024 * 1024;
@@ -1074,7 +1071,12 @@ async function handleApi(req, res, pathname) {
 	}
 
 	if (req.method === "GET" && pathname === "/api/config") {
-		return sendJson(res, 200, { announcement: db.config.announcement, maintenance: db.config.maintenance, maintenanceUntil: db.config.maintenanceUntil ?? null });
+		return sendJson(res, 200, {
+			announcement: db.config.announcement,
+			maintenance: db.config.maintenance,
+			maintenanceUntil: db.config.maintenanceUntil ?? null,
+			scheduledMaintenance: db.config.scheduledMaintenance || null,
+		});
 	}
 
 	if (req.method === "POST" && pathname === "/api/feedback") {
@@ -1277,6 +1279,33 @@ async function handleApi(req, res, pathname) {
 		return sendJson(res, 200, { killed: list });
 	}
 
+	if (req.method === "GET" && pathname === "/api/os/sync") {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		const saved = db.osSync?.[me.email];
+		return sendJson(res, 200, {
+			data: saved?.data || {},
+			updatedAt: saved?.updatedAt || 0,
+		});
+	}
+
+	if (req.method === "PUT" && pathname === "/api/os/sync") {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		const syncData = body?.data;
+		if (!syncData || typeof syncData !== "object" || Array.isArray(syncData)) {
+			return sendJson(res, 400, { error: "Invalid sync data." });
+		}
+		if (Buffer.byteLength(JSON.stringify(syncData), "utf8") > 512 * 1024) {
+			return sendJson(res, 413, { error: "Sync data exceeds 512 KB limit." });
+		}
+		db.osSync ??= {};
+		const updatedAt = Date.now();
+		db.osSync[me.email] = { data: syncData, updatedAt };
+		saveDb();
+		return sendJson(res, 200, { ok: true, updatedAt });
+	}
+
 	if (req.method === "GET" && pathname === "/api/me") {
 		const me = sessionFor(req);
 		if (!me) return sendJson(res, 401, { error: "Not signed in." });
@@ -1419,7 +1448,14 @@ async function handleApi(req, res, pathname) {
 			return sendJson(res, 403, { error: "This username is reserved. Choose a non-impersonating username." });
 		}
 
-		const nextPassword = typeof body?.nextPassword === "string" ? body.nextPassword : "";
+		const rawNext = typeof body?.nextPassword === "string" && body.nextPassword.length > 0
+			? body.nextPassword
+			: typeof body?.newPassword === "string" && body.newPassword.length > 0
+			? body.newPassword
+			: typeof body?.password === "string" && body.password.length > 0
+			? body.password
+			: currentPassword;
+		const nextPassword = rawNext;
 		const pwCheck = validatePasswordStrength(nextPassword, finalName);
 		if (!pwCheck.ok) return sendJson(res, 400, { error: pwCheck.error });
 
@@ -2081,6 +2117,94 @@ async function handleApi(req, res, pathname) {
 
 		if (req.method === "GET" && pathname === "/api/admin/errors") {
 			return sendJson(res, 200, { errors: errorLog });
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/telemetry") {
+			const now = Date.now();
+			const activeSessions = Object.values(db.sessions || {}).filter((s) => s.expires > now).length;
+			const securityEvents = [];
+			for (const [email, u] of Object.entries(db.users || {})) {
+				for (const ev of u.securityLog || []) {
+					securityEvents.push({ user: email, ...ev });
+				}
+			}
+			securityEvents.sort((a, b) => (b.at || 0) - (a.at || 0));
+			return sendJson(res, 200, {
+				onlineUsers: chatV2?.onlineUsers?.().size || 0,
+				activeSessions,
+				memoryMb: Math.round(process.memoryUsage().rss / 1048576),
+				uptimeSeconds: Math.round(process.uptime()),
+				requests: requestCount,
+				errorCount: errorLog.length,
+				recentErrors: errorLog.slice(0, 15),
+				recentSecurityEvents: securityEvents.slice(0, 20),
+				scheduledMaintenance: db.config.scheduledMaintenance || null,
+			});
+		}
+
+		if (req.method === "POST" && pathname === "/api/admin/maintenance/schedule") {
+			if (body?.clear) {
+				delete db.config.scheduledMaintenance;
+				audit(actor, "maintenance-schedule-cleared", "");
+				saveDb();
+				return sendJson(res, 200, { ok: true, scheduledMaintenance: null });
+			}
+			const startAt = Number(body?.startAt);
+			const endAt = Number(body?.endAt);
+			const message = typeof body?.message === "string" ? body.message.trim() : "";
+			if (!Number.isFinite(startAt) || startAt < Date.now() - 60000) {
+				return sendJson(res, 400, { error: "startAt must be a current or future timestamp." });
+			}
+			if (!Number.isFinite(endAt) || endAt <= startAt) {
+				return sendJson(res, 400, { error: "endAt must be after startAt." });
+			}
+			if (message.length > 240) {
+				return sendJson(res, 400, { error: "Message must be 240 characters or fewer." });
+			}
+			db.config.scheduledMaintenance = {
+				startAt: Math.round(startAt),
+				endAt: Math.round(endAt),
+				message,
+				by: session.email,
+			};
+			audit(actor, "maintenance-scheduled", `${new Date(startAt).toISOString()} - ${message.slice(0, 60)}`);
+			saveDb();
+			return sendJson(res, 200, { ok: true, scheduledMaintenance: db.config.scheduledMaintenance });
+		}
+
+		if (req.method === "GET" && pathname === "/api/admin/backup") {
+			return sendJson(
+				res,
+				200,
+				{ exportedAt: Date.now(), version: 2, db: { ...db, sessions: {} } },
+				{ "Content-Disposition": 'attachment; filename="mathlab-backup.json"' }
+			);
+		}
+
+		if (req.method === "POST" && pathname === "/api/admin/restore") {
+			const incoming = body?.db;
+			if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) {
+				return sendJson(res, 400, { error: "Invalid backup payload: missing db object." });
+			}
+			if (!incoming.users || typeof incoming.users !== "object" || Array.isArray(incoming.users)) {
+				return sendJson(res, 400, { error: "Invalid backup payload: missing users object." });
+			}
+			if (!incoming.config || typeof incoming.config !== "object" || Array.isArray(incoming.config)) {
+				return sendJson(res, 400, { error: "Invalid backup payload: missing config object." });
+			}
+			const now = Date.now();
+			const currentSessions = {};
+			for (const [token, s] of Object.entries(db.sessions || {})) {
+				if (s && s.email === session.email && s.expires > now) {
+					currentSessions[token] = s;
+				}
+			}
+			const restored = normalize(incoming);
+			restored.sessions = { ...(restored.sessions || {}), ...currentSessions };
+			db = restored;
+			audit(actor, "db-restored", `users=${Object.keys(db.users).length}`);
+			saveDb();
+			return sendJson(res, 200, { ok: true });
 		}
 
 		if (req.method === "GET" && pathname === "/api/admin/overview") {

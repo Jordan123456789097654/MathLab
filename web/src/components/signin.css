@@ -646,6 +646,14 @@
 	box-shadow: 0 0 0 3px rgba(168, 199, 250, 0.2);
 }
 
+.ml-input:-webkit-autofill,
+.ml-input:-webkit-autofill:hover,
+.ml-input:-webkit-autofill:focus {
+	-webkit-box-shadow: 0 0 0 1000px #16181d inset !important;
+	-webkit-text-fill-color: #e8eaed !important;
+	caret-color: #e8eaed;
+}
+
 .ml-row-2 {
 	display: grid;
 	grid-template-columns: 1fr 1fr;

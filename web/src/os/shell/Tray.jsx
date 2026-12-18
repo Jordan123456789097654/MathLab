@@ -620,7 +620,7 @@ export default function Tray({
 			{/* Popovers */}
 			{notifOpen && (
 				<div className="os-tray-popover os-tray-popover-left">
-					<NotificationsPanel onClose={() => setNotifOpen(false)} />
+					<NotificationsPanel onClose={() => setNotifOpen(false)} onOpenApp={openApp} />
 				</div>
 			)}
 			{qsOpen && (

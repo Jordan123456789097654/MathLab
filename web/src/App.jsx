@@ -6,6 +6,8 @@ import ForceUsernameChange from "./components/ForceUsernameChange.jsx";
 import LegacyMigrationModal from "./components/LegacyMigrationModal.jsx";
 import { applyAppearance, applyRemote, hasPendingPush, loadState, MAX_HISTORY, mergeOnSignIn, mergeState, saveState, setSyncAccount, syncable, toUrl, hostOf } from "./lib/state.js";
 import { startController, realUrl } from "./lib/proxy.js";
+import { navigateFrame } from "./lib/proxy.js";
+import { isAdOrTrackerUrl, recordAdBlocked, getAdBlockCount } from "./lib/adblock.js";
 import { restoreBrowserState, startBrowserSync, clearBrowserState } from "./lib/browserSync.js";
 import { runExtensions, hostMatches } from "./lib/extensions.js";
 import { actionFor, comboFrom } from "./lib/shortcuts.js";
@@ -120,6 +122,10 @@ function tabsReducer(state, action) {
 		case "open": {
 			const tab = makeTab(state.nextId, action.url, action.incognito);
 			return { tabs: [...state.tabs, tab], activeId: tab.id, nextId: state.nextId + 1 };
+		}
+		case "openBackground": {
+			const tab = makeTab(state.nextId, action.url, action.incognito);
+			return { ...state, tabs: [...state.tabs, tab], nextId: state.nextId + 1 };
 		}
 		case "close": {
 			const i = index(action.id);
@@ -356,6 +362,38 @@ function BlockedPage({ host, onStartPage }) {
 	);
 }
 
+function MaintenanceBanner({ scheduledMaintenance }) {
+	const startAt = scheduledMaintenance?.startAt;
+	const targetMs = typeof startAt === "number" ? startAt : startAt ? Date.parse(startAt) : NaN;
+	const [now, setNow] = useState(() => Date.now());
+
+	useEffect(() => {
+		if (!Number.isFinite(targetMs) || targetMs <= Date.now()) return;
+		const timer = setInterval(() => setNow(Date.now()), 1000);
+		return () => clearInterval(timer);
+	}, [targetMs]);
+
+	if (!Number.isFinite(targetMs)) return null;
+	const remainingMs = targetMs - now;
+	if (remainingMs <= 0) return null;
+
+	const totalSecs = Math.max(1, Math.ceil(remainingMs / 1000));
+	const totalMins = Math.floor(totalSecs / 60);
+	const secs = totalSecs % 60;
+	const timeText = totalMins >= 60 ? `${Math.floor(totalMins / 60)}h ${totalMins % 60}m ${secs}s` : `${totalMins}m ${secs}s`;
+	const message = scheduledMaintenance?.message;
+
+	return (
+		<div className="maintenance-banner" role="status">
+			<Icon name="info" size={16} />
+			<span>
+				Scheduled maintenance in <strong>{timeText}</strong>
+				{message ? ` — ${message}` : ""}
+			</span>
+		</div>
+	);
+}
+
 export default function App() {
 	const embedded = new URLSearchParams(window.location.search).get("embed") === "browser";
 	const onDesktopPath = !embedded && (window.location.pathname === "/" || window.location.pathname === "/os");
@@ -416,6 +454,25 @@ export default function App() {
 	const [find, setFind] = useState({ open: false, query: "", count: 0, index: 0 });
 	// null = reader mode off; "" = unavailable; non-empty string = text to display
 	const [readerMode, setReaderMode] = useState(null);
+	const [splitTabId, setSplitTabId] = useState(null);
+	const [pipTabId, setPipTabId] = useState(null);
+	const [pipPos, setPipPos] = useState(null);
+	const [adBlockCount, setAdBlockCount] = useState(() => getAdBlockCount());
+
+	const adBlockEnabled = state.settings.adBlock !== false;
+	const splitTab = splitTabId && splitTabId !== tabs.activeId ? tabs.tabs.find((t) => t.id === splitTabId) ?? null : null;
+	const pipTab = pipTabId ? tabs.tabs.find((t) => t.id === pipTabId) ?? null : null;
+
+	useEffect(() => {
+		if (splitTabId !== null && !splitTab) setSplitTabId(null);
+	}, [splitTabId, splitTab]);
+
+	useEffect(() => {
+		if (pipTabId !== null && !pipTab) {
+			setPipTabId(null);
+			setPipPos(null);
+		}
+	}, [pipTabId, pipTab]);
 
 	const activeTab = tabs.tabs.find((t) => t.id === tabs.activeId) ?? null;
 	const activeInternal = activeTab && activeTab.url.startsWith("mathlab://") ? activeTab.url.slice("mathlab://".length) : null;
@@ -691,7 +748,70 @@ export default function App() {
 			dispatch({ type: "navigate", id, url: "mathlab://" + page, title: customPages[page]?.title || INTERNAL[page] });
 			return;
 		}
-		dispatch({ type: "navigate", id, url: toUrl(value, stateRef.current.settings.searchEngine) });
+		const targetUrl = toUrl(value, stateRef.current.settings.searchEngine);
+		if (stateRef.current.settings.adBlock !== false && isAdOrTrackerUrl(targetUrl)) {
+			const count = recordAdBlocked();
+			setAdBlockCount(count);
+			const blockedHost = hostOf(targetUrl) || targetUrl;
+			setStatus(`Blocked ad/tracker URL: ${blockedHost}`);
+			setTimeout(() => setStatus((cur) => (cur.startsWith("Blocked ad/tracker URL:") ? "" : cur)), 4000);
+			return;
+		}
+		dispatch({ type: "navigate", id, url: targetUrl });
+	}
+
+	function toggleSplitView() {
+		if (splitTab) {
+			setSplitTabId(null);
+			return;
+		}
+		const other = tabs.tabs.find((t) => t.id !== tabs.activeId && t.id !== pipTabId);
+		if (other) {
+			setSplitTabId(other.id);
+		} else {
+			const newId = tabs.nextId;
+			dispatch({ type: "openBackground" });
+			setSplitTabId(newId);
+		}
+	}
+
+	function togglePip(targetId = tabs.activeId) {
+		if (pipTabId === targetId || (targetId === tabs.activeId && pipTab)) {
+			setPipTabId(null);
+			setPipPos(null);
+			return;
+		}
+		if (!targetId) return;
+		if (splitTabId === targetId) setSplitTabId(null);
+		setPipPos(null);
+		setPipTabId(targetId);
+		if (targetId === tabs.activeId) {
+			const other = tabs.tabs.find((t) => t.id !== targetId);
+			if (other) dispatch({ type: "activate", id: other.id });
+		}
+	}
+
+	function startPipDrag(e) {
+		if (e.button !== 0 || e.target.closest("button")) return;
+		const win = e.currentTarget.closest(".pip-pane");
+		if (!win) return;
+		const rect = win.getBoundingClientRect();
+		const offsetX = e.clientX - rect.left;
+		const offsetY = e.clientY - rect.top;
+		const onMove = (ev) => {
+			const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+			const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+			setPipPos({
+				left: Math.max(8, Math.min(maxLeft, ev.clientX - offsetX)),
+				top: Math.max(8, Math.min(maxTop, ev.clientY - offsetY)),
+			});
+		};
+		const onUp = () => {
+			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointerup", onUp);
+		};
+		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointerup", onUp);
 	}
 
 	function openInternal(page) {
@@ -918,6 +1038,15 @@ export default function App() {
 			{ label: tab.pinned ? "Unpin" : "Pin", run: () => dispatch({ type: "pin", id: tab.id }) },
 			{ label: "Duplicate", disabled: !tab.url, run: () => dispatch({ type: "open", url: tab.url }) },
 			{ label: "Reload", disabled: pageKindOf(tab) !== "web", run: () => frames.current.get(tab.id)?.reload() },
+			{
+				label: splitTabId === tab.id ? "Close split view" : "Open in split view",
+				disabled: tab.id === tabs.activeId && splitTabId !== tab.id,
+				run: () => setSplitTabId(splitTabId === tab.id ? null : tab.id),
+			},
+			{
+				label: pipTabId === tab.id ? "Close Picture-in-Picture" : "Picture-in-Picture",
+				run: () => togglePip(tab.id),
+			},
 			"-",
 			{ label: "Add to new group…", run: () => newGroupFor(tab.id) },
 		];
@@ -985,6 +1114,7 @@ export default function App() {
 
 	return (
 		<div id="browser" onClick={() => { setMenu(null); setSiteOpen(false); }}>
+			<MaintenanceBanner scheduledMaintenance={site?.scheduledMaintenance} />
 			<div id="tabstrip">
 				<div id="tabs" role="tablist">
 					{tabs.tabs.map((tab, index) => {
@@ -1153,6 +1283,18 @@ export default function App() {
 								}}
 							/>
 							{activeTab?.incognito && <span id="incognito-chip" className="chip">Incognito</span>}
+							{adBlockEnabled && (
+								<span
+									id="adblock-badge"
+									className="chip adblock-chip"
+									title={adBlockCount > 0 ? `Ad & tracker blocker active (${adBlockCount} blocked)` : "Ad & tracker blocker active"}
+								>
+									<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
+										<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z" />
+									</svg>
+									{adBlockCount > 0 && <span>{adBlockCount}</span>}
+								</span>
+							)}
 							{activeKind === "web" && currentZoom !== 1 && (
 								<button
 									id="zoom-chip"
@@ -1224,6 +1366,28 @@ export default function App() {
 					<Icon name="chat" />
 					{chatUnread > 0 && <span className="dm-badge">{chatUnread > 9 ? "9+" : chatUnread}</span>}
 				</button>
+				<button
+					id="split-view-btn"
+					type="button"
+					className={"icon-btn" + (splitTab ? " on" : "")}
+					title={splitTab ? "Close split view" : "Split view"}
+					onClick={toggleSplitView}
+				>
+					<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+						<path d="M3 5v14a2 2 0 0 0 2 2h6V3H5a2 2 0 0 0-2 2zm10-2v18h6a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-6z" />
+					</svg>
+				</button>
+				<button
+					id="pip-btn"
+					type="button"
+					className={"icon-btn" + (pipTab ? " on" : "")}
+					title={pipTab ? "Close Picture-in-Picture" : "Picture-in-Picture"}
+					onClick={() => togglePip(tabs.activeId)}
+				>
+					<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+						<path d="M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z" />
+					</svg>
+				</button>
 				<button className="icon-btn" title="Extensions" onClick={() => openInternal("extensions")}>
 					<Icon name="extension" />
 				</button>
@@ -1255,7 +1419,7 @@ export default function App() {
 				onChat={() => openInternal("chat")}
 			/>
 
-			<main id="views">
+			<main id="views" className={splitTab ? "split-active" : ""}>
 				{activeTab && blockedHostOf(activeTab.url) && (
 					<BlockedPage
 						host={blockedHostOf(activeTab.url)}
@@ -1287,37 +1451,112 @@ export default function App() {
 					</button>
 				</div>
 
-				{tabs.tabs.map((tab) => (
-					<TabPage
-						key={tab.id}
-						tab={tab}
-						active={tab.id === tabs.activeId}
-						controller={controller}
-						state={state}
-						customPages={customPages}
-						onFrame={(frame) => {
-							if (frame) frames.current.set(tab.id, frame);
-							else frames.current.delete(tab.id);
-						}}
-						onLoaded={onLoaded}
-						onLoadFailed={() => dispatch({ type: "loadError", id: tab.id })}
-						onDownload={recordDownload}
-						onNavigate={(url) => go(tab.id, url)}
-						onOpenInternal={openInternal}
-						shortcuts={shortcutsFor(state)}
-						recent={recentFor(state)}
-						change={change}
-						onReplaceState={replaceState}
-						onResetTabs={() => dispatch({ type: "reset" })}
-						account={account}
-						isAdmin={isAdmin}
-						onSignIn={() => setAccountOpen(true)}
-						onSignOut={signOut}
-						onDeleteAccount={deleteAccount}
-						onOpenAdmin={() => openInternal("admin")}
-						onOpenHistoryUrl={(url) => go(tab.id, url)}
-					/>
-				))}
+				{tabs.tabs.map((tab) => {
+					const isPip = pipTab?.id === tab.id;
+					const isSplitPane = splitTab?.id === tab.id;
+					const isPrimary = tab.id === tabs.activeId && !isPip;
+					const paneActive = isPrimary || isSplitPane || isPip;
+					const paneClass =
+						"tab-pane" +
+						(isPrimary ? " active primary" : "") +
+						(isSplitPane ? " active split-pane" : "") +
+						(isPip ? " active pip-pane" : "");
+
+					return (
+						<div
+							key={tab.id}
+							className={paneClass}
+							style={isPip && pipPos ? { left: pipPos.left, top: pipPos.top, right: "auto", bottom: "auto" } : undefined}
+						>
+							{isSplitPane && (
+								<div className="split-pane-header">
+									<span className="split-pane-title" title={tab.url || tab.title}>{tab.title || tab.url || NEW_TAB}</span>
+									<button
+										type="button"
+										className="split-focus-btn"
+										title="Focus this tab"
+										onClick={() => {
+											const prevActive = tabs.activeId;
+											dispatch({ type: "activate", id: tab.id });
+											if (prevActive && prevActive !== tab.id) setSplitTabId(prevActive);
+											else setSplitTabId(null);
+										}}
+									>
+										Focus
+									</button>
+									<button
+										type="button"
+										className="split-close-btn"
+										title="Close split view"
+										onClick={() => setSplitTabId(null)}
+									>
+										×
+									</button>
+								</div>
+							)}
+							{isPip && (
+								<div className="pip-header" onPointerDown={startPipDrag}>
+									<span className="pip-title" title={tab.url || tab.title}>{tab.title || tab.url || NEW_TAB}</span>
+									<div className="pip-actions">
+										<button
+											type="button"
+											className="pip-action-btn"
+											title="Expand to tab"
+											onClick={() => {
+												dispatch({ type: "activate", id: tab.id });
+												setPipTabId(null);
+												setPipPos(null);
+											}}
+										>
+											⤢
+										</button>
+										<button
+											type="button"
+											className="pip-action-btn"
+											title="Close Picture-in-Picture"
+											onClick={() => {
+												setPipTabId(null);
+												setPipPos(null);
+											}}
+										>
+											×
+										</button>
+									</div>
+								</div>
+							)}
+							<div className="tab-pane-body">
+								<TabPage
+									tab={tab}
+									active={paneActive}
+									controller={controller}
+									state={state}
+									customPages={customPages}
+									onFrame={(frame) => {
+										if (frame) frames.current.set(tab.id, frame);
+										else frames.current.delete(tab.id);
+									}}
+									onLoaded={onLoaded}
+									onLoadFailed={() => dispatch({ type: "loadError", id: tab.id })}
+									onDownload={recordDownload}
+									onNavigate={(url) => go(tab.id, url)}
+									onOpenInternal={openInternal}
+									shortcuts={shortcutsFor(state)}
+									recent={recentFor(state)}
+									change={change}
+									onReplaceState={replaceState}
+									onResetTabs={() => dispatch({ type: "reset" })}
+									account={account}
+									isAdmin={isAdmin}
+									onSignIn={() => setAccountOpen(true)}
+									onSignOut={signOut}
+									onDeleteAccount={deleteAccount}
+									onOpenAdmin={() => openInternal("admin")}
+									onOpenHistoryUrl={(url) => go(tab.id, url)}
+								/>
+							</div>
+						</div>
+					);
+				})}
 
 				{readerMode !== null && (
 					<div className="reader-panel">
@@ -1487,8 +1726,8 @@ function TabPage({
 		lastUrl.current = tab.url;
 		lastNavSeq.current = tab.navSeq;
 		setPageError(null);
-		frame.go(tab.url);
-	}, [frame, tab.url, tab.navSeq, isInternal]);
+		navigateFrame(frame, tab.url, { adBlock: state.settings.adBlock !== false });
+	}, [frame, tab.url, tab.navSeq, isInternal, state.settings.adBlock]);
 
 	// Apply per-host zoom whenever zoom changes.
 	useEffect(() => {

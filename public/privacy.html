@@ -22,7 +22,7 @@
 
 	<main class="legal-doc">
 		<h1>Privacy Policy</h1>
-		<p class="meta">Last updated: November 29, 2026. Effective: November 29, 2026.</p>
+		<p class="meta">Last updated: December 18, 2026. Effective: December 18, 2026.</p>
 
 
 		<h2>1. Who is responsible for your data</h2>
@@ -42,14 +42,16 @@
 
 		<h3>3.1 Information you give us</h3>
 		<ul>
-			<li><strong>Username and password.</strong> Your username identifies your account. Your password is stored only as a salted, one-way hash. We do not collect your email address, and we do not send email to your account.</li>
+			<li><strong>Username, password, and optional profile details.</strong> Your username identifies your account. Your password is stored only as a salted, one-way <code>scrypt-v2</code> hash. You may optionally provide a <strong>Display Name, Bio, Banner Color, Status Preset, and optional Recovery Email</strong>. An email address is not required to create or use an account.</li>
+			<li><strong>Backup Recovery Codes.</strong> When your v2 account is created or migrated, 8 one-time Backup Recovery Codes are generated. We store only one-way SHA-256 hashes of those codes, never the plaintext codes.</li>
 			<li><strong>Feedback.</strong> Messages you send through the Settings page. Feedback is visible to administrators.</li>
-			<li><strong>Chat and direct messages.</strong> Messages, replies, edits, reactions, mentions, pins, and files or voice messages you post in the global chat or send to other accounts. Reports you make about messages are kept until they are resolved.</li>
+			<li><strong>Chat v2, direct messages, polls, and threads.</strong> Messages, replies, threads, poll votes and options, edits, reactions, mentions, pins, and files or voice messages you post in Discord-style Chat v2 or send to other accounts. Reports you make about messages are kept until they are resolved.</li>
+			<li><strong>App Store ratings and reviews.</strong> Star ratings and written reviews you submit for apps and extensions in the App Store, shown alongside your username or display name.</li>
 			<li><strong>Extensions you publish.</strong> The name, description, version, changelog, the sites it matches, its permissions, and its JavaScript and CSS code. Published extensions are visible to every signed-in user.</li>
-			<li><strong>Reports.</strong> When you report an extension, the reason you give and your username. Reports are visible to administrators.</li>
+			<li><strong>Reports.</strong> When you report an extension or message, the reason you give and your username. Reports are visible to administrators.</li>
 			<li><strong>AI Friend chats.</strong> The messages you type to the AI Friend and its replies, your AI settings (name, avatar, personality, formality, style note, age setting, country for crisis resources) and any presets you save or share. Chats are kept on our server under your account, and you can clear a chat or delete a conversation at any time. Your messages are sent to Groq, a third-party AI provider, to produce replies; Groq's own privacy policy applies to that processing.</li>
-				<li><strong>AI photos.</strong> A photo you attach to the AI Friend is sent to Groq with your message so the AI can answer about it. We do not store the photo. Only a note that a photo was sent is kept with the chat.</li>
-				<li><strong>Your saved data.</strong> Bookmarks, settings, and any other content you save in the browser, stored in the account state.</li>
+			<li><strong>AI photos.</strong> A photo you attach to the AI Friend is sent to Groq with your message so the AI can answer about it. We do not store the photo. Only a note that a photo was sent is kept with the chat.</li>
+			<li><strong>Your saved data and OS Cloud Sync.</strong> Bookmarks, browser settings, and OS Cloud Sync data (Notes, To-Do, Stickies, Calendar, wallpaper, and shell preferences) stored in your account state so they sync across your devices.</li>
 		</ul>
 
 		<h3>3.2 Information created while you use the Service</h3>
@@ -60,6 +62,9 @@
 			<li><strong>Extension data.</strong> Any data an installed extension stores through the storage permission, kept under your account.</li>
 			<li><strong>Installed extensions.</strong> Which extensions you have installed, whether they are enabled, and which permissions you accepted.</li>
 			<li><strong>Sessions.</strong> A record for each signed-in device, including a short description of the browser and operating system (for example "Chrome on Windows"), the time you signed in, the time the session was last used, and the network address at the time of sign-in.</li>
+			<li><strong>Trusted Devices.</strong> Device records linked to the <code>sj_device</code> cookie, including custom device labels, user-agent string, IP address, trust status, and last-seen time, used to recognize returning devices and send unrecognized-login alerts.</li>
+			<li><strong>Per-User Security Audit Log.</strong> For each account, we keep the last 30 security events (sign-ins, failed sign-in attempts and lockouts, v1 &rarr; v2 migration events, recovery code usage, and trusted device events) so you and administrators can review account security.</li>
+			<li><strong>WebRTC voice and screen signaling.</strong> When you join a Voice Channel or 1-on-1 DM Call, our server relays WebRTC peer-to-peer signaling metadata (session descriptions and ICE candidates) to connect participants. Audio and video/screen-share streams travel peer-to-peer and are <strong>not</strong> recorded or stored by our server.</li>
 			<li><strong>Sign-in events.</strong> The time of each successful sign-in and the network address it came from.</li>
 			<li><strong>Audit log.</strong> A record of administrative actions and sign-in events, including who acted, what happened, and the affected account, extension, or setting.</li>
 			<li><strong>Icon requests.</strong> When the browser shows a website's icon, our server requests the website's <code>favicon.ico</code> file. This means the website receives a request from our server for that file. Icons are cached for up to twenty-four hours.</li>
@@ -70,7 +75,7 @@
 		<p>The automatic checks can make mistakes. A flag does not by itself mean that anything has been decided about you.</p>
 
 		<h3>3.3 Information in our server logs</h3>
-		<p>The server writes messages to its console or log file. Depending on how the server is configured and run, those messages can include the time of connections, network addresses, and the names of websites that the proxy connects to. We aim to keep logs for <strong>[LOG RETENTION, e.g. 30 days]</strong> and then delete them. Hosting providers may keep their own infrastructure logs under their own policies.</p>
+		<p>The server writes messages to its console or log file. Depending on how the server is configured and run, those messages can include the time of connections, network addresses, and the names of websites that the proxy connects to. We aim to keep logs for <strong>30 days</strong> and then delete them. Hosting providers may keep their own infrastructure logs under their own policies.</p>
 
 		<h3>3.4 Information we do not collect</h3>
 		<ul>
@@ -84,7 +89,8 @@
 		<p>We use the following:</p>
 		<ul>
 			<li><strong>Session cookie</strong> named <code>sj_session</code>. It is HTTP-only, sent only to our site, and expires after thirty days or when you sign out. It is strictly necessary to keep you signed in.</li>
-			<li><strong>Local browser storage</strong> under a key that holds a copy of your settings, bookmarks, history, and open tabs, so the Service works offline and on slow connections. This copy stays on your device until you clear it.</li>
+			<li><strong>Trusted device cookie</strong> named <code>sj_device</code>. It is HTTP-only, sent only to our site, and lasts for 1 year. It recognizes your device so we can track trusted devices and trigger unrecognized-login alerts when a new device signs in.</li>
+			<li><strong>Local browser storage</strong> under keys that hold a local cache of your settings, bookmarks, history, open tabs, OS Cloud Sync data, Ad &amp; Tracker Blocker counter, and the OS Activity Feed, so the Service loads quickly and works on slow connections. This copy stays on your device until you clear it.</li>
 			<li><strong>Service worker storage and caches</strong> that the proxy needs to route requests.</li>
 		</ul>
 		<p>Because the proxy runs websites under our address, those websites may set their own cookies in the browser. Those cookies are governed by the websites' policies. You can clear them in your browser settings, or use the "Delete all data" option in Settings.</p>
@@ -101,22 +107,23 @@
 		<p><strong>Legal bases (where GDPR or similar laws apply):</strong> performance of a contract with you (providing the Service); legitimate interests (security, preventing abuse, and improving the Service, where those interests are not overridden by your rights); compliance with legal obligations; and your consent where we ask for it, such as for optional features.</p>
 
 		<h2>6. Administrators</h2>
-		<p>The Service has administrator accounts, currently designated as <strong>jordan</strong>. Administrators can:</p>
+		<p>The Service has administrator accounts, currently designated as <strong>jordan</strong>. Through the Admin Control Center, administrators can:</p>
 		<ul>
-			<li>see the list of accounts, their usernames, creation and last sign-in dates, number of sessions, number of published extensions, and suspension status;</li>
-			<li>reset an account's password. A temporary password is shown to the administrator once, and the account is signed out everywhere;</li>
-			<li>suspend or unsuspend accounts, end all sessions for an account, or delete an account and its data;</li>
-			<li>read feedback and reports, and view published extension code;</li>
-			<li>remove extensions;</li>
-			<li>change service settings, including sign-up rules, the invite codes, maintenance mode, and the announcement banner;</li>
-			<li>read the audit log.</li>
+			<li>view the Legacy v1/v2 Migration Dashboard, monitor migration status, and trigger Force Re-Migration for accounts;</li>
+			<li>see the list of accounts, their usernames, display names, creation and last sign-in dates, number of sessions, number of published extensions, lockout status, and suspension status;</li>
+			<li>unlock accounts locked after repeated failed sign-in attempts, reset an account's password (a temporary password is shown once and the account is signed out everywhere), or trigger 1-Click Account Deletion to remove an account and its data;</li>
+			<li>inspect per-user Security Logs (last 30 security events) and Trusted Devices;</li>
+			<li>suspend, unsuspend, forcibly rename impersonating accounts, or end all sessions for an account;</li>
+			<li>view Live Telemetry, publish Broadcast Notices, schedule Scheduled Maintenance windows with countdowns, and change service settings (including sign-up rules, invite codes, and maintenance mode);</li>
+			<li>read feedback and reports, view published extension code, remove extensions, and perform Manual Chat Purges;</li>
+			<li>read the global audit log and perform Database Backup and Restore operations.</li>
 		</ul>
-		<p>Administrators are required to use these powers only for operating, supporting, and securing the Service, or for investigating breaches of our policies or of the law. Administrators are not supposed to read your browsing history or saved content as part of routine work, and the admin panel does not display them. Administrators with access to the server's data file or hosting account can, however, read that data directly. We limit access to the data file to <strong>[WHO HAS ACCESS]</strong>.</p>
+		<p>Administrators are required to use these powers only for operating, supporting, and securing the Service, or for investigating breaches of our policies or of the law. Administrators are not supposed to read your browsing history or saved content as part of routine work, and the admin panel does not display them. Administrators with access to the server's data file or hosting account can, however, read that data directly. We limit access to the data file to <strong>designated administrators</strong>.</p>
 
 		<h2>7. Who we share information with</h2>
 		<p>We do not sell your personal information. We share it only with:</p>
 		<ul>
-			<li><strong>Hosting provider</strong> (currently <strong>[HOSTING PROVIDER, e.g. Render]</strong>), which runs and stores the Service.</li>
+			<li><strong>Hosting provider</strong> (currently <strong>Railway / Render</strong>), which runs and stores the Service.</li>
 			<li><strong>Websites you visit and icon sources</strong>, which receive requests from our server, as described in Section 3.2.</li>
 			<li><strong>Other users</strong>, only to the extent that published extensions, usernames shown in extension listings, and reports are visible to others.</li>
 			<li><strong>Legal and safety recipients</strong>, where we believe disclosure is required by law, by a valid legal process, or is necessary to protect people from serious harm, or to protect the Service.</li>
@@ -124,7 +131,7 @@
 		</ul>
 
 		<h2>8. International transfers</h2>
-		<p>Our hosting providers may process data in countries outside your own, including <strong>[COUNTRIES]</strong>. Where required, we rely on appropriate safeguards such as standard contractual clauses, or on other mechanisms the law recognizes.</p>
+		<p>Our hosting providers may process data in countries outside your own, including <strong>the United States</strong>. Where required, we rely on appropriate safeguards such as standard contractual clauses, or on other mechanisms the law recognizes.</p>
 
 		<h2>9. How long we keep information</h2>
 		<table>
@@ -143,8 +150,8 @@
 				<tr><td>AI Friend chats and settings</td><td>Until you clear the chat or delete the conversation, or your account is deleted. Each account keeps at most 200 messages per conversation.</td></tr>
 				<tr><td>AI photos</td><td>Not stored. Sent to the AI provider only for the reply.</td></tr>
 				<tr><td>AI safety flag records</td><td>Until reviewed by an administrator, then up to 90 days.</td></tr>
-				<tr><td>Server logs</td><td>[LOG RETENTION] by default.</td></tr>
-				<tr><td>Backups</td><td>[BACKUP RETENTION], after which they are overwritten.</td></tr>
+				<tr><td>Server logs</td><td>30 days by default.</td></tr>
+				<tr><td>Backups</td><td>Up to 30 days, after which they are overwritten.</td></tr>
 			</tbody>
 		</table>
 
@@ -185,7 +192,7 @@
 		<p>We may update this policy. We will post the new date at the top and, for material changes, notify you in the Service before they take effect.</p>
 
 		<h2>16. Contact and complaints</h2>
-		<p>Questions or requests: use the <strong>Contact us</strong> form in MathLab (Settings, or the sign-in screen). If you are not satisfied with our response, you may complain to the data protection authority in your country: <strong>[AUTHORITY, if applicable]</strong>.</p>
+		<p>Questions or requests: use the <strong>Contact us</strong> form in MathLab (Settings, or the sign-in screen). If you are not satisfied with our response, you may complain to your local data protection authority.</p>
 	</main>
 	</div>
 	<footer class="legal-foot">

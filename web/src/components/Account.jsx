@@ -178,8 +178,8 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 		event.preventDefault();
 		if (busy) return;
 		setError("");
-		if (!evaluatePasswordStrength(password).valid) {
-			return setError("Password must be 8+ characters and include a letter and a number or symbol.");
+		if (!password || password.length > 128) {
+			return setError("Password must be 1 to 128 characters.");
 		}
 		if (password !== confirm) return setError("The passwords do not match.");
 		setBusy(true);
@@ -214,8 +214,8 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 		event.preventDefault();
 		if (busy) return;
 		setError("");
-		if (!evaluatePasswordStrength(password).valid) {
-			return setError("New password must be 8+ characters and include a letter and a number or symbol.");
+		if (!password || password.length > 128) {
+			return setError("New password must be 1 to 128 characters.");
 		}
 		if (password !== confirm) return setError("The passwords do not match.");
 		setBusy(true);
@@ -305,8 +305,8 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 		if (busy) return;
 		setError("");
 		setNotice("");
-		if (!evaluatePasswordStrength(nextPassword).valid) {
-			return setError("New password must be 8+ characters and include a letter and a number or symbol.");
+		if (!nextPassword || nextPassword.length > 128) {
+			return setError("New password must be 1 to 128 characters.");
 		}
 		if (nextPassword !== nextConfirm) return setError("The new passwords do not match.");
 		setBusy(true);

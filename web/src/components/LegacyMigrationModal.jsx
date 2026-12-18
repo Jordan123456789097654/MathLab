@@ -174,18 +174,20 @@ export default function LegacyMigrationModal({ account, mustChangeUsername = fal
 			}
 		}
 
-		if (!strength.valid) {
-			return setError("New password must be at least 8 characters and include a letter and a number or symbol.");
+		if (newPassword && newPassword.length > 128) {
+			return setError("Password must be 128 characters or fewer.");
 		}
-		if (newPassword !== confirmPassword) {
+		if (newPassword && newPassword !== confirmPassword) {
 			return setError("New passwords do not match.");
 		}
 
 		setBusy(true);
 		try {
+			const effectivePassword = newPassword || currentPassword;
 			const payload = {
 				currentPassword,
-				newPassword,
+				nextPassword: effectivePassword,
+				newPassword: effectivePassword,
 				displayName: displayName.trim() || undefined,
 				recoveryEmail: recoveryEmail.trim() || undefined,
 			};
@@ -262,29 +264,30 @@ export default function LegacyMigrationModal({ account, mustChangeUsername = fal
 							</div>
 
 							<div className="ml-field-group">
-								<label className="ml-field-label" htmlFor="mig-new-pw">New strong password</label>
+								<label className="ml-field-label" htmlFor="mig-new-pw">New password (optional — leave blank to keep current)</label>
 								<PasswordField
 									id="mig-new-pw"
 									value={newPassword}
 									onChange={(e) => setNewPassword(e.target.value)}
-									placeholder="8+ chars with letter & number/symbol"
+									placeholder="Leave blank to keep your current password"
 									autoComplete="new-password"
-									required
 								/>
-								<PasswordStrengthBar password={newPassword} />
+								{newPassword && <PasswordStrengthBar password={newPassword} />}
 							</div>
 
-							<div className="ml-field-group">
-								<label className="ml-field-label" htmlFor="mig-confirm-pw">Confirm new password</label>
-								<PasswordField
-									id="mig-confirm-pw"
-									value={confirmPassword}
-									onChange={(e) => setConfirmPassword(e.target.value)}
-									placeholder="Re-enter new password"
-									autoComplete="new-password"
-									required
-								/>
-							</div>
+							{newPassword && (
+								<div className="ml-field-group">
+									<label className="ml-field-label" htmlFor="mig-confirm-pw">Confirm new password</label>
+									<PasswordField
+										id="mig-confirm-pw"
+										value={confirmPassword}
+										onChange={(e) => setConfirmPassword(e.target.value)}
+										placeholder="Re-enter new password"
+										autoComplete="new-password"
+										required
+									/>
+								</div>
+							)}
 
 							<div className="ml-row-2">
 								<div className="ml-field-group">

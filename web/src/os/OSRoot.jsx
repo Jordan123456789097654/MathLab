@@ -28,6 +28,26 @@ import { initCloseWarning } from "./closeWarning.js";
 const CRASH_LIMIT = 3;
 const CRASH_WINDOW_MS = 10 * 60 * 1000;
 
+const SYNC_KEYS = [
+	"mathlabos-shell-v1",
+	"mathlabos-notes-v1",
+	"mathlabos-todos-v1",
+	"mathlabos-stickies-v1",
+	"mathlabos-calendar-v1",
+];
+const SYNC_TS_KEY = "mathlabos-sync-ts-v1";
+
+function readSyncPayload() {
+	const data = {};
+	for (const key of SYNC_KEYS) {
+		try {
+			const raw = localStorage.getItem(key);
+			if (raw !== null) data[key] = raw;
+		} catch {}
+	}
+	return data;
+}
+
 const ACCENT_HEX = {
 	blue:   { dark: "#8ab4f8", light: "#1a73e8" },
 	green:  { dark: "#81c995", light: "#1e8e3e" },
@@ -162,25 +182,112 @@ function DesktopLayer({ account, onLock, hidden }) {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [notify, hidden]);
 
-	// Account notices (sign-in alerts and admin actions). Each one is shown once, as a notification.
+	// Account notices, unrecognized-device alerts, admin broadcasts, friend requests & unread DMs.
+	// Polled on mount and every 25s.
+	const seenChatsRef = useRef(new Set());
+	const lastUnreadRef = useRef({ dms: 0, friends: 0 });
 	useEffect(() => {
 		let cancelled = false;
-		fetch("/api/me", { credentials: "same-origin" })
-			.then((r) => (r.ok ? r.json() : null))
-			.then((me) => {
-				if (cancelled || !me || !Array.isArray(me.notices)) return;
-				let seen = [];
-				try { seen = JSON.parse(localStorage.getItem("mathlabos-seen-notices-v1") || "[]"); } catch {}
-				const seenSet = new Set(seen);
-				for (const n of me.notices) {
-					if (seenSet.has(n.id)) continue;
-					seenSet.add(n.id);
-					notify({ title: n.from === "security" ? "Sign-in alert" : "Account notice", body: String(n.text || "") });
+
+		async function pollNotifications() {
+			try {
+				const [meRes, chatRes] = await Promise.all([
+					fetch("/api/me", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+					fetch("/api/v2/chat/unread", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+				]);
+				if (cancelled) return;
+
+				if (meRes && Array.isArray(meRes.notices)) {
+					let seen = [];
+					try { seen = JSON.parse(localStorage.getItem("mathlabos-seen-notices-v1") || "[]"); } catch {}
+					const seenSet = new Set(seen);
+					for (const n of meRes.notices) {
+						if (!n || seenSet.has(n.id)) continue;
+						seenSet.add(n.id);
+						const isSecurity = n.from === "security" || n.type === "security" || n.type === "device";
+						const isBroadcast = n.from === "admin" || n.type === "broadcast";
+						notify({
+							title: isSecurity ? "Unrecognized device / sign-in alert" : isBroadcast ? "Admin broadcast" : "Account notice",
+							body: String(n.text || n.message || ""),
+							appId: isSecurity ? "settings" : (n.appId ?? null),
+							action: isSecurity
+								? { appId: "settings", label: "Open Settings" }
+								: (n.appId ? { appId: n.appId, label: n.actionLabel || "Open" } : null),
+						});
+					}
+					try { localStorage.setItem("mathlabos-seen-notices-v1", JSON.stringify([...seenSet].slice(-200))); } catch {}
 				}
-				try { localStorage.setItem("mathlabos-seen-notices-v1", JSON.stringify([...seenSet].slice(-200))); } catch {}
-			})
-			.catch(() => {});
-		return () => { cancelled = true; };
+
+				if (chatRes && typeof chatRes === "object") {
+					const friendReqs = Array.isArray(chatRes.friendRequests)
+						? chatRes.friendRequests
+						: (Array.isArray(chatRes.requests) ? chatRes.requests : null);
+					if (friendReqs) {
+						for (const fr of friendReqs) {
+							const key = "fr:" + (fr.id || fr.from || fr.username);
+							if (seenChatsRef.current.has(key)) continue;
+							seenChatsRef.current.add(key);
+							const sender = fr.from || fr.username || fr.displayName || "Someone";
+							notify({
+								title: "Friend request",
+								body: `${sender} sent you a friend request.`,
+								appId: "chat",
+								action: { appId: "chat", label: "Open Chat" },
+							});
+						}
+					} else {
+						const frCount = Number(chatRes.friendRequests ?? chatRes.friendRequestCount ?? 0);
+						if (frCount > lastUnreadRef.current.friends) {
+							notify({
+								title: "Friend requests",
+								body: `You have ${frCount} pending friend request${frCount === 1 ? "" : "s"}.`,
+								appId: "chat",
+								action: { appId: "chat", label: "Open Chat" },
+							});
+						}
+						lastUnreadRef.current.friends = frCount;
+					}
+
+					const dmList = Array.isArray(chatRes.dms)
+						? chatRes.dms
+						: (Array.isArray(chatRes.unreadDms) ? chatRes.unreadDms : null);
+					if (dmList) {
+						for (const dm of dmList) {
+							const count = Number(dm.unread ?? dm.count ?? 1);
+							if (count <= 0) continue;
+							const key = "dm:" + (dm.id || dm.threadId || dm.from || dm.username) + ":" + (dm.lastMessageId || count);
+							if (seenChatsRef.current.has(key)) continue;
+							seenChatsRef.current.add(key);
+							const sender = dm.from || dm.username || dm.name || "Direct Message";
+							notify({
+								title: `New DM from ${sender}`,
+								body: dm.preview || dm.text || `${count} unread message${count === 1 ? "" : "s"}`,
+								appId: "chat",
+								action: { appId: "chat", label: "Open Chat" },
+							});
+						}
+					} else {
+						const dmCount = Number(chatRes.totalUnread ?? chatRes.unread ?? chatRes.dmUnread ?? 0);
+						if (dmCount > lastUnreadRef.current.dms) {
+							notify({
+								title: "Unread direct messages",
+								body: `You have ${dmCount} unread message${dmCount === 1 ? "" : "s"}.`,
+								appId: "chat",
+								action: { appId: "chat", label: "Open Chat" },
+							});
+						}
+						lastUnreadRef.current.dms = dmCount;
+					}
+				}
+			} catch {}
+		}
+
+		pollNotifications();
+		const timer = setInterval(pollNotifications, 25 * 1000);
+		return () => {
+			cancelled = true;
+			clearInterval(timer);
+		};
 	}, [notify]);
 
 	// Apps an administrator has force-closed. Checked on load and once a minute.
@@ -248,8 +355,25 @@ function DesktopLayer({ account, onLock, hidden }) {
 			}
 			return wp;
 		});
-		if (wp.type === "gradient") saveWallpaperIndex(wp.index);
+		if (wp.type === "gradient") {
+			saveWallpaperIndex(wp.index);
+			window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { wallpaperIndex: wp.index } }));
+		}
 	}
+
+	// Keep wallpaper synced if Cloud Sync or another tab updates mathlabos-shell-v1.
+	useEffect(() => {
+		function onShellSync() {
+			const next = loadWallpaper();
+			setWallpaper(prev => (prev.type === "gradient" && prev.index === next.index ? prev : next));
+		}
+		window.addEventListener("mathlabos-shell", onShellSync);
+		window.addEventListener("storage", onShellSync);
+		return () => {
+			window.removeEventListener("mathlabos-shell", onShellSync);
+			window.removeEventListener("storage", onShellSync);
+		};
+	}, []);
 
 	// Keyboard shortcuts: Task Manager, close launcher
 	useEffect(() => {
@@ -326,6 +450,87 @@ function OSRootInner({ account, isAdmin, onExit }) {
 	const [safeNeeded] = useState(() => new URLSearchParams(window.location.search).get("safe") === "1" || crashCount() >= CRASH_LIMIT);
 	const [phase, setPhase] = useState(() => (safeNeeded ? "safe" : "boot")); // "safe" | "boot" | "lock" | "desktop"
 	const [effectiveTheme, setEffectiveTheme] = useState(() => applyAllShellPrefs());
+
+	// Automatic OS Cloud Sync: hydrate on mount if remote is newer, and push changes debounced 2s.
+	const lastSyncSnapshotRef = useRef("");
+	const syncTimerRef = useRef(null);
+	useEffect(() => {
+		if (!account) return undefined;
+		let cancelled = false;
+		lastSyncSnapshotRef.current = JSON.stringify(readSyncPayload());
+
+		async function hydrateFromCloud() {
+			try {
+				const res = await fetch("/api/os/sync", { credentials: "same-origin" });
+				if (!res.ok || cancelled) return;
+				const body = await res.json().catch(() => null);
+				if (!body || typeof body !== "object" || cancelled) return;
+				const remoteUpdatedAt = Number(body.updatedAt ?? body.ts ?? 0);
+				const remoteData = (body.data && typeof body.data === "object")
+					? body.data
+					: (body.state && typeof body.state === "object" ? body.state : body);
+				const localUpdatedAt = Number(localStorage.getItem(SYNC_TS_KEY) || 0);
+
+				if (remoteData && typeof remoteData === "object" && (remoteUpdatedAt > localUpdatedAt || localUpdatedAt === 0)) {
+					let changed = false;
+					for (const key of SYNC_KEYS) {
+						if (remoteData[key] === undefined || remoteData[key] === null) continue;
+						const serialized = typeof remoteData[key] === "string"
+							? remoteData[key]
+							: JSON.stringify(remoteData[key]);
+						if (localStorage.getItem(key) !== serialized) {
+							localStorage.setItem(key, serialized);
+							changed = true;
+						}
+					}
+					localStorage.setItem(SYNC_TS_KEY, String(remoteUpdatedAt || Date.now()));
+					lastSyncSnapshotRef.current = JSON.stringify(readSyncPayload());
+					if (changed) {
+						setEffectiveTheme(applyAllShellPrefs());
+						window.dispatchEvent(new Event("mathlabos-shell"));
+						window.dispatchEvent(new Event("storage"));
+					}
+				}
+			} catch {}
+		}
+
+		function scheduleCloudPush() {
+			const snapshot = JSON.stringify(readSyncPayload());
+			if (snapshot === lastSyncSnapshotRef.current) return;
+			if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+			syncTimerRef.current = setTimeout(async () => {
+				if (cancelled) return;
+				const payload = readSyncPayload();
+				const nextSnap = JSON.stringify(payload);
+				if (nextSnap === lastSyncSnapshotRef.current) return;
+				const updatedAt = Date.now();
+				try {
+					const res = await fetch("/api/os/sync", {
+						method: "PUT",
+						credentials: "same-origin",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ data: payload, updatedAt }),
+					});
+					if (res.ok) {
+						lastSyncSnapshotRef.current = nextSnap;
+						localStorage.setItem(SYNC_TS_KEY, String(updatedAt));
+					}
+				} catch {}
+			}, 2000);
+		}
+
+		hydrateFromCloud();
+		const watchEvents = ["storage", "mathlabos-shell", "mathlabos-theme", "mathlabos-a11y"];
+		for (const ev of watchEvents) window.addEventListener(ev, scheduleCloudPush);
+		const pollId = setInterval(scheduleCloudPush, 3000);
+
+		return () => {
+			cancelled = true;
+			if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+			for (const ev of watchEvents) window.removeEventListener(ev, scheduleCloudPush);
+			clearInterval(pollId);
+		};
+	}, [account]);
 
 	// Sync shell, theme, a11y, and system color-scheme preferences.
 	useEffect(() => {

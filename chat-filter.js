@@ -197,6 +197,41 @@ export const HARASSMENT_PATTERNS = HARASSMENT_PHRASES.map((p) => ({
 	re: new RegExp(phraseToPattern(p), "gi"),
 }));
 
+let customPatterns = [];
+
+/**
+ * Dynamically configure custom auto-mod phrases and regexes (max 50 entries each).
+ * Invalid regexes are safely ignored.
+ */
+export function setCustomFilterConfig({ phrases = [], regexes = [] } = {}) {
+	const next = [];
+	if (Array.isArray(phrases)) {
+		for (const raw of phrases.slice(0, 50)) {
+			if (typeof raw !== "string") continue;
+			const p = raw.trim();
+			if (!p) continue;
+			try {
+				next.push({ phrase: p, re: new RegExp(phraseToPattern(p), "gi") });
+			} catch {
+				// Ignore invalid phrase pattern
+			}
+		}
+	}
+	if (Array.isArray(regexes)) {
+		for (const raw of regexes.slice(0, 50)) {
+			if (typeof raw !== "string") continue;
+			const r = raw.trim();
+			if (!r || r.length > 200) continue;
+			try {
+				next.push({ regex: r, re: new RegExp(r, "gi") });
+			} catch {
+				// Ignore invalid custom regex
+			}
+		}
+	}
+	customPatterns = next.slice(0, 50);
+}
+
 export function applyHardFilter(text) {
 	if (typeof text !== "string" || text.length === 0) {
 		return { text: text ?? "", filtered: false, count: 0 };
@@ -207,11 +242,15 @@ export function applyHardFilter(text) {
 	let currentClean = clean;
 	let count = 0;
 
-	for (const { re } of [...FILTER_PATTERNS, ...HARASSMENT_PATTERNS]) {
+	for (const { re } of [...FILTER_PATTERNS, ...HARASSMENT_PATTERNS, ...customPatterns]) {
 		re.lastIndex = 0; // reset stateful flag on each global regex
 		let matched = false;
 		let m;
 		while ((m = re.exec(currentClean)) !== null) {
+			if (m[0].length === 0) {
+				re.lastIndex++;
+				continue;
+			}
 			count++;
 			matched = true;
 			const cStart = m.index;
@@ -220,7 +259,6 @@ export function applyHardFilter(text) {
 			const oEnd = indexMap[cEnd - 1] + 1;
 			for (let i = cStart; i < cEnd; i++) cleanChars[i] = "*";
 			for (let i = oStart; i < oEnd; i++) outChars[i] = "*";
-			if (m[0].length === 0) re.lastIndex++;
 		}
 		if (matched) {
 			currentClean = cleanChars.join("");
