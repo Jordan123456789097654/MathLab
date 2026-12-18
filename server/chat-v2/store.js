@@ -143,6 +143,7 @@ export function publicUser(db, name, onlineSet) {
 		pronouns: u.chatV2Pronouns || "",
 		avatarFileId: u.chatV2AvatarFileId || null,
 		role,
+		roles: customRoles.map((r) => r.id),
 		customRoles,
 		online: onlineSet ? onlineSet.has(name) : false,
 	};

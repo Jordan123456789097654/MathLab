@@ -434,6 +434,19 @@ function Message({
 	const isMentioned = isEveryonePing || isDirectPing || isRolePing || isReplyPing;
 
 	const authorColor = colorFor(msg.author?.name || "?");
+	const authorRolesRaw = Array.isArray(msg.author?.customRoles) ? msg.author.customRoles : [];
+	const roleById = new Map((Array.isArray(roles) ? roles : []).map((r) => [r.id, r]));
+	const authorRoleIds = [
+		...authorRolesRaw.map((r) => (typeof r === "string" ? r : r?.id)).filter(Boolean),
+		...(Array.isArray(msg.author?.roles) ? msg.author.roles.map((r) => (typeof r === "string" ? r : r?.id)).filter(Boolean) : []),
+	];
+	const authorCustomRoles = [...new Set(authorRoleIds)]
+		.map((id) => roleById.get(id) || authorRolesRaw.find((r) => r?.id === id))
+		.filter(Boolean)
+		.sort((a, b) => (Number(b.position) || 0) - (Number(a.position) || 0));
+	const topAuthorRole = authorCustomRoles[0];
+	const authorRoleIcon = topAuthorRole?.icon || authorCustomRoles.find((r) => r.icon)?.icon || "";
+	const authorDisplayColor = topAuthorRole?.color || authorColor;
 	const initials = (msg.author?.displayName || msg.author?.name || "?")[0]?.toUpperCase() || "?";
 	const replyAuthorLabel = typeof msg.replyTo?.author === "string"
 		? msg.replyTo.author
@@ -468,11 +481,16 @@ function Message({
 					<div className="c2-msg-header">
 						<span
 							className="c2-msg-author c2-msg-author-clickable"
-							style={{ color: authorColor }}
+							style={{ color: authorDisplayColor }}
 							onClick={(e) => onOpenProfilePopover?.(msg.author, e)}
 						>
 							{msg.author?.displayName || msg.author?.name || "Unknown"}
 						</span>
+						{authorRoleIcon && (
+							/^(https?:\/\/|\/api\/|data:image\/)/i.test(authorRoleIcon)
+								? <img src={authorRoleIcon} alt="" style={{ width: 15, height: 15, borderRadius: 3, objectFit: "cover" }} />
+								: <span style={{ fontSize: 13, lineHeight: 1 }} title={topAuthorRole?.name || ""}>{authorRoleIcon}</span>
+						)}
 						{msg.author?.role && msg.author.role !== "member" && (
 							<span className={`c2-msg-role ${msg.author.role}`}>
 								{msg.author.role}

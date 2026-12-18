@@ -166,13 +166,15 @@ function ProfilePopoverCard({
 		];
 
 	const roleById = new Map((Array.isArray(roles) ? roles : []).map((r) => [r.id, r]));
+	const rawCustomRoles = Array.isArray(user.customRoles) ? user.customRoles : [];
 	const userRoleIds = [
+		...rawCustomRoles.map((r) => (typeof r === "string" ? r : r?.id)).filter(Boolean),
 		...(Array.isArray(user.roles) ? user.roles.map((r) => (typeof r === "string" ? r : r?.id)).filter(Boolean) : []),
 		...(Array.isArray(user.roleIds) ? user.roleIds : []),
 		...(user.customRoleId ? [user.customRoleId] : []),
 	];
 	const uniqueRoleIds = [...new Set(userRoleIds)];
-	const assignedRoles = uniqueRoleIds.map((id) => roleById.get(id)).filter(Boolean);
+	const assignedRoles = uniqueRoleIds.map((id) => roleById.get(id) || rawCustomRoles.find((r) => r?.id === id)).filter(Boolean);
 	const canManageRoles = Boolean(isAdmin || isModerator);
 	const canToggleRole = (role) => {
 		if (isAdmin) return true;
@@ -422,6 +424,11 @@ function ProfilePopoverCard({
 										className="c2-popover-role-dot"
 										style={{ background: role.color || "#99aab5" }}
 									/>
+									{role.icon && (
+										/^(https?:\/\/|\/api\/|data:image\/)/i.test(role.icon)
+											? <img src={role.icon} alt="" style={{ width: 14, height: 14, borderRadius: 2, objectFit: "cover" }} />
+											: <span style={{ fontSize: 13, lineHeight: 1 }}>{role.icon}</span>
+									)}
 									<span>{role.name}</span>
 									{canManageRoles && canToggleRole(role) && onRemoveRole && (
 										<button
@@ -478,6 +485,11 @@ function ProfilePopoverCard({
 														className="c2-popover-role-dot"
 														style={{ background: role.color || "#99aab5" }}
 													/>
+													{role.icon && (
+														/^(https?:\/\/|\/api\/|data:image\/)/i.test(role.icon)
+															? <img src={role.icon} alt="" style={{ width: 14, height: 14, borderRadius: 2, objectFit: "cover" }} />
+															: <span style={{ fontSize: 13, lineHeight: 1 }}>{role.icon}</span>
+													)}
 													<span>{role.name}</span>
 												</span>
 												<span style={{ color: "#949ba4", fontSize: 11 }}>+ Add</span>
@@ -1211,6 +1223,15 @@ export default function ChatV2App({ windowId, props }) {
 							);
 						}
 					}
+				}
+			} else if (type === "roles-updated") {
+				if (Array.isArray(event.roles)) setRoles(event.roles);
+			} else if (type === "member-updated") {
+				const u = event.user;
+				if (u?.id) {
+					setServerMembers((prev) => prev.map((m) => (m.id === u.id ? { ...m, ...u } : m)));
+					if (curMe && u.id === curMe.id) setMe((prev) => (prev ? { ...prev, ...u } : prev));
+					setProfilePopover((prev) => (prev && prev.user?.id === u.id ? { ...prev, user: { ...prev.user, ...u } } : prev));
 				}
 			}
 

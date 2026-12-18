@@ -15,6 +15,27 @@ function statusClass(user, onlineSet) {
 	return user.online ? "online" : "offline";
 }
 
+function RoleIcon({ icon, color, badge = false, size = 16 }) {
+	if (!icon) return null;
+	const isImg = /^(https?:\/\/|\/api\/|data:image\/)/i.test(icon);
+	if (badge) {
+		const bg = color ? `${color}28` : "rgba(88, 101, 242, 0.22)";
+		return (
+			<span className="c2-role-icon-badge" style={{ background: bg, color: color || "#dbdee1" }}>
+				{isImg ? <img src={icon} alt="" style={{ width: 13, height: 13, objectFit: "cover", borderRadius: 2 }} /> : icon}
+			</span>
+		);
+	}
+	if (isImg) {
+		return <img className="c2-role-icon-inline" src={icon} alt="" style={{ width: size, height: size }} />;
+	}
+	return (
+		<span className="c2-role-icon-inline" style={{ fontSize: Math.max(12, size - 2), lineHeight: 1 }} title="">
+			{icon}
+		</span>
+	);
+}
+
 export default function ChatMembers({ members, onlineUsers, roles = [], title, onSelectUser }) {
 	if (!members || members.length === 0) return null;
 
@@ -28,12 +49,14 @@ export default function ChatMembers({ members, onlineUsers, roles = [], title, o
 	const roleById = new Map((Array.isArray(roles) ? roles : []).map((r) => [r.id, r]));
 
 	const getUserRoles = (user) => {
-		const ids = Array.isArray(user.roles)
-			? user.roles.map((r) => (typeof r === "string" ? r : r?.id)).filter(Boolean)
-			: Array.isArray(user.roleIds)
-			? user.roleIds
-			: [];
-		return ids.map((id) => roleById.get(id)).filter(Boolean);
+		const rawCustom = Array.isArray(user.customRoles) ? user.customRoles : [];
+		const ids = [
+			...rawCustom.map((r) => (typeof r === "string" ? r : r?.id)).filter(Boolean),
+			...(Array.isArray(user.roles) ? user.roles.map((r) => (typeof r === "string" ? r : r?.id)).filter(Boolean) : []),
+			...(Array.isArray(user.roleIds) ? user.roleIds : []),
+		];
+		const unique = [...new Set(ids)];
+		return unique.map((id) => roleById.get(id) || rawCustom.find((r) => r?.id === id)).filter(Boolean);
 	};
 
 	const assignedUserIds = new Set();
@@ -60,7 +83,8 @@ export default function ChatMembers({ members, onlineUsers, roles = [], title, o
 		const initials = (user.displayName || user.name || "?")[0]?.toUpperCase() || "?";
 		const color = colorFor(user.name || "?");
 		const uRoles = getUserRoles(user);
-		const topCustomRole = uRoles.sort((a, b) => (Number(b.position) || 0) - (Number(a.position) || 0))[0];
+		const topCustomRole = [...uRoles].sort((a, b) => (Number(b.position) || 0) - (Number(a.position) || 0))[0];
+		const roleIcon = topCustomRole?.icon || uRoles.find((r) => r.icon)?.icon || "";
 		return (
 			<div
 				className="c2-member-item"
@@ -75,36 +99,44 @@ export default function ChatMembers({ members, onlineUsers, roles = [], title, o
 					}
 					<div className={`c2-member-status-dot ${sc}`} />
 				</div>
-				<span
-					className="c2-member-name"
-					style={topCustomRole?.color ? { color: topCustomRole.color } : undefined}
-				>
-					{user.displayName || user.name}
-				</span>
-				{topCustomRole && (
-					<span
-						className="c2-member-custom-role"
-						style={{
-							color: topCustomRole.color || "#dcddde",
-							background: `${topCustomRole.color || "#5865f2"}22`,
-						}}
-					>
-						{topCustomRole.name}
-					</span>
-				)}
-				{user.role && user.role !== "member" && (
-					<span style={{
-						fontSize: 10,
-						borderRadius: 3,
-						padding: "1px 4px",
-						textTransform: "uppercase",
-						fontWeight: 700,
-						color: user.role === "owner" ? "#faa61a" : user.role === "admin" ? "#ed4245" : "#3ba55d",
-						background: user.role === "owner" ? "#faa61a22" : user.role === "admin" ? "#ed424522" : "#3ba55d22",
-					}}>
-						{user.role}
-					</span>
-				)}
+				<div className="c2-member-meta">
+					<div className="c2-member-name-row">
+						<span
+							className="c2-member-name"
+							style={topCustomRole?.color ? { color: topCustomRole.color } : undefined}
+						>
+							{user.displayName || user.name}
+						</span>
+						{roleIcon && <RoleIcon icon={roleIcon} size={15} />}
+						{topCustomRole && !roleIcon && (
+							<span
+								className="c2-member-custom-role"
+								style={{
+									color: topCustomRole.color || "#dcddde",
+									background: `${topCustomRole.color || "#5865f2"}22`,
+								}}
+							>
+								{topCustomRole.name}
+							</span>
+						)}
+						{user.role && user.role !== "member" && (
+							<span style={{
+								fontSize: 10,
+								borderRadius: 3,
+								padding: "1px 4px",
+								textTransform: "uppercase",
+								fontWeight: 700,
+								color: user.role === "owner" ? "#faa61a" : user.role === "admin" ? "#ed4245" : "#3ba55d",
+								background: user.role === "owner" ? "#faa61a22" : user.role === "admin" ? "#ed424522" : "#3ba55d22",
+							}}>
+								{user.role}
+							</span>
+						)}
+					</div>
+					{user.status && (
+						<div className="c2-member-substatus">{user.status}</div>
+					)}
+				</div>
 			</div>
 		);
 	}
@@ -115,10 +147,11 @@ export default function ChatMembers({ members, onlineUsers, roles = [], title, o
 			{hoistedGroups.map(({ role, members: groupMembers }) => (
 				<div key={role.id}>
 					<div
-						className="c2-members-section"
+						className="c2-members-section c2-members-section-role"
 						style={role.color ? { color: role.color } : undefined}
 					>
-						{role.name} — {groupMembers.length}
+						{role.icon && <RoleIcon icon={role.icon} color={role.color} badge />}
+						<span>{role.name} — {groupMembers.length}</span>
 					</div>
 					{groupMembers.map((u) => <MemberRow key={u.id} user={u} />)}
 				</div>

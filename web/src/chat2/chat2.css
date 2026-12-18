@@ -1256,6 +1256,49 @@
 	color: #949ba4;
 	padding: 8px 8px 4px;
 }
+.c2-members-section-role {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.c2-role-icon-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	border-radius: 4px;
+	font-size: 12px;
+	flex-shrink: 0;
+}
+.c2-role-icon-inline {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	object-fit: cover;
+	border-radius: 3px;
+}
+.c2-member-meta {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	flex: 1;
+}
+.c2-member-name-row {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+}
+.c2-member-substatus {
+	font-size: 11px;
+	color: #949ba4;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	line-height: 1.25;
+}
 .c2-member-item {
 	display: flex;
 	align-items: center;

@@ -209,7 +209,11 @@ export function createChatV2(ctx) {
 	}
 
 	function isEmojiFile(fid) {
-		return (v2().customEmojis || []).some((e) => e.url === `/api/v2/chat/files/${fid}`);
+		const url = `/api/v2/chat/files/${fid}`;
+		return (
+			(v2().customEmojis || []).some((e) => e.url === url) ||
+			(v2().roles || []).some((r) => r.icon === url)
+		);
 	}
 
 	/**
@@ -1665,11 +1669,15 @@ export function createChatV2(ctx) {
 			const name = typeof body?.name === "string" ? body.name.trim() : "";
 			if (!name || name.length > 32) return sendJson(res, 400, { error: "Role name required (max 32 chars)." });
 			const color = typeof body?.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color.trim()) ? body.color.trim() : "#99aab5";
+			const icon = typeof body?.icon === "string" ? body.icon.trim().slice(0, 128) : "";
+			const position = Number.isFinite(Number(body?.position)) ? Number(body.position) : (store.roles || []).length;
 			const p = body?.permissions && typeof body.permissions === "object" ? body.permissions : {};
 			const role = {
 				id: newId(),
 				name,
 				color,
+				icon,
+				position,
 				hoist: !!body?.hoist,
 				permissions: {
 					send: p.send !== false,
@@ -1698,6 +1706,12 @@ export function createChatV2(ctx) {
 			}
 			if (typeof body?.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color.trim())) {
 				role.color = body.color.trim();
+			}
+			if (typeof body?.icon === "string") {
+				role.icon = body.icon.trim().slice(0, 128);
+			}
+			if (Number.isFinite(Number(body?.position))) {
+				role.position = Number(body.position);
 			}
 			if (typeof body?.hoist === "boolean") role.hoist = body.hoist;
 			if (body?.permissions && typeof body.permissions === "object") {
@@ -1751,7 +1765,9 @@ export function createChatV2(ctx) {
 			user.chatV2Roles = roleIds;
 			writeAudit(store, { by: me, action: "user-roles-updated", target, detail: roleIds.join(",") });
 			saveDb();
-			return sendJson(res, 200, { user: userShape(target) });
+			const updated = userShape(target);
+			notifyChannel({ type: "member-updated", user: updated });
+			return sendJson(res, 200, { user: updated });
 		}
 		const roleMembersMatch = path.match(/^\/roles\/([^/]+)\/members$/);
 		if (req.method === "POST" && roleMembersMatch) {
@@ -1770,7 +1786,9 @@ export function createChatV2(ctx) {
 			if (!user.chatV2Roles.includes(role.id)) user.chatV2Roles.push(role.id);
 			writeAudit(store, { by: me, action: "role-member-added", target, detail: role.id });
 			saveDb();
-			return sendJson(res, 200, { ok: true, user: userShape(target) });
+			const updated = userShape(target);
+			notifyChannel({ type: "member-updated", user: updated });
+			return sendJson(res, 200, { ok: true, user: updated });
 		}
 		const roleMemberDelMatch = path.match(/^\/roles\/([^/]+)\/members\/([^/]+)$/);
 		if (req.method === "DELETE" && roleMemberDelMatch) {
@@ -1787,7 +1805,9 @@ export function createChatV2(ctx) {
 			user.chatV2Roles = (user.chatV2Roles || []).filter((rid) => rid !== role.id);
 			writeAudit(store, { by: me, action: "role-member-removed", target, detail: role.id });
 			saveDb();
-			return sendJson(res, 200, { ok: true, user: userShape(target) });
+			const updated = userShape(target);
+			notifyChannel({ type: "member-updated", user: updated });
+			return sendJson(res, 200, { ok: true, user: updated });
 		}
 		const chPermsMatch = path.match(/^\/channels\/([^/]+)\/permissions$/);
 		if (req.method === "PUT" && chPermsMatch) {

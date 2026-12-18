@@ -73,6 +73,7 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 	const [channels, setChannels] = useState(propChannels);
 	const [newRoleName, setNewRoleName] = useState("");
 	const [newRoleColor, setNewRoleColor] = useState("#5865f2");
+	const [newRoleIcon, setNewRoleIcon] = useState("");
 	const [newRoleHoist, setNewRoleHoist] = useState(true);
 	const [newRolePerms, setNewRolePerms] = useState({ sendMessages: true, useWhiteboard: true });
 	const [assignUserId, setAssignUserId] = useState("");
@@ -400,6 +401,7 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 			const res = await api("POST", `${BASE}/roles`, {
 				name: newRoleName.trim(),
 				color: newRoleColor,
+				icon: newRoleIcon.trim(),
 				hoist: newRoleHoist,
 				permissions: newRolePerms,
 			});
@@ -407,6 +409,7 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 			if (created) setRoles((prev) => [...prev, created]);
 			else refresh();
 			setNewRoleName("");
+			setNewRoleIcon("");
 			onRolesChanged?.();
 			setSuccess("Role created!");
 			setTimeout(() => setSuccess(""), 2500);
@@ -998,6 +1001,14 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 								maxLength={32}
 							/>
 							<input
+								className="c2-form-input"
+								style={{ flex: "0 1 120px" }}
+								placeholder="Icon (👑 / URL)"
+								value={newRoleIcon}
+								onChange={(e) => setNewRoleIcon(e.target.value)}
+								maxLength={128}
+							/>
+							<input
 								type="color"
 								value={newRoleColor}
 								onChange={(e) => setNewRoleColor(e.target.value)}
@@ -1013,6 +1024,20 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 								<span>Hoist in member list</span>
 							</label>
 							<button type="submit" className="c2-btn-primary">Create Role</button>
+						</div>
+						<div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+							<span style={{ fontSize: 11, color: "#949ba4" }}>Quick icons:</span>
+							{["👑", "🛡️", "⚙️", "📢", "⚡", "🔥", "💎", "🎮", "⭐", "❤️"].map((ic) => (
+								<button
+									key={ic}
+									type="button"
+									className="c2-mod-btn"
+									style={{ padding: "2px 6px" }}
+									onClick={() => setNewRoleIcon(ic)}
+								>
+									{ic}
+								</button>
+							))}
 						</div>
 						<div className="c2-role-perms-grid">
 							{ROLE_PERMISSIONS.map((p) => (
@@ -1038,12 +1063,35 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 								<div key={r.id} className="c2-role-card">
 									<div className="c2-role-card-head">
 										<span className="c2-role-dot" style={{ background: r.color || "#5865f2" }} />
+										{r.icon && (
+											/^(https?:\/\/|\/api\/|data:image\/)/i.test(r.icon)
+												? <img src={r.icon} alt="" style={{ width: 16, height: 16, borderRadius: 3, objectFit: "cover" }} />
+												: <span style={{ fontSize: 15 }}>{r.icon}</span>
+										)}
 										<strong style={{ color: r.color || "#f2f3f5" }}>{r.name}</strong>
 										{r.hoist && <span className="c2-role-hoist-badge">Hoisted</span>}
 										<button
 											type="button"
-											className="c2-mod-btn danger"
+											className="c2-mod-btn"
 											style={{ marginLeft: "auto" }}
+											onClick={async () => {
+												const nextIcon = window.prompt(`Set icon (emoji or image URL) for ${r.name}:`, r.icon || "");
+												if (nextIcon === null) return;
+												try {
+													const res = await api("PUT", `${BASE}/roles/${encodeURIComponent(r.id)}`, { icon: nextIcon.trim() });
+													const updated = res?.role;
+													if (updated) setRoles((prev) => prev.map((x) => (x.id === r.id ? updated : x)));
+													onRolesChanged?.();
+												} catch (err) {
+													setError(err.message);
+												}
+											}}
+										>
+											Set Icon
+										</button>
+										<button
+											type="button"
+											className="c2-mod-btn danger"
 											onClick={() => deleteRole(r.id)}
 										>
 											Delete
