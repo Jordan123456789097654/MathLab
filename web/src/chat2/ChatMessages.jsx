@@ -106,6 +106,70 @@ function injectCustomEmojis(html, emojiMap, isStandaloneSticker) {
 		.join("");
 }
 
+function escapeRegExp(str) {
+	return String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hexToRgba(hex, alpha = 0.2) {
+	const raw = String(hex || "").trim().replace(/^#/, "");
+	if (/^[0-9a-f]{6}$/i.test(raw)) {
+		const r = parseInt(raw.slice(0, 2), 16);
+		const g = parseInt(raw.slice(2, 4), 16);
+		const b = parseInt(raw.slice(4, 6), 16);
+		return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+	}
+	return `rgba(240, 178, 50, ${alpha})`;
+}
+
+function injectMentions(html, roles = []) {
+	if (!html) return html;
+	const roleList = Array.isArray(roles)
+		? [...roles].filter((r) => r?.name).sort((a, b) => b.name.length - a.name.length)
+		: [];
+	const roleMap = new Map(roleList.map((r) => [r.name.toLowerCase(), r]));
+	const rolePattern = roleList.length > 0
+		? roleList.map((r) => escapeRegExp(r.name)).join("|")
+		: null;
+	const roleRegex = rolePattern
+		? new RegExp(`(^|[\\s(>])@(${rolePattern})(?=$|[\\s.,!?;:)<&])`, "gi")
+		: null;
+
+	let skipDepth = 0;
+	let inMentionSpan = false;
+	return html
+		.split(/(<[^>]+>)/g)
+		.map((part) => {
+			if (part.startsWith("<")) {
+				if (/^<(code|pre|a)\b/i.test(part)) skipDepth += 1;
+				else if (/^<\/(code|pre|a)\b/i.test(part)) skipDepth = Math.max(0, skipDepth - 1);
+				else if (/^<span\b[^>]*class="[^"]*\bmention\b/i.test(part)) inMentionSpan = true;
+				else if (inMentionSpan && /^<\/span>/i.test(part)) inMentionSpan = false;
+				return part;
+			}
+			if (skipDepth > 0 || inMentionSpan) return part;
+
+			let out = part;
+			const placeholders = [];
+			if (roleRegex) {
+				out = out.replace(roleRegex, (full, prefix, roleName) => {
+					const role = roleMap.get(roleName.toLowerCase());
+					const color = /^#[0-9a-f]{3,8}$/i.test(role?.color || "") ? role.color : "#f0b232";
+					const idx = placeholders.length;
+					placeholders.push(
+						`<span class="mention mention-role" style="color:${color};background:${hexToRgba(color, 0.2)}">@${role?.name || roleName}</span>`
+					);
+					return `${prefix}\x02M${idx}\x02`;
+				});
+			}
+			out = out.replace(/(^|[\s(>])@([a-z0-9_.]{2,40})(?=$|[\s.,!?;:)<&])/gi, (_, prefix, handle) => {
+				const isEveryone = /^(everyone|here)$/i.test(handle);
+				return `${prefix}<span class="mention${isEveryone ? " mention-everyone" : ""}">@${handle}</span>`;
+			});
+			return out.replace(/\x02M(\d+)\x02/g, (_, idx) => placeholders[Number(idx)] || "");
+		})
+		.join("");
+}
+
 function EmbedCard({ embed }) {
 	if (!embed || (!embed.title && !embed.description && !embed.image && !embed.siteName)) return null;
 	const imageUrl = typeof embed.image === "string" ? embed.image : embed.image?.url;
@@ -313,6 +377,8 @@ function Message({
 	prev,
 	myId,
 	myRole,
+	me,
+	roles = [],
 	emojiMap,
 	onReply,
 	onEdit,
@@ -347,7 +413,26 @@ function Message({
 	const rawHtml = msg.html || renderMarkdown(msg.text || "");
 	const trimmedText = (msg.text || "").trim();
 	const isStandaloneSticker = /^:[a-zA-Z0-9_+-]+:$/.test(trimmedText);
-	const html = injectCustomEmojis(rawHtml, emojiMap, isStandaloneSticker);
+	const html = injectMentions(injectCustomEmojis(rawHtml, emojiMap, isStandaloneSticker), roles);
+
+	const msgText = msg.text || "";
+	const myName = me?.name;
+	const myRoleIds = new Set([
+		...(Array.isArray(me?.roles) ? me.roles.map((r) => (typeof r === "string" ? r : r?.id)).filter(Boolean) : []),
+		...(me?.customRoleId ? [me.customRoleId] : []),
+		...(myRole ? [myRole] : []),
+	]);
+	const isRolePing = Array.isArray(roles) && roles.some((r) => {
+		if (!r?.name || (!myRoleIds.has(r.id) && !myRoleIds.has(r.name))) return false;
+		return new RegExp(`(?:^|\\s)@${escapeRegExp(r.name)}(?=$|[\\s.,!?;:)<])`, "i").test(msgText);
+	});
+	const isDirectPing =
+		(myId && new RegExp(`(?:^|\\s)@${escapeRegExp(myId)}(?=$|[\\s.,!?;:)<])`, "i").test(msgText)) ||
+		(myName && new RegExp(`(?:^|\\s)@${escapeRegExp(myName)}(?=$|[\\s.,!?;:)<])`, "i").test(msgText));
+	const isEveryonePing = !!msg.mentionsEveryone || /(?:^|\s)@(?:everyone|here)\b/i.test(msgText);
+	const isReplyPing = Boolean(myId && msg.replyTo?.author?.id === myId && msg.author?.id !== myId);
+	const isMentioned = isEveryonePing || isDirectPing || isRolePing || isReplyPing;
+
 	const authorColor = colorFor(msg.author?.name || "?");
 	const initials = (msg.author?.displayName || msg.author?.name || "?")[0]?.toUpperCase() || "?";
 	const replyAuthorLabel = typeof msg.replyTo?.author === "string"
@@ -362,7 +447,7 @@ function Message({
 			{showDateSep && (
 				<div className="c2-date-sep">{formatDateSep(msg.createdAt)}</div>
 			)}
-			<div className={`c2-message${isFirst ? " c2-message-first" : ""}`} id={`msg-${msg.id}`}>
+			<div className={`c2-message${isFirst ? " c2-message-first" : ""}${isMentioned ? " c2-message-mentioned" : ""}`} id={`msg-${msg.id}`}>
 				{isFirst && (
 					<div
 						className="c2-msg-avatar"
@@ -527,6 +612,8 @@ export default function ChatMessages({
 	dmUserId,
 	myId,
 	myRole,
+	me,
+	roles = [],
 	wsEvents,
 	highlightMessageId,
 	onReply,
@@ -827,6 +914,8 @@ export default function ChatMessages({
 					prev={messages[i - 1]}
 					myId={myId}
 					myRole={myRole}
+					me={me}
+					roles={roles}
 					emojiMap={emojiMap}
 					onReply={onReply}
 					onEdit={onEdit}

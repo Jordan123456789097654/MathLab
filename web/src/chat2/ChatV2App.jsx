@@ -39,6 +39,32 @@ function showNotification(title, body) {
 	} catch {}
 }
 
+let _pingAudioCtx = null;
+function playPingSound() {
+	try {
+		const Ctx = window.AudioContext || window.webkitAudioContext;
+		if (!Ctx) return;
+		if (!_pingAudioCtx) _pingAudioCtx = new Ctx();
+		if (_pingAudioCtx.state === "suspended") _pingAudioCtx.resume().catch(() => {});
+		const now = _pingAudioCtx.currentTime;
+		const playTone = (freq, startOffset, duration) => {
+			const osc = _pingAudioCtx.createOscillator();
+			const gain = _pingAudioCtx.createGain();
+			osc.type = "sine";
+			osc.frequency.setValueAtTime(freq, now + startOffset);
+			gain.gain.setValueAtTime(0.0001, now + startOffset);
+			gain.gain.exponentialRampToValueAtTime(0.08, now + startOffset + 0.015);
+			gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+			osc.connect(gain);
+			gain.connect(_pingAudioCtx.destination);
+			osc.start(now + startOffset);
+			osc.stop(now + startOffset + duration + 0.02);
+		};
+		playTone(660, 0, 0.11);
+		playTone(880, 0.09, 0.15);
+	} catch {}
+}
+
 function UserAvatar({ user, online, size = 36, bgBorder = "#313338" }) {
 	const initials = (user?.displayName || user?.name || "?")[0]?.toUpperCase() || "?";
 	const color = colorFor(user?.name || "?");
@@ -731,10 +757,12 @@ export default function ChatV2App({ windowId, props }) {
 	const lastChannelRef = useRef(null);
 	const meRef = useRef(me);
 	const channelsRef = useRef(channels);
+	const rolesRef = useRef(roles);
 	useEffect(() => { activeChannelIdRef.current = activeChannelId; }, [activeChannelId]);
 	useEffect(() => { activeDmUserIdRef.current = activeDmUserId; }, [activeDmUserId]);
 	useEffect(() => { meRef.current = me; }, [me]);
 	useEffect(() => { channelsRef.current = channels; }, [channels]);
+	useEffect(() => { rolesRef.current = roles; }, [roles]);
 
 	const wsListeners = useRef(new Set());
 	const wsEventsProxy = useCallback((fn) => {
@@ -871,23 +899,53 @@ export default function ChatV2App({ windowId, props }) {
 				const msg = event.message;
 				if (!msg) return;
 				const isMine = !!(curMe && msg.author?.id === curMe.id);
+				const msgText = msg.text || "";
+				const esc = (s) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+				const isEveryonePing = !!msg.mentionsEveryone || /(?:^|\s)@(?:everyone|here)\b/i.test(msgText);
+				const isPersonalMention = !!(
+					curMe && (
+						(curMe.name && new RegExp(`(?:^|\\s)@${esc(curMe.name)}(?=$|[\\s.,!?;:)<])`, "i").test(msgText)) ||
+						(curMe.id && new RegExp(`(?:^|\\s)@${esc(curMe.id)}(?=$|[\\s.,!?;:)<])`, "i").test(msgText)) ||
+						msg.replyTo?.author?.id === curMe.id
+					)
+				);
+				const myRoleIds = new Set(
+					curMe
+						? [
+							...(Array.isArray(curMe.roles) ? curMe.roles.map((r) => (typeof r === "string" ? r : r?.id)).filter(Boolean) : []),
+							...(curMe.customRoleId ? [curMe.customRoleId] : []),
+							...(curMe.role ? [curMe.role] : []),
+						]
+						: []
+				);
+				const curRoles = rolesRef.current || [];
+				const isRolePing = curRoles.some((r) => {
+					if (!r?.name || (!myRoleIds.has(r.id) && !myRoleIds.has(r.name))) return false;
+					return new RegExp(`(?:^|\\s)@${esc(r.name)}(?=$|[\\s.,!?;:)<])`, "i").test(msgText);
+				});
+				const isPinged = !isMine && (isEveryonePing || isPersonalMention || isRolePing);
 
-				if (msg.channelId && msg.channelId !== curChannelId && !isMine) {
-					setUnreadChannels((prev) => ({
-						...prev,
-						[msg.channelId]: (prev[msg.channelId] || 0) + 1,
-					}));
-					const isEveryonePing = !!msg.mentionsEveryone;
-					const isPersonalMention = !!(curMe && msg.text?.toLowerCase().includes(`@${curMe.name.toLowerCase()}`));
-					if (isEveryonePing || isPersonalMention) {
-						setMentionChannels((prev) => ({
+				if (msg.channelId && !isMine) {
+					if (msg.channelId !== curChannelId) {
+						setUnreadChannels((prev) => ({
 							...prev,
 							[msg.channelId]: (prev[msg.channelId] || 0) + 1,
 						}));
-						showNotification(
-							`${isEveryonePing ? "@everyone" : "Mention"} in #${curChannels.find((c) => c.id === msg.channelId)?.name || "channel"}`,
-							`${msg.author?.displayName || msg.author?.name}: ${msg.text?.slice(0, 100)}`
-						);
+						if (isPinged) {
+							setMentionChannels((prev) => ({
+								...prev,
+								[msg.channelId]: (prev[msg.channelId] || 0) + 1,
+							}));
+						}
+					}
+					if (isPinged) {
+						playPingSound();
+						if (msg.channelId !== curChannelId || document.hidden) {
+							showNotification(
+								`${isEveryonePing ? "@everyone" : "Mention"} in #${curChannels.find((c) => c.id === msg.channelId)?.name || "channel"}`,
+								`${msg.author?.displayName || msg.author?.name}: ${msgText.slice(0, 100)}`
+							);
+						}
 					}
 				} else if (msg.dmId) {
 					api("GET", `${BASE}/dms`).then((d) => {
@@ -896,6 +954,7 @@ export default function ChatV2App({ windowId, props }) {
 
 					if (!isMine) {
 						const dmUserId = msg.author?.id;
+						playPingSound();
 						if (dmUserId && dmUserId !== curDmUserId) {
 							setUnreadDms((prev) => ({
 								...prev,
@@ -903,7 +962,7 @@ export default function ChatV2App({ windowId, props }) {
 							}));
 							showNotification(
 								`DM from ${msg.author?.displayName || msg.author?.name}`,
-								msg.text?.slice(0, 100)
+								msgText.slice(0, 100)
 							);
 						}
 					}
@@ -1568,6 +1627,8 @@ export default function ChatV2App({ windowId, props }) {
 								dmUserId={activeDmUserId}
 								myId={me?.id}
 								myRole={me?.role}
+								me={me}
+								roles={roles}
 								wsEvents={wsEventsProxy}
 								highlightMessageId={highlightMsgId}
 								onReply={(msg) => { setReplyTo(msg); setEditingMsg(null); }}
