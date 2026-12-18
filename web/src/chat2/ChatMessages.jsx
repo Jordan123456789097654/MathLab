@@ -56,7 +56,10 @@ export function renderMarkdown(text) {
 			.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
 			.replace(/\*([^*]+)\*/g, "<em>$1</em>")
 			.replace(/~~([^~]+)~~/g, "<s>$1</s>")
-			.replace(/@([a-z0-9_.]{3,40})/gi, '<span class="mention">@$1</span>')
+			.replace(/@([a-z0-9_.]{3,40})/gi, (_, handle) => {
+				const isEveryone = /^(everyone|here)$/i.test(handle);
+				return `<span class="mention${isEveryone ? " mention-everyone" : ""}">@${handle}</span>`;
+			})
 			.replace(/\x01URL(\d+)\x01/g, (_, idx) => links[Number(idx)] || "");
 		return out;
 	};

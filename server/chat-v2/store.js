@@ -193,5 +193,6 @@ export function publicMessage(msg, v2Files, db, onlineSet, roleOverride) {
 		editedAt: msg.editedAt || null,
 		createdAt: msg.createdAt,
 		filtered: !!msg.filtered,
+		mentionsEveryone: !!msg.mentionsEveryone,
 	};
 }

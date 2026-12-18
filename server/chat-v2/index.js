@@ -663,6 +663,7 @@ export function createChatV2(ctx) {
 				editedAt: null,
 				createdAt: Date.now(),
 				filtered,
+				mentionsEveryone: (mod || admin) && /(?:^|\s)@(?:everyone|here)\b/i.test(filteredText),
 				deleted: false,
 			};
 			store.messages.push(msg);
@@ -1081,6 +1082,7 @@ export function createChatV2(ctx) {
 				editedAt: null,
 				createdAt: Date.now(),
 				filtered,
+				mentionsEveryone: (mod || admin) && /(?:^|\s)@(?:everyone|here)\b/i.test(filteredText),
 				deleted: false,
 			};
 			store.dmMessages.push(msg);

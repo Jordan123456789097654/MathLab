@@ -2962,3 +2962,11 @@ a.c2-embed-title:hover {
 	color: #dbdee1;
 	font-size: 13px;
 }
+
+.mention-everyone {
+	background: rgba(250, 166, 26, 0.22) !important;
+	color: #faa61a !important;
+	font-weight: 700;
+	padding: 0 4px;
+	border-radius: 4px;
+}

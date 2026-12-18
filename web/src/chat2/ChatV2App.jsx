@@ -794,13 +794,15 @@ export default function ChatV2App({ windowId, props }) {
 						...prev,
 						[msg.channelId]: (prev[msg.channelId] || 0) + 1,
 					}));
-					if (curMe && msg.text?.toLowerCase().includes(`@${curMe.name.toLowerCase()}`)) {
+					const isEveryonePing = !!msg.mentionsEveryone;
+					const isPersonalMention = !!(curMe && msg.text?.toLowerCase().includes(`@${curMe.name.toLowerCase()}`));
+					if (isEveryonePing || isPersonalMention) {
 						setMentionChannels((prev) => ({
 							...prev,
 							[msg.channelId]: (prev[msg.channelId] || 0) + 1,
 						}));
 						showNotification(
-							`Mention in #${curChannels.find((c) => c.id === msg.channelId)?.name || "channel"}`,
+							`${isEveryonePing ? "@everyone" : "Mention"} in #${curChannels.find((c) => c.id === msg.channelId)?.name || "channel"}`,
 							`${msg.author?.displayName || msg.author?.name}: ${msg.text?.slice(0, 100)}`
 						);
 					}
