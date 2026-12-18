@@ -74,6 +74,9 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 	const [newRoleName, setNewRoleName] = useState("");
 	const [newRoleColor, setNewRoleColor] = useState("#5865f2");
 	const [newRoleIcon, setNewRoleIcon] = useState("");
+	const [uploadingRoleIcon, setUploadingRoleIcon] = useState(false);
+	const roleIconFileRef = useRef(null);
+	const roleIconTargetIdRef = useRef(null);
 	const [newRoleHoist, setNewRoleHoist] = useState(true);
 	const [newRolePerms, setNewRolePerms] = useState({ sendMessages: true, useWhiteboard: true });
 	const [assignUserId, setAssignUserId] = useState("");
@@ -321,6 +324,25 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 		}
 	};
 
+	const uploadImageFile = async (file) => {
+		let contentType = file.type || "image/png";
+		if (contentType.includes(";")) contentType = contentType.split(";")[0].trim();
+		const res = await fetch(`${BASE}/files`, {
+			method: "POST",
+			credentials: "same-origin",
+			headers: {
+				"Content-Type": contentType,
+				"X-File-Name": encodeURIComponent(file.name),
+			},
+			body: file,
+		});
+		if (!res.ok) {
+			const data = await res.json().catch(() => ({}));
+			throw new Error(data.error || "Upload failed");
+		}
+		return res.json();
+	};
+
 	const handleEmojiFileUpload = async (e) => {
 		const file = e.target.files?.[0];
 		if (!file) return;
@@ -328,22 +350,7 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 		setUploadingEmoji(true);
 		setError("");
 		try {
-			let contentType = file.type || "image/png";
-			if (contentType.includes(";")) contentType = contentType.split(";")[0].trim();
-			const res = await fetch(`${BASE}/files`, {
-				method: "POST",
-				credentials: "same-origin",
-				headers: {
-					"Content-Type": contentType,
-					"X-File-Name": encodeURIComponent(file.name),
-				},
-				body: file,
-			});
-			if (!res.ok) {
-				const data = await res.json().catch(() => ({}));
-				throw new Error(data.error || "Upload failed");
-			}
-			const data = await res.json();
+			const data = await uploadImageFile(file);
 			setEmojiFileId(data.file.id);
 			setEmojiUrl(`${BASE}/files/${data.file.id}`);
 			if (!emojiName.trim()) {
@@ -353,6 +360,34 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 			setError("Emoji upload failed: " + err.message);
 		} finally {
 			setUploadingEmoji(false);
+		}
+	};
+
+	const handleRoleIconUpload = async (e) => {
+		const file = e.target.files?.[0];
+		if (!file) return;
+		e.target.value = "";
+		const targetRoleId = roleIconTargetIdRef.current;
+		roleIconTargetIdRef.current = null;
+		setUploadingRoleIcon(true);
+		setError("");
+		try {
+			const data = await uploadImageFile(file);
+			const iconUrl = `${BASE}/files/${data.file.id}`;
+			if (targetRoleId) {
+				const res = await api("PUT", `${BASE}/roles/${encodeURIComponent(targetRoleId)}`, { icon: iconUrl });
+				const updated = res?.role;
+				if (updated) setRoles((prev) => prev.map((x) => (x.id === targetRoleId ? updated : x)));
+				onRolesChanged?.();
+				setSuccess("Role icon updated!");
+				setTimeout(() => setSuccess(""), 2500);
+			} else {
+				setNewRoleIcon(iconUrl);
+			}
+		} catch (err) {
+			setError("Role icon upload failed: " + err.message);
+		} finally {
+			setUploadingRoleIcon(false);
 		}
 	};
 
@@ -1002,12 +1037,30 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 							/>
 							<input
 								className="c2-form-input"
-								style={{ flex: "0 1 120px" }}
+								style={{ flex: "0 1 130px" }}
 								placeholder="Icon (👑 / URL)"
 								value={newRoleIcon}
 								onChange={(e) => setNewRoleIcon(e.target.value)}
 								maxLength={128}
 							/>
+							<input
+								ref={roleIconFileRef}
+								type="file"
+								accept="image/*"
+								hidden
+								onChange={handleRoleIconUpload}
+							/>
+							<button
+								type="button"
+								className="c2-btn-secondary"
+								disabled={uploadingRoleIcon}
+								onClick={() => {
+									roleIconTargetIdRef.current = null;
+									roleIconFileRef.current?.click();
+								}}
+							>
+								{uploadingRoleIcon ? "Uploading…" : "Upload Icon"}
+							</button>
 							<input
 								type="color"
 								value={newRoleColor}
@@ -1074,6 +1127,17 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 											type="button"
 											className="c2-mod-btn"
 											style={{ marginLeft: "auto" }}
+											disabled={uploadingRoleIcon}
+											onClick={() => {
+												roleIconTargetIdRef.current = r.id;
+												roleIconFileRef.current?.click();
+											}}
+										>
+											Upload Icon
+										</button>
+										<button
+											type="button"
+											className="c2-mod-btn"
 											onClick={async () => {
 												const nextIcon = window.prompt(`Set icon (emoji or image URL) for ${r.name}:`, r.icon || "");
 												if (nextIcon === null) return;
