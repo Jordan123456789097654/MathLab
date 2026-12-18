@@ -5,6 +5,67 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FEATURED_YES_NAMES = new Set([
+	"1v1.lol", "slope", "retro bowl", "minecraft", "bitlife", "drive mad",
+	"subway surfers", "geometry dash", "cookie clicker", "run 3", "among us", "basketball stars",
+]);
+
+function loadYesGamesCatalog() {
+	try {
+		const p = path.join(__dirname, "server", "data", "yes-games.json");
+		if (!fs.existsSync(p)) return { list: [], byId: new Map() };
+		const raw = JSON.parse(fs.readFileSync(p, "utf8"));
+		if (!Array.isArray(raw)) return { list: [], byId: new Map() };
+		const list = [];
+		const byId = new Map();
+		for (const g of raw) {
+			if (!g?.id || !g?.name || !g?.author || !g?.file) continue;
+			const gameUrl = `https://cdn.jsdelivr.net/gh/${g.author}@main/${g.file}`;
+			const record = {
+				id: g.id,
+				name: g.name,
+				developer: g.source === "ckv" ? "CKV Arcade" : "UGS Arcade",
+				category: "Games",
+				summary: `Play ${g.name} right inside MathLabOS.`,
+				description: `${g.name} imported from the Yes/UGS game library. Runs directly inside MathLabOS.`,
+				icon: g.cover || "",
+				screenshots: [],
+				version: "1.0.0",
+				versions: [{ version: "1.0.0", createdAt: 1734500000000, packageId: "1.0.0", changelog: "Initial import" }],
+				status: "approved",
+				featured: FEATURED_YES_NAMES.has(g.name.toLowerCase()),
+				privacy: { usesCamera: false, usesMic: false, usesFiles: false, usesNotifications: false },
+				createdAt: 1734500000000,
+				_gameUrl: gameUrl,
+			};
+			list.push(record);
+			byId.set(g.id, record);
+		}
+		return { list, byId };
+	} catch {
+		return { list: [], byId: new Map() };
+	}
+}
+
+const YES_CATALOG = loadYesGamesCatalog();
+
+function buildYesGamePackage(app) {
+	const safeTitle = String(app.name || "Game").replace(/[<>&"]/g, "");
+	const html = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#0b0d12;color:#e8eaed;font-family:system-ui,sans-serif;overflow:hidden}#loading{display:flex;align-items:center;justify-content:center;height:100%;font-size:14px}iframe{width:100%;height:100%;border:0;display:none}</style></head>
+<body><div id="loading">Loading ${safeTitle}...</div><iframe id="g" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-popups"></iframe><script>(async function(){var url=${JSON.stringify(app._gameUrl)};try{var res=await fetch(url);if(!res.ok)throw new Error("HTTP "+res.status);var html=await res.text();var f=document.getElementById("g");f.srcdoc=html;f.style.display="block";document.getElementById("loading").style.display="none";}catch(e){document.getElementById("loading").textContent="Failed to load game: "+e.message;}})();<\/script></body></html>`;
+	return JSON.stringify({
+		format: "mathlabos-app-2",
+		name: app.name,
+		version: app.version || "1.0.0",
+		html,
+		css: "",
+		js: "",
+	});
+}
 
 const PKG_MAX = 512 * 1024; // 512 KB
 const ICON_MAX = 64 * 1024; // 64 KB icon (data URL encoded ~= raw * 4/3)
@@ -97,7 +158,13 @@ export function createStore(ctx) {
 			const category = url.searchParams.get("category") || null;
 			const q = (url.searchParams.get("q") || "").toLowerCase().trim();
 			const store = data(getDb);
-			let apps = Object.values(store.apps).filter((a) => a.status === "approved");
+			const removedCatalog = store.removedCatalogIds || {};
+			const catalogRatings = store.catalogRatings || {};
+			const customApps = Object.values(store.apps).filter((a) => a.status === "approved");
+			const catalogApps = YES_CATALOG.list
+				.filter((a) => !removedCatalog[a.id] && !store.apps[a.id])
+				.map((a) => ({ ...a, ratings: catalogRatings[a.id] || {} }));
+			let apps = [...customApps, ...catalogApps];
 			if (category) apps = apps.filter((a) => a.category === category);
 			if (q) apps = apps.filter((a) => a.name.toLowerCase().includes(q) || (a.summary || "").toLowerCase().includes(q));
 			return sendJson(res, 200, { apps: apps.map(publicApp) });
@@ -151,7 +218,14 @@ export function createStore(ctx) {
 		if (req.method === "GET" && matchApp) {
 			const store = data(getDb);
 			const app = store.apps[matchApp[1]];
-			if (!app) return sendJson(res, 404, { error: "App not found." });
+			if (!app) {
+				const cat = YES_CATALOG.byId.get(matchApp[1]);
+				if (cat && !(store.removedCatalogIds && store.removedCatalogIds[cat.id])) {
+					const withRatings = { ...cat, ratings: (store.catalogRatings && store.catalogRatings[cat.id]) || {} };
+					return sendJson(res, 200, { app: publicApp(withRatings) });
+				}
+				return sendJson(res, 404, { error: "App not found." });
+			}
 			const viewerIsAdmin = !!session && isAdminAccount(session.email);
 			const viewerIsOwner = !!session && app.submittedBy === session.email;
 			if (app.status !== "approved" && !viewerIsAdmin && !viewerIsOwner) {
@@ -166,6 +240,15 @@ export function createStore(ctx) {
 			if (!session) return sendJson(res, 401, { error: "Sign in required." });
 			const store = data(getDb);
 			const app = store.apps[matchPkg[1]];
+			if (!app) {
+				const cat = YES_CATALOG.byId.get(matchPkg[1]);
+				if (cat && !(store.removedCatalogIds && store.removedCatalogIds[cat.id])) {
+					res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+					res.end(buildYesGamePackage(cat));
+					return true;
+				}
+				return sendJson(res, 404, { error: "App not found." });
+			}
 			const viewerIsAdmin = isAdminAccount(session.email);
 			const viewerIsOwner = app && app.submittedBy === session.email;
 			if (!app || (app.status !== "approved" && !viewerIsAdmin && !viewerIsOwner)) return sendJson(res, 404, { error: "App not found." });
@@ -349,7 +432,9 @@ export function createStore(ctx) {
 			if (session.status !== "approved") return sendJson(res, 403, { error: "Account pending approval." });
 			const store = data(getDb);
 			const app = store.apps[matchRate[1]];
-			if (!app || app.status !== "approved") return sendJson(res, 404, { error: "App not found." });
+			const cat = !app ? YES_CATALOG.byId.get(matchRate[1]) : null;
+			const isCatalog = !!(cat && !(store.removedCatalogIds && store.removedCatalogIds[cat.id]));
+			if ((!app || app.status !== "approved") && !isCatalog) return sendJson(res, 404, { error: "App not found." });
 
 			const rating = Number(body?.rating);
 			if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
@@ -362,6 +447,15 @@ export function createStore(ctx) {
 			const review = typeof rawReview === "string" ? rawReview.trim() : "";
 			if (review.length > 300) {
 				return sendJson(res, 400, { error: "Review must be 300 characters or fewer." });
+			}
+
+			if (isCatalog) {
+				store.catalogRatings ||= {};
+				store.catalogRatings[cat.id] ||= {};
+				store.catalogRatings[cat.id][session.email] = { rating, review, at: Date.now(), author: session.email };
+				const { avgRating, ratingCount } = computeRatings({ ratings: store.catalogRatings[cat.id] });
+				saveDb();
+				return sendJson(res, 200, { ok: true, avgRating, ratingCount, ratings: store.catalogRatings[cat.id] });
 			}
 
 			app.ratings ||= {};
@@ -408,7 +502,7 @@ function computeRatings(app) {
 
 // Strip internal fields before sending to clients
 function publicApp(app) {
-	const { submittedBy, ratings, ...rest } = app;
+	const { submittedBy, ratings, _gameUrl, ...rest } = app;
 	const { avgRating, ratingCount, reviews } = computeRatings(app);
 	return { ...rest, avgRating, ratingCount, reviews };
 }

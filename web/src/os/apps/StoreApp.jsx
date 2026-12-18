@@ -66,8 +66,24 @@ function dateText(ts) {
 }
 
 function AppIcon({ icon, name, size = 56 }) {
-	if (icon && (icon.startsWith("data:image/png;base64,") || icon.startsWith("data:image/jpeg;base64,"))) {
-		return <img className="st-icon" src={icon} alt="" width={size} height={size} />;
+	const [failed, setFailed] = useState(false);
+	const isImg = icon && !failed && (
+		icon.startsWith("data:image/png;base64,") ||
+		icon.startsWith("data:image/jpeg;base64,") ||
+		icon.startsWith("https://")
+	);
+	if (isImg) {
+		return (
+			<img
+				className="st-icon"
+				src={icon}
+				alt=""
+				width={size}
+				height={size}
+				loading="lazy"
+				onError={() => setFailed(true)}
+			/>
+		);
 	}
 	return (
 		<div className="st-icon st-icon--placeholder" style={{ width: size, height: size }} aria-hidden="true">
@@ -175,11 +191,23 @@ function Row({ title, apps, installed, onOpen, onSeeAll }) {
 }
 
 function Grid({ apps, installed, onOpen, empty }) {
+	const [limit, setLimit] = useState(60);
+	useEffect(() => { setLimit(60); }, [apps.length]);
 	if (apps.length === 0) return <p className="st-empty">{empty}</p>;
+	const visible = apps.slice(0, limit);
 	return (
-		<div className="st-grid">
-			{apps.map((app) => <AppCard key={app.id} app={app} installed={installed} onOpen={onOpen} />)}
-		</div>
+		<>
+			<div className="st-grid">
+				{visible.map((app) => <AppCard key={app.id} app={app} installed={installed} onOpen={onOpen} />)}
+			</div>
+			{apps.length > limit && (
+				<div style={{ display: "flex", justifyContent: "center", marginTop: 16 }}>
+					<button type="button" className="st-btn" onClick={() => setLimit((n) => n + 60)}>
+						Show more ({apps.length - limit} remaining)
+					</button>
+				</div>
+			)}
+		</>
 	);
 }
 
