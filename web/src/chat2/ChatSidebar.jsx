@@ -13,6 +13,14 @@ function colorFor(name) {
 	return `hsl(${hash % 360} 65% 62%)`;
 }
 
+function SafeAvatar({ fileId, initials, color }) {
+	const [failed, setFailed] = useState(false);
+	if (fileId && !failed) {
+		return <img src={fileUrl(fileId)} alt="" onError={() => setFailed(true)} />;
+	}
+	return <span style={{ color }}>{initials}</span>;
+}
+
 export default function ChatSidebar({
 	viewMode = "server",
 	showFriends = false,
@@ -179,10 +187,7 @@ export default function ChatSidebar({
 								>
 									<div className="c2-dm-avatar-wrap">
 										<div className="c2-dm-avatar">
-											{user?.avatarFileId
-												? <img src={fileUrl(user.avatarFileId)} alt="" />
-												: <span style={{ color }}>{initials}</span>
-											}
+											<SafeAvatar fileId={user?.avatarFileId} initials={initials} color={color} />
 										</div>
 										<div className={`c2-dm-status-dot${isOnline ? "" : " offline"}`} />
 									</div>
@@ -277,10 +282,11 @@ export default function ChatSidebar({
 													<div key={p.userId} className="c2-voice-participant-wrap">
 														<div className="c2-voice-participant">
 															<div className="c2-voice-participant-avatar">
-																{p.avatarFileId
-																	? <img src={fileUrl(p.avatarFileId)} alt="" />
-																	: <span style={{ color: colorFor(p.name || pname) }}>{(pname[0] || "?").toUpperCase()}</span>
-																}
+																<SafeAvatar
+																	fileId={p.avatarFileId}
+																	initials={(pname[0] || "?").toUpperCase()}
+																	color={colorFor(p.name || pname)}
+																/>
 															</div>
 															<span className="c2-voice-participant-name">{pname}</span>
 															{p.screenSharing && <span className="c2-voice-live-pill">LIVE</span>}
@@ -367,12 +373,11 @@ export default function ChatSidebar({
 							style={{ cursor: "pointer" }}
 						>
 							<div className="c2-sidebar-me-avatar">
-								{me.avatarFileId
-									? <img src={fileUrl(me.avatarFileId)} alt="" />
-									: <span style={{ color: colorFor(me.name || "?") }}>
-											{(me.displayName || me.name || "?")[0]?.toUpperCase()}
-										</span>
-								}
+								<SafeAvatar
+									fileId={me.avatarFileId}
+									initials={(me.displayName || me.name || "?")[0]?.toUpperCase()}
+									color={colorFor(me.name || "?")}
+								/>
 							</div>
 							<div
 								className="c2-sidebar-me-dot"

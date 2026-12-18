@@ -66,13 +66,14 @@ function playPingSound() {
 }
 
 function UserAvatar({ user, online, size = 36, bgBorder = "#313338" }) {
+	const [imgFailed, setImgFailed] = useState(false);
 	const initials = (user?.displayName || user?.name || "?")[0]?.toUpperCase() || "?";
 	const color = colorFor(user?.name || "?");
 	return (
 		<div className="c2-dm-avatar-wrap" style={{ width: size, height: size }}>
 			<div className="c2-dm-avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}>
-				{user?.avatarFileId
-					? <img src={fileUrl(user.avatarFileId)} alt="" />
+				{user?.avatarFileId && !imgFailed
+					? <img src={fileUrl(user.avatarFileId)} alt="" onError={() => setImgFailed(true)} />
 					: <span style={{ color }}>{initials}</span>
 				}
 			</div>

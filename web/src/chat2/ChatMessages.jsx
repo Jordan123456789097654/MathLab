@@ -390,6 +390,8 @@ function Message({
 	onOpenThread,
 	onOpenProfilePopover,
 }) {
+	const [avatarFailed, setAvatarFailed] = useState(false);
+
 	if (msg.deleted) return null;
 
 	const isFirst =
@@ -467,8 +469,8 @@ function Message({
 						title={msg.author?.displayName || msg.author?.name}
 						onClick={(e) => onOpenProfilePopover?.(msg.author, e)}
 					>
-						{msg.author?.avatarFileId
-							? <img src={fileUrl(msg.author.avatarFileId)} alt="" />
+						{msg.author?.avatarFileId && !avatarFailed
+							? <img src={fileUrl(msg.author.avatarFileId)} alt="" onError={() => setAvatarFailed(true)} />
 							: <span style={{ color: authorColor }}>{initials}</span>
 						}
 					</div>
