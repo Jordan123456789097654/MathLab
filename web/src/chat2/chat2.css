@@ -1982,6 +1982,8 @@
 }
 .c2-popover-avatar {
 	position: relative;
+	z-index: 2;
+	flex-shrink: 0;
 	width: 72px;
 	height: 72px;
 	border-radius: 50%;
@@ -2014,6 +2016,7 @@
 	gap: 4px;
 	flex-wrap: wrap;
 	justify-content: flex-end;
+	padding-top: 40px;
 	padding-bottom: 4px;
 }
 .c2-popover-badge {
