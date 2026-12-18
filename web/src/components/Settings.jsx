@@ -3,7 +3,6 @@ import { BookmarkManager } from "./Bookmarks.jsx";
 import { CHANGELOG } from "../changelog.js";
 import ContactThreads from "./ContactThreads.jsx";
 import ShortcutEditor from "./ShortcutEditor.jsx";
-import { api } from "../lib/api.js";
 import { ACCENTS, SEARCH_ENGINES, defaultState, mergeState, saveState } from "../lib/state.js";
 
 function Toggle({ value, onChange }) {
@@ -25,12 +24,11 @@ function Row({ label, hint, children }) {
 }
 
 // Settings page. Every change is saved straight away, like the classic version.
-export default function Settings({ state, account, isAdmin, onChange, onReplaceState, onSignIn, onSignOut, onDeleteAccount, onOpenAdmin }) {
+export default function Settings({ state, account, isAdmin, onChange, onReplaceState, onResetTabs, onSignIn, onSignOut, onDeleteAccount, onOpenAdmin }) {
 	const s = state.settings;
 	const set = (key, value) => onChange((draft) => (draft.settings[key] = value));
-	const [feedback, setFeedback] = useState("");
-	const [feedbackStatus, setFeedbackStatus] = useState("");
 	const [adminNote, setAdminNote] = useState("");
+	const [confirmAction, setConfirmAction] = useState(null); // "history" | "alldata" | "account" | null
 
 	function exportData() {
 		const blob = new Blob([JSON.stringify({ format: "mathlab-export", version: 1, exportedAt: new Date().toISOString(), state }, null, 2)], {
@@ -40,12 +38,16 @@ export default function Settings({ state, account, isAdmin, onChange, onReplaceS
 		const link = document.createElement("a");
 		link.href = url;
 		link.download = `mathlab-export-${new Date().toISOString().slice(0, 10)}.json`;
+		document.body.appendChild(link);
 		link.click();
+		link.remove();
+		setAdminNote("Export downloaded.");
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
 
 	function importData(event) {
 		const file = event.target.files[0];
+		event.target.value = "";
 		if (!file) return;
 		file.text().then((text) => {
 			try {
@@ -57,16 +59,6 @@ export default function Settings({ state, account, isAdmin, onChange, onReplaceS
 				setAdminNote("Import failed: " + err.message);
 			}
 		});
-	}
-
-	async function sendFeedback() {
-		try {
-			await api("POST", "/api/contact", { message: feedback });
-			setFeedback("");
-			setFeedbackStatus("Thanks, sent.");
-		} catch (err) {
-			setFeedbackStatus(err.message);
-		}
 	}
 
 	return (
@@ -115,7 +107,7 @@ export default function Settings({ state, account, isAdmin, onChange, onReplaceS
 					</select>
 				</Row>
 				<Row label="Homepage" hint="Opened by the Home button.">
-					<input type="text" placeholder="Leave empty to use the New Tab page" value={s.homepage} onChange={(e) => set("homepage", e.target.value.trim())} />
+					<input type="text" placeholder="Leave empty to use the New Tab page" value={s.homepage} onChange={(e) => set("homepage", e.target.value)} onBlur={(e) => set("homepage", e.target.value.trim())} />
 				</Row>
 				<Row label="Show home button">
 					<Toggle value={s.showHomeButton} onChange={(v) => set("showHomeButton", v)} />
@@ -165,18 +157,29 @@ export default function Settings({ state, account, isAdmin, onChange, onReplaceS
 			<section className="internal-section">
 				<h2>Privacy and data</h2>
 				<Row label="Browsing history" hint={`${state.history.length} saved visits.`}>
-					<button
-						className="button danger"
-						onClick={() => {
-							if (!confirm("Clear all browsing history?")) return;
-							onChange((draft) => (draft.history = []));
-						}}
-					>
-						Clear history
-					</button>
+					{confirmAction === "history" ? (
+						<div className="row-actions">
+							<button
+								type="button"
+								className="button danger"
+								onClick={() => {
+									onChange((draft) => (draft.history = []));
+									setConfirmAction(null);
+									setAdminNote("Browsing history cleared.");
+								}}
+							>
+								Confirm clear
+							</button>
+							<button type="button" className="button" onClick={() => setConfirmAction(null)}>Cancel</button>
+						</div>
+					) : (
+						<button type="button" className="button danger" onClick={() => setConfirmAction("history")}>
+							Clear history
+						</button>
+					)}
 				</Row>
 				<Row label="Export data" hint="Download your bookmarks, history, settings and zoom levels as a file.">
-					<button className="button" onClick={exportData}>
+					<button type="button" className="button" onClick={exportData}>
 						Export
 					</button>
 				</Row>
@@ -187,24 +190,52 @@ export default function Settings({ state, account, isAdmin, onChange, onReplaceS
 					</label>
 				</Row>
 				<Row label="Delete all data" hint="Removes history, bookmarks, open tabs and settings from this browser.">
-					<button
-						className="button danger"
-						onClick={() => {
-							if (!confirm("Delete history, bookmarks, open tabs and settings in this browser?")) return;
-							onReplaceState(defaultState());
-						}}
-					>
-						Delete
-					</button>
+					{confirmAction === "alldata" ? (
+						<div className="row-actions">
+							<button
+								type="button"
+								className="button danger"
+								onClick={() => {
+									onReplaceState(defaultState());
+									onResetTabs?.();
+									setConfirmAction(null);
+									setAdminNote("All browser data deleted.");
+								}}
+							>
+								Confirm delete
+							</button>
+							<button type="button" className="button" onClick={() => setConfirmAction(null)}>Cancel</button>
+						</div>
+					) : (
+						<button type="button" className="button danger" onClick={() => setConfirmAction("alldata")}>
+							Delete
+						</button>
+					)}
 				</Row>
 				{account && (
 					<Row label="Delete account" hint="Removes your account and everything saved for it on the server.">
-						<button className="button danger" onClick={onDeleteAccount}>
-							Delete account
-						</button>
+						{confirmAction === "account" ? (
+							<div className="row-actions">
+								<button
+									type="button"
+									className="button danger"
+									onClick={() => {
+										setConfirmAction(null);
+										onDeleteAccount?.(true);
+									}}
+								>
+									Confirm delete account
+								</button>
+								<button type="button" className="button" onClick={() => setConfirmAction(null)}>Cancel</button>
+							</div>
+						) : (
+							<button type="button" className="button danger" onClick={() => setConfirmAction("account")}>
+								Delete account
+							</button>
+						)}
 					</Row>
 				)}
-				<p className="muted">{adminNote}</p>
+				{adminNote && <p className="muted" role="status">{adminNote}</p>}
 			</section>
 
 			<section className="internal-section">

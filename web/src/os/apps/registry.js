@@ -14,7 +14,6 @@ import FilesApp from "./FilesApp.jsx";
 import ForumApp from "./ForumApp.jsx";
 import PhotosApp from "./PhotosApp.jsx";
 import ScreenshotApp from "./ScreenshotApp.jsx";
-import MessagesApp from "./MessagesApp.jsx";
 import NotesApp from "./NotesApp.jsx";
 import SettingsApp from "./SettingsApp.jsx";
 import StoreApp from "./StoreApp.jsx";
@@ -56,7 +55,6 @@ export const APPS = [
 	{ id: "files", title: "Files", icon: "folder", component: FilesApp, pinned: true, launcher: true },
 	{ id: "camera", title: "Camera", icon: "camera", component: CameraApp, pinned: false, launcher: true },
 	{ id: "chat", title: "Chat", icon: "chat", component: ChatApp, pinned: true, launcher: true },
-	{ id: "messages", title: "Messages", icon: "mail", component: MessagesApp, pinned: false, launcher: true },
 	{ id: "notes", title: "Notes", icon: "notes", component: NotesApp, pinned: false, launcher: true },
 	{ id: "calculator", title: "Calculator", icon: "calc", component: CalculatorApp, pinned: false, launcher: true },
 	{ id: "clock", title: "Clock", icon: "clock", component: ClockApp, pinned: false, launcher: true },
@@ -201,6 +199,7 @@ export function visibleApps() {
 }
 
 export function appById(id) {
+	if (typeof id !== "string" || !id) return null;
 	// Built-in apps
 	const app = APPS.find((a) => a.id === id) ?? null;
 	if (app) {

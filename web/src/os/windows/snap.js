@@ -1,43 +1,38 @@
-// snap.js — pure geometry helpers for window snapping.
+// snap.js — pure geometry helpers for ChromeOS window snapping.
 // No React dependency.
 
-const EDGE = 20;    // px from edge → left / right / max snap
-const CORNER = 100; // px from corner → quarter snap
+const EDGE = 18;    // px from screen edge required to trigger any snap
+const CORNER = 90;  // px from adjacent edge to promote edge snap into quarter snap
 
 /**
  * Given a pointer position, return which snap zone (if any) is active.
- * @param {number} pointerX
- * @param {number} pointerY
- * @param {number} viewportW
- * @param {number} viewportH
- * @returns {"left"|"right"|"max"|"tl"|"tr"|"bl"|"br"|null}
+ * Requires the pointer to actually touch an edge (within EDGE px) before snapping.
  */
 export function snapZoneFor(pointerX, pointerY, viewportW, viewportH) {
-	const nearLeft   = pointerX < CORNER;
-	const nearRight  = pointerX > viewportW - CORNER;
-	const nearTop    = pointerY < CORNER;
+	const atLeft = pointerX < EDGE;
+	const atRight = pointerX > viewportW - EDGE;
+	const atTop = pointerY < EDGE;
+	const atBottom = pointerY > viewportH - EDGE;
+
+	if (!atLeft && !atRight && !atTop && !atBottom) return null;
+
+	const nearLeft = pointerX < CORNER;
+	const nearRight = pointerX > viewportW - CORNER;
+	const nearTop = pointerY < CORNER;
 	const nearBottom = pointerY > viewportH - CORNER;
 
-	// Quarters take priority over edges
-	if (nearLeft  && nearTop)    return "tl";
-	if (nearRight && nearTop)    return "tr";
-	if (nearLeft  && nearBottom) return "bl";
-	if (nearRight && nearBottom) return "br";
+	if ((atLeft && nearTop) || (atTop && nearLeft)) return "tl";
+	if ((atRight && nearTop) || (atTop && nearRight)) return "tr";
+	if ((atLeft && nearBottom) || (atBottom && nearLeft)) return "bl";
+	if ((atRight && nearBottom) || (atBottom && nearRight)) return "br";
 
-	if (pointerY < EDGE)              return "max";
-	if (pointerX < EDGE)              return "left";
-	if (pointerX > viewportW - EDGE)  return "right";
+	if (atTop) return "max";
+	if (atLeft) return "left";
+	if (atRight) return "right";
 
 	return null;
 }
 
-/**
- * Given a zone, return the rectangle {x, y, w, h} the window should occupy.
- * @param {string} zone
- * @param {number} viewportW
- * @param {number} viewportH
- * @returns {{x:number,y:number,w:number,h:number}}
- */
 export function snapRect(zone, viewportW, viewportH) {
 	const hw = Math.floor(viewportW / 2);
 	const hh = Math.floor(viewportH / 2);
@@ -49,6 +44,6 @@ export function snapRect(zone, viewportW, viewportH) {
 		case "tr":    return { x: hw, y: 0,  w: viewportW - hw,  h: hh             };
 		case "bl":    return { x: 0,  y: hh, w: hw,              h: viewportH - hh };
 		case "br":    return { x: hw, y: hh, w: viewportW - hw,  h: viewportH - hh };
-		default:      return { x: 0,  y: 0,  w: 800,             h: 600            };
+		default:      return { x: 0,  y: 0,  w: 840,             h: 600            };
 	}
 }

@@ -74,6 +74,7 @@ export default function VsStudioApp({ windowId, props }) {
 	const [fileId, setFileId] = useState(null);
 
 	const [srcdoc, setSrcdoc] = useState(null);	// non-null means iframe is live
+	const [runSeq, setRunSeq] = useState(0);
 	const [output, setOutput] = useState([]);
 	const [outputOpen, setOutputOpen] = useState(false);
 
@@ -89,6 +90,12 @@ export default function VsStudioApp({ windowId, props }) {
 	const iframeRef = useRef(null);
 	const textareaRef = useRef(null);
 	const gutterRef = useRef(null);
+	const savedNameRef = useRef("untitled.js");
+	const statusTimerRef = useRef(null);
+
+	useEffect(() => {
+		return () => clearTimeout(statusTimerRef.current);
+	}, []);
 
 	const lineCount = code.split("\n").length;
 
@@ -126,6 +133,7 @@ export default function VsStudioApp({ windowId, props }) {
 		const next = e.target.value;
 		setLang(next);
 		setPyNotice(false);
+		setSrcdoc(null);
 		if (DEFAULT_NAMES.has(fileName)) {
 			setFileName("untitled." + EXT_MAP[next]);
 		}
@@ -150,6 +158,7 @@ export default function VsStudioApp({ windowId, props }) {
 			return;
 		}
 		// JS or HTML: sandboxed iframe
+		setRunSeq((n) => n + 1);
 		setSrcdoc(buildSrcdoc(code, lang));
 	}
 
@@ -183,7 +192,10 @@ export default function VsStudioApp({ windowId, props }) {
 				const s = document.createElement("script");
 				s.src = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js";
 				s.onload = resolve;
-				s.onerror = () => reject(new Error("Failed to load pyodide.js from CDN"));
+				s.onerror = () => {
+					s.remove();
+					reject(new Error("Failed to load pyodide.js from CDN"));
+				};
 				document.head.appendChild(s);
 			});
 
@@ -240,6 +252,7 @@ export default function VsStudioApp({ windowId, props }) {
 			const text = await res.text();
 			setCode(text);
 			setFileName(item.name);
+			savedNameRef.current = item.name;
 			setFileId(item.id);
 			const ext = item.name.split(".").pop().toLowerCase();
 			if (EXT_LANG[ext]) setLang(EXT_LANG[ext]);
@@ -253,8 +266,18 @@ export default function VsStudioApp({ windowId, props }) {
 	// ----- Save -----
 	async function handleSave() {
 		flashStatus("Saving…");
+		const trimmedName = fileName.trim() || "untitled." + EXT_MAP[lang];
 		try {
 			if (fileId) {
+				if (trimmedName !== savedNameRef.current) {
+					const renameRes = await fetch("/api/files/item/" + fileId, {
+						method: "PUT",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ name: trimmedName }),
+					});
+					if (!renameRes.ok) throw new Error("HTTP " + renameRes.status);
+					savedNameRef.current = trimmedName;
+				}
 				const res = await fetch("/api/files/item/" + fileId + "/content", {
 					method: "PUT",
 					headers: { "Content-Type": "text/plain; charset=utf-8" },
@@ -263,7 +286,7 @@ export default function VsStudioApp({ windowId, props }) {
 				if (!res.ok) throw new Error("HTTP " + res.status);
 			} else {
 				const res = await fetch(
-					"/api/files/upload?parent=root&name=" + encodeURIComponent(fileName),
+					"/api/files/upload?parent=root&name=" + encodeURIComponent(trimmedName),
 					{
 						method: "POST",
 						headers: { "Content-Type": "text/plain; charset=utf-8" },
@@ -272,7 +295,10 @@ export default function VsStudioApp({ windowId, props }) {
 				);
 				if (!res.ok) throw new Error("HTTP " + res.status);
 				const data = await res.json();
-				if (data.item?.id) setFileId(data.item.id);
+				if (data.item?.id) {
+					setFileId(data.item.id);
+					savedNameRef.current = trimmedName;
+				}
 			}
 			flashStatus("Saved");
 		} catch (err) {
@@ -281,8 +307,9 @@ export default function VsStudioApp({ windowId, props }) {
 	}
 
 	function flashStatus(msg) {
+		clearTimeout(statusTimerRef.current);
 		setStatusMsg(msg);
-		setTimeout(() => setStatusMsg(""), 3000);
+		statusTimerRef.current = setTimeout(() => setStatusMsg(""), 3000);
 	}
 
 	// ----- Tab key in textarea -----
@@ -421,36 +448,35 @@ export default function VsStudioApp({ windowId, props }) {
 					)}
 				</div>
 
-				{outputOpen && (
-					<div className="os-vsstudio-output-body">
-						{/* Sandboxed iframe – runs JS/HTML user code, never allow-same-origin */}
-						{isRunning && srcdoc !== null && (
-							<iframe
-								ref={iframeRef}
-								title="Run output"
-								sandbox="allow-scripts"
-								srcDoc={srcdoc}
-								className={
-									"os-vsstudio-frame" +
-									(lang === "HTML" ? " os-vsstudio-frame--html" : " os-vsstudio-frame--js")
-								}
-							/>
-						)}
-						{output.length === 0 && !isRunning && (
-							<div className="os-vsstudio-output-empty">
-								No output yet. Click Run to execute.
-							</div>
-						)}
-						{output.map((msg, i) => (
-							<div
-								key={i}
-								className={"os-vsstudio-output-line os-vsstudio-output-line--" + msg.level}
-							>
-								{msg.text}
-							</div>
-						))}
-					</div>
-				)}
+				<div className="os-vsstudio-output-body">
+					{/* Sandboxed iframe – runs JS/HTML user code, never allow-same-origin */}
+					{isRunning && srcdoc !== null && (
+						<iframe
+							key={runSeq}
+							ref={iframeRef}
+							title="Run output"
+							sandbox="allow-scripts"
+							srcDoc={srcdoc}
+							className={
+								"os-vsstudio-frame" +
+								(lang === "HTML" ? " os-vsstudio-frame--html" : " os-vsstudio-frame--js")
+							}
+						/>
+					)}
+					{output.length === 0 && !isRunning && (
+						<div className="os-vsstudio-output-empty">
+							No output yet. Click Run to execute.
+						</div>
+					)}
+					{output.map((msg, i) => (
+						<div
+							key={i}
+							className={"os-vsstudio-output-line os-vsstudio-output-line--" + msg.level}
+						>
+							{msg.text}
+						</div>
+					))}
+				</div>
 			</div>
 
 			{/* ---- Open file dialog ---- */}

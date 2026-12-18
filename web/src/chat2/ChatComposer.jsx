@@ -6,16 +6,30 @@ const BASE = "/api/v2/chat";
 const VOICE_MAX_SECONDS = 120;
 
 const EMOJI_PICKER_LIST = [
-	"😀","😁","😂","🤣","😊","😍","🥰","😎","🤔","🙄",
-	"😮","😢","😡","🥳","😴","🤯","😬","😱","💀","🫡",
-	"👍","👎","❤️","🔥","✅","❌","🎉","🚀","💯","⭐",
-	"🙌","👀","😭","🫶","🤝","😤","🤩","😌","🙏","🎊",
-	"🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐨","🐯",
-	"🎵","🎶","🎸","🎹","🎺","🎻","🥁","🎤","🎧","🎨",
+	{ e: "😀", k: "grin smile happy" }, { e: "😁", k: "beam smile grin" }, { e: "😂", k: "laugh lol joy tears" },
+	{ e: "🤣", k: "rofl laugh floor" }, { e: "😊", k: "blush smile warm" }, { e: "😍", k: "love heart eyes" },
+	{ e: "🥰", k: "love hearts adore" }, { e: "😎", k: "cool sunglasses" }, { e: "🤔", k: "think hmm" },
+	{ e: "🙄", k: "eyeroll whatever" }, { e: "😮", k: "wow surprised gasp" }, { e: "😢", k: "cry sad tear" },
+	{ e: "😡", k: "angry mad rage" }, { e: "🥳", k: "party celebrate birthday" }, { e: "😴", k: "sleep tired zzz" },
+	{ e: "🤯", k: "mindblown explode shock" }, { e: "😬", k: "grimace awkward" }, { e: "😱", k: "scream scared" },
+	{ e: "💀", k: "skull dead rip" }, { e: "🫡", k: "salute respect" },
+	{ e: "👍", k: "thumbsup yes ok like" }, { e: "👎", k: "thumbsdown no dislike" }, { e: "❤️", k: "heart love red" },
+	{ e: "🔥", k: "fire lit hot flame" }, { e: "✅", k: "check done yes" }, { e: "❌", k: "cross no x cancel" },
+	{ e: "🎉", k: "tada party confetti" }, { e: "🚀", k: "rocket launch fast" }, { e: "💯", k: "100 hundred perfect" },
+	{ e: "⭐", k: "star favorite" }, { e: "🙌", k: "hands praise yay" }, { e: "👀", k: "eyes look watch" },
+	{ e: "😭", k: "sob cry loud" }, { e: "🫶", k: "heart hands love" }, { e: "🤝", k: "handshake deal agree" },
+	{ e: "😤", k: "huff triumph mad" }, { e: "🤩", k: "starstruck amazed" }, { e: "😌", k: "relieved calm" },
+	{ e: "🙏", k: "pray please thanks" }, { e: "🎊", k: "confetti party" },
+	{ e: "🐶", k: "dog puppy" }, { e: "🐱", k: "cat kitty" }, { e: "🐭", k: "mouse" },
+	{ e: "🐹", k: "hamster" }, { e: "🐰", k: "rabbit bunny" }, { e: "🦊", k: "fox" },
+	{ e: "🐻", k: "bear" }, { e: "🐼", k: "panda" }, { e: "🐨", k: "koala" }, { e: "🐯", k: "tiger" },
+	{ e: "🎵", k: "music note" }, { e: "🎶", k: "music notes song" }, { e: "🎸", k: "guitar rock" },
+	{ e: "🎹", k: "piano keys" }, { e: "🎺", k: "trumpet" }, { e: "🎻", k: "violin" },
+	{ e: "🥁", k: "drum" }, { e: "🎤", k: "mic sing" }, { e: "🎧", k: "headphones audio" }, { e: "🎨", k: "art paint draw" },
 ];
 
 function formatDur(secs) {
-	if (!secs || isNaN(secs)) return "0:00";
+	if (!secs || !Number.isFinite(secs)) return "0:00";
 	const m = Math.floor(secs / 60);
 	const s = Math.floor(secs % 60);
 	return `${m}:${s.toString().padStart(2, "0")}`;
@@ -24,18 +38,19 @@ function formatDur(secs) {
 export default function ChatComposer({
 	channelId,
 	dmUserId,
-	postMode,  // "all" | "admins"
+	targetLabel,
+	postMode,
 	myRole,
 	replyTo,
 	onReplyCancel,
 	editingMsg,
 	onEditCancel,
 	onSent,
-	typingRef, // { send: fn } for sending typing indicator
+	typingRef,
 }) {
 	const [text, setText] = useState("");
-	const [pendingFiles, setPendingFiles] = useState([]); // { file, name, uploading, fileId, error }
-	const [recording, setRecording] = useState(null); // { seconds }
+	const [pendingFiles, setPendingFiles] = useState([]);
+	const [recording, setRecording] = useState(null);
 	const [recSeconds, setRecSeconds] = useState(0);
 	const [showEmoji, setShowEmoji] = useState(false);
 	const [emojiSearch, setEmojiSearch] = useState("");
@@ -45,20 +60,38 @@ export default function ChatComposer({
 	const textareaRef = useRef(null);
 	const fileInputRef = useRef(null);
 	const recorderRef = useRef(null);
+	const streamRef = useRef(null);
+	const recStartRef = useRef(0);
 	const recTimerRef = useRef(null);
 	const recBlobRef = useRef(null);
 	const recMimeRef = useRef("audio/webm");
 	const emojiRef = useRef(null);
+	const draftsRef = useRef({});
+	const prevRoomRef = useRef(null);
+	const wasEditingRef = useRef(false);
 
-	// When editing message, populate text
+	const roomKey = dmUserId ? `dm:${dmUserId}` : channelId ? `ch:${channelId}` : "";
+	useEffect(() => {
+		if (prevRoomRef.current && prevRoomRef.current !== roomKey && !wasEditingRef.current) {
+			draftsRef.current[prevRoomRef.current] = text;
+		}
+		if (prevRoomRef.current !== roomKey) {
+			prevRoomRef.current = roomKey;
+			if (!editingMsg) setText(draftsRef.current[roomKey] || "");
+		}
+	}, [roomKey]);
+
 	useEffect(() => {
 		if (editingMsg) {
+			wasEditingRef.current = true;
 			setText(editingMsg.text || "");
 			setTimeout(() => textareaRef.current?.focus(), 0);
+		} else if (wasEditingRef.current) {
+			wasEditingRef.current = false;
+			setText(draftsRef.current[roomKey] || "");
 		}
-	}, [editingMsg]);
+	}, [editingMsg, roomKey]);
 
-	// Close emoji picker on outside click
 	useEffect(() => {
 		if (!showEmoji) return;
 		const handler = (e) => {
@@ -87,22 +120,37 @@ export default function ChatComposer({
 	};
 
 	const handleKeyDown = (e) => {
+		if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+			const k = e.key?.toLowerCase();
+			if (k === "b") {
+				e.preventDefault();
+				insertFormatting("**", "**");
+				return;
+			}
+			if (k === "i") {
+				e.preventDefault();
+				insertFormatting("*", "*");
+				return;
+			}
+		}
+		if (e.key === "Escape" && editingMsg) {
+			e.preventDefault();
+			onEditCancel?.();
+			return;
+		}
 		if (e.key === "Enter" && !e.shiftKey) {
 			e.preventDefault();
 			handleSend();
+			return;
 		}
-		// Typing indicator (rate-limited)
 		if (typingRef?.current) {
 			typingRef.current.send();
 		}
 	};
 
 	async function uploadFile(file) {
-		// Strip codecs suffix for voice/audio to fix silent playback bug
 		let contentType = file.type || "application/octet-stream";
-		if (contentType.includes(";")) {
-			contentType = contentType.split(";")[0].trim();
-		}
+		if (contentType.includes(";")) contentType = contentType.split(";")[0].trim();
 		const res = await fetch(`${BASE}/files`, {
 			method: "POST",
 			credentials: "same-origin",
@@ -145,10 +193,49 @@ export default function ChatComposer({
 		setPendingFiles((prev) => prev.filter((p) => p.key !== key));
 	};
 
+	const releaseStream = useCallback(() => {
+		if (streamRef.current) {
+			streamRef.current.getTracks().forEach((t) => {
+				try { t.stop(); } catch {}
+			});
+			streamRef.current = null;
+		}
+	}, []);
+
+	const stopRecording = useCallback(() => {
+		if (recTimerRef.current) {
+			clearInterval(recTimerRef.current);
+			recTimerRef.current = null;
+		}
+		if (recorderRef.current && recorderRef.current.state !== "inactive") {
+			try { recorderRef.current.stop(); } catch {}
+		} else {
+			releaseStream();
+		}
+		setRecording(null);
+	}, [releaseStream]);
+
+	const cancelRecording = useCallback(() => {
+		if (recTimerRef.current) {
+			clearInterval(recTimerRef.current);
+			recTimerRef.current = null;
+		}
+		if (recorderRef.current) {
+			recorderRef.current.onstop = null;
+			if (recorderRef.current.state !== "inactive") {
+				try { recorderRef.current.stop(); } catch {}
+			}
+			recorderRef.current = null;
+		}
+		releaseStream();
+		setRecording(null);
+		setRecSeconds(0);
+	}, [releaseStream]);
+
 	const startRecording = async () => {
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-			// Pick the best supported mime type
+			streamRef.current = stream;
 			const mimeType =
 				MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" :
 				MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" :
@@ -159,28 +246,28 @@ export default function ChatComposer({
 			const recorder = new MediaRecorder(stream, { mimeType });
 			recorderRef.current = recorder;
 			recBlobRef.current = [];
+			recStartRef.current = Date.now();
 
 			recorder.ondataavailable = (e) => {
 				if (e.data.size > 0) recBlobRef.current.push(e.data);
 			};
 
 			recorder.onstop = async () => {
-				stream.getTracks().forEach((t) => t.stop());
+				releaseStream();
+				const elapsedSec = Math.max(1, Math.round((Date.now() - recStartRef.current) / 1000));
 				const rawMime = recMimeRef.current;
-				// Strip codecs parameter to avoid silent playback
 				const cleanMime = rawMime.includes(";") ? rawMime.split(";")[0].trim() : rawMime;
 				const ext = cleanMime === "audio/ogg" ? "ogg" : cleanMime === "audio/mp4" ? "m4a" : "webm";
 				const blob = new Blob(recBlobRef.current, { type: cleanMime });
 				const voiceFile = new File([blob], `voice-${Date.now()}.${ext}`, { type: cleanMime });
-				// Record the duration
-				voiceFile._voiceDuration = recSeconds;
+				voiceFile._voiceDuration = elapsedSec;
 
-				const entry = { key: Math.random(), file: voiceFile, name: voiceFile.name, uploading: true, fileId: null, error: null, _voiceDuration: recSeconds };
+				const entry = { key: Math.random(), file: voiceFile, name: voiceFile.name, uploading: true, fileId: null, error: null, _voiceDuration: elapsedSec };
 				setPendingFiles((prev) => [...prev, entry]);
 				try {
 					const uploaded = await uploadFile(voiceFile);
 					setPendingFiles((prev) =>
-						prev.map((p) => p.key === entry.key ? { ...p, uploading: false, fileId: uploaded.id, _voiceDuration: recSeconds } : p)
+						prev.map((p) => p.key === entry.key ? { ...p, uploading: false, fileId: uploaded.id, _voiceDuration: elapsedSec } : p)
 					);
 				} catch (err) {
 					setPendingFiles((prev) =>
@@ -189,59 +276,31 @@ export default function ChatComposer({
 				}
 			};
 
-			recorder.start(500); // collect in 500ms chunks
+			recorder.start(500);
 			setRecording({ seconds: 0 });
 			setRecSeconds(0);
 
 			recTimerRef.current = setInterval(() => {
-				setRecSeconds((s) => {
-					const next = s + 1;
-					if (next >= VOICE_MAX_SECONDS) {
-						stopRecording();
-					}
-					return next;
-				});
-			}, 1000);
+				const elapsed = Math.floor((Date.now() - recStartRef.current) / 1000);
+				setRecSeconds(elapsed);
+				if (elapsed >= VOICE_MAX_SECONDS) {
+					stopRecording();
+				}
+			}, 500);
 		} catch (err) {
+			releaseStream();
 			setError("Microphone access denied: " + err.message);
 		}
 	};
 
-	const stopRecording = useCallback(() => {
-		if (recTimerRef.current) {
-			clearInterval(recTimerRef.current);
-			recTimerRef.current = null;
-		}
-		if (recorderRef.current && recorderRef.current.state !== "inactive") {
-			recorderRef.current.stop();
-		}
-		setRecording(null);
-	}, []);
-
-	const cancelRecording = () => {
-		if (recTimerRef.current) {
-			clearInterval(recTimerRef.current);
-			recTimerRef.current = null;
-		}
-		if (recorderRef.current) {
-			recorderRef.current.onstop = null; // prevent upload
-			if (recorderRef.current.state !== "inactive") {
-				recorderRef.current.stop();
-			}
-		}
-		setRecording(null);
-		setRecSeconds(0);
-	};
-
-	// Cleanup on unmount
 	useEffect(() => {
-		return () => {
-			cancelRecording();
-		};
-	}, []);
+		return () => { cancelRecording(); };
+	}, [cancelRecording]);
+
+	const anyUploading = pendingFiles.some((p) => p.uploading);
 
 	const handleSend = async () => {
-		if (sending) return;
+		if (sending || anyUploading) return;
 		const trimmed = text.trim();
 		const readyFiles = pendingFiles.filter((p) => !p.uploading && !p.error && p.fileId);
 
@@ -256,7 +315,6 @@ export default function ChatComposer({
 
 		try {
 			if (editingMsg) {
-				// PUT /messages/:id
 				await api("PUT", `${BASE}/messages/${editingMsg.id}`, { text: trimmed });
 				onEditCancel?.();
 				setText("");
@@ -272,7 +330,9 @@ export default function ChatComposer({
 					: `${BASE}/channels/${channelId}/messages`;
 				await api("POST", endpoint, body);
 				setText("");
-				setPendingFiles([]);
+				if (roomKey) draftsRef.current[roomKey] = "";
+				const sentIds = new Set(readyFiles.map((f) => f.fileId));
+				setPendingFiles((prev) => prev.filter((p) => !sentIds.has(p.fileId) && !p.error));
 				onReplyCancel?.();
 				onSent?.();
 			}
@@ -284,8 +344,9 @@ export default function ChatComposer({
 		}
 	};
 
-	const filteredEmoji = emojiSearch
-		? EMOJI_PICKER_LIST.filter((e) => e.includes(emojiSearch))
+	const qEmoji = emojiSearch.trim().toLowerCase();
+	const filteredEmoji = qEmoji
+		? EMOJI_PICKER_LIST.filter((item) => item.e.includes(qEmoji) || item.k.includes(qEmoji))
 		: EMOJI_PICKER_LIST;
 
 	if (!canPost) {
@@ -302,7 +363,6 @@ export default function ChatComposer({
 		<div className="c2-composer">
 			{error && <div className="c2-banner error" style={{ marginBottom: 4 }}>{error}</div>}
 
-			{/* Pending files */}
 			{pendingFiles.length > 0 && (
 				<div className="c2-pending-files">
 					{pendingFiles.map((p) => (
@@ -315,7 +375,6 @@ export default function ChatComposer({
 				</div>
 			)}
 
-			{/* Reply banner */}
 			{replyTo && (
 				<div className="c2-composer-reply">
 					Replying to <strong>{replyTo.author?.displayName || replyTo.author?.name}</strong>:&nbsp;
@@ -327,19 +386,18 @@ export default function ChatComposer({
 			)}
 			{editingMsg && (
 				<div className="c2-composer-reply">
-					Editing message
+					Editing message (Esc to cancel)
 					<button className="c2-composer-reply-close" onClick={onEditCancel} title="Cancel edit">
 						<Icon name="close" size={14} />
 					</button>
 				</div>
 			)}
 
-			{/* Formatting toolbar */}
 			<div className="c2-composer-toolbar">
 				<button className="c2-toolbar-btn" title="Bold (Ctrl+B)" onClick={() => insertFormatting("**","**")}>
 					<strong>B</strong>
 				</button>
-				<button className="c2-toolbar-btn" title="Italic" onClick={() => insertFormatting("*","*")}>
+				<button className="c2-toolbar-btn" title="Italic (Ctrl+I)" onClick={() => insertFormatting("*","*")}>
 					<em>I</em>
 				</button>
 				<button className="c2-toolbar-btn" title="Inline code" onClick={() => insertFormatting("`","`")}>
@@ -354,7 +412,6 @@ export default function ChatComposer({
 				}}><Icon name="link" size={16} /></button>
 			</div>
 
-			{/* Recording state */}
 			{recording ? (
 				<div className="c2-recording">
 					<div className="c2-recording-dot" />
@@ -376,21 +433,30 @@ export default function ChatComposer({
 				</div>
 			) : (
 				<div className={`c2-composer-box${replyTo || editingMsg ? " has-reply" : ""}`} style={{ position: "relative" }}>
+					<button
+						className="c2-composer-action"
+						title="Attach file"
+						onClick={() => fileInputRef.current?.click()}
+						style={{ padding: "8px 6px" }}
+					>
+						<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+							<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5 11h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/>
+						</svg>
+					</button>
+
 					<textarea
 						ref={textareaRef}
 						className="c2-composer-textarea"
 						onPaste={(e) => {
-							// Pasted images (and other files, such as a screenshot) attach like picked files.
 							const files = Array.from(e.clipboardData?.files || []);
 							if (!files.length || editingMsg) return;
 							e.preventDefault();
 							handleFileChange({ target: { files, value: "" } });
 						}}
-						placeholder={editingMsg ? "Edit message…" : `Message ${dmUserId ? "" : "#"}${channelId ? "channel" : "DM"}…`}
+						placeholder={editingMsg ? "Edit message…" : `Message ${targetLabel || (dmUserId ? "DM" : "#channel")}…`}
 						value={text}
 						onChange={(e) => {
 							setText(e.target.value);
-							// Auto-resize
 							e.target.style.height = "auto";
 							e.target.style.height = Math.min(e.target.scrollHeight, 200) + "px";
 						}}
@@ -398,51 +464,41 @@ export default function ChatComposer({
 						rows={1}
 					/>
 
-					{/* Emoji picker */}
 					{showEmoji && (
 						<div className="c2-emoji-picker" ref={emojiRef}>
 							<input
 								className="c2-emoji-search"
-								placeholder="Search emoji…"
+								placeholder="Search emoji (e.g. fire, smile)…"
 								value={emojiSearch}
 								onChange={(e) => setEmojiSearch(e.target.value)}
 								autoFocus
 							/>
 							<div className="c2-emoji-grid">
-								{filteredEmoji.map((em, i) => (
+								{filteredEmoji.map((item, i) => (
 									<button
 										key={i}
 										className="c2-emoji-btn"
+										title={item.k}
 										onClick={() => {
-											setText((t) => t + em);
+											setText((t) => t + item.e);
 											setShowEmoji(false);
 											textareaRef.current?.focus();
 										}}
 									>
-										{em}
+										{item.e}
 									</button>
 								))}
 							</div>
 						</div>
 					)}
 
-					<button
-						className="c2-composer-action"
-						title="Emoji"
-						onClick={() => setShowEmoji((v) => !v)}
-					><Icon name="emoji" size={18} /></button>
+					<button className="c2-composer-action" title="Emoji" onClick={() => setShowEmoji((v) => !v)}>
+						<Icon name="emoji" size={18} />
+					</button>
 
-					<button
-						className="c2-composer-action"
-						title="Attach file"
-						onClick={() => fileInputRef.current?.click()}
-					><Icon name="attach" size={18} /></button>
-
-					<button
-						className="c2-composer-action"
-						title="Voice message"
-						onClick={startRecording}
-					><Icon name="mic" size={18} /></button>
+					<button className="c2-composer-action" title="Voice message" onClick={startRecording}>
+						<Icon name="mic" size={18} />
+					</button>
 
 					<input
 						ref={fileInputRef}
@@ -456,8 +512,8 @@ export default function ChatComposer({
 					<button
 						className="c2-composer-send"
 						onClick={handleSend}
-						disabled={sending || (!text.trim() && pendingFiles.filter((p) => !p.uploading && !p.error && p.fileId).length === 0)}
-						title="Send (Enter)"
+						disabled={sending || anyUploading || (!text.trim() && pendingFiles.filter((p) => !p.uploading && !p.error && p.fileId).length === 0)}
+						title={anyUploading ? "Uploading…" : "Send (Enter)"}
 					>
 						<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
 							<path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>

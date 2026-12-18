@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "../components/Icons.jsx";
 
 const DOWNLOADS_KEY = "mathlabos-browser-downloads-v1";
@@ -33,6 +33,11 @@ export default function DownloadsPage() {
 		setEntries(readEntries());
 	}
 
+	useEffect(() => {
+		window.addEventListener("mathlab-downloads-changed", refresh);
+		return () => window.removeEventListener("mathlab-downloads-changed", refresh);
+	}, []);
+
 	function clear() {
 		if (!confirm("Clear all download history?")) return;
 		localStorage.removeItem(DOWNLOADS_KEY);
@@ -63,15 +68,22 @@ export default function DownloadsPage() {
 			)}
 
 			{entries.map((entry, i) => (
-				<div key={i} className="list-row downloads-entry">
+				<div key={entry.id || `${entry.time}-${entry.url}-${i}`} className="list-row downloads-entry">
 					<span className="what">
 						<span className="download-name">{entry.name || "Unknown file"}</span>
 						<small className="download-url">{entry.url}</small>
 					</span>
 					<span className="download-time">{timeLabel(entry.time)}</span>
-					<button className="icon-btn" title="Remove from list" onClick={() => remove(i)}>
-						<Icon name="trash" size={16} />
-					</button>
+					<span className="row-actions">
+						{entry.url && (
+							<a className="icon-btn" href={entry.url} download={entry.name || "file"} target="_blank" rel="noreferrer" title="Open / Re-download">
+								<Icon name="download" size={16} />
+							</a>
+						)}
+						<button className="icon-btn" title="Remove from list" onClick={() => remove(i)}>
+							<Icon name="trash" size={16} />
+						</button>
+					</span>
 				</div>
 			))}
 		</div>

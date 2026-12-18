@@ -31,9 +31,16 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 				.then((d) => setSessions(d.sessions))
 				.catch((e) => setError(e.message));
 		} else {
-			setMode("signin");
+			setMode(startMode || "signin");
 		}
-	}, [open, account]);
+	}, [open, account, startMode]);
+
+	useEffect(() => {
+		if (!open || gate) return;
+		const onKey = (e) => { if (e.key === "Escape") onClose?.(); };
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [open, gate, onClose]);
 
 	if (!open) return null;
 
@@ -46,12 +53,13 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 
 	async function signIn(event) {
 		event.preventDefault();
+		if (busy) return;
 		setBusy(true);
 		setError("");
 		try {
 			const data = await api("POST", "/api/auth/login", { username: username.trim(), password });
 			setPassword("");
-			onSignedIn(data.username ?? data.email, data.isAdmin, data.status);
+			onSignedIn(data.username ?? data.email, data.isAdmin, data.status, data.mustChangePassword === true);
 		} catch (err) {
 			setError(err.message);
 		} finally {
@@ -61,6 +69,7 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 
 	async function signUp(event) {
 		event.preventDefault();
+		if (busy) return;
 		setError("");
 		if (password !== confirm) return setError("The passwords do not match.");
 		setBusy(true);
@@ -68,7 +77,7 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 			const data = await api("POST", "/api/auth/signup", { username: username.trim(), password, inviteCode: inviteCode.trim() });
 			setPassword("");
 			setConfirm("");
-			onSignedIn(data.username ?? data.email, data.isAdmin, data.status);
+			onSignedIn(data.username ?? data.email, data.isAdmin, data.status, false);
 		} catch (err) {
 			setError(err.message);
 		} finally {
@@ -78,6 +87,7 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 
 	async function sendContact(event) {
 		event.preventDefault();
+		if (busy) return;
 		setError("");
 		setBusy(true);
 		try {
@@ -93,17 +103,22 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 
 	async function changePassword(event) {
 		event.preventDefault();
+		if (busy) return;
 		setError("");
 		setNotice("");
 		if (nextPassword !== nextConfirm) return setError("The new passwords do not match.");
+		setBusy(true);
 		try {
 			await api("POST", "/api/auth/password", { current: currentPassword, next: nextPassword });
 			setCurrentPassword("");
 			setNextPassword("");
 			setNextConfirm("");
+			setSessions((prev) => prev.filter((s) => s.current));
 			setNotice("Password changed. Your other devices have been signed out.");
 		} catch (err) {
 			setError(err.message);
+		} finally {
+			setBusy(false);
 		}
 	}
 
@@ -127,11 +142,9 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 	}
 
 	async function signOut() {
-		try {
-			await api("POST", "/api/auth/logout");
-		} catch {}
-		onSignedOut();
+		// Delegate logout API call to onSignedOut (App.jsx) so browser state syncs cleanly before session ends.
 		onClose();
+		onSignedOut();
 	}
 
 	const tabs = account ? [] : [

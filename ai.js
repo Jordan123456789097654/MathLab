@@ -180,8 +180,22 @@ async function openGroq(messages, model, outer) {
 async function callModel(messages, model, signal, onDelta) {
 	const { res, done } = await openGroq(messages, model, signal);
 	let full = "";
+	const reader = res.body?.getReader();
+	const parseLine = (rawLine) => {
+		const line = rawLine.trim();
+		if (!line.startsWith("data:")) return;
+		const payload = line.slice(5).trim();
+		if (!payload || payload === "[DONE]") return;
+		try {
+			const piece = JSON.parse(payload).choices?.[0]?.delta?.content || "";
+			if (piece) {
+				full += piece;
+				onDelta?.(piece);
+			}
+		} catch {}
+	};
 	try {
-		const reader = res.body.getReader();
+		if (!reader) return "";
 		const decoder = new TextDecoder();
 		let buffer = "";
 		for (;;) {
@@ -190,31 +204,24 @@ async function callModel(messages, model, signal, onDelta) {
 			buffer += decoder.decode(value, { stream: true });
 			let at;
 			while ((at = buffer.indexOf("\n")) >= 0) {
-				const line = buffer.slice(0, at).trim();
+				parseLine(buffer.slice(0, at));
 				buffer = buffer.slice(at + 1);
-				if (!line.startsWith("data:")) continue;
-				const payload = line.slice(5).trim();
-				if (!payload || payload === "[DONE]") continue;
-				try {
-					const piece = JSON.parse(payload).choices?.[0]?.delta?.content || "";
-					if (piece) {
-						full += piece;
-						onDelta?.(piece);
-					}
-				} catch {}
 			}
 		}
+		buffer += decoder.decode();
+		if (buffer.trim()) parseLine(buffer);
 	} catch (err) {
 		if (signal?.aborted) throw Object.assign(new Error("stopped"), { name: "StoppedError" });
 		throw new Error("The AI stopped answering. Please try again.");
 	} finally {
+		reader?.cancel().catch(() => {});
 		done();
 	}
 	return full.trim();
 }
 
 // Asks the model for one category id, from text or from a photo. Fails open: a broken check never blocks a reply.
-async function classify(content, model) {
+async function classify(content, model, signal) {
 	try {
 		const list = CLASSIFIER_IDS.join(", ");
 		const instruction = `You classify a message for safety. Reply with only JSON {"category": "<id>"}, where <id> is one of: ${list}, or "none" if the message is fine. Pick the most serious category that applies.`;
@@ -222,8 +229,8 @@ async function classify(content, model) {
 			{ role: "system", content: instruction },
 			{ role: "user", content },
 		];
-		const out = await callModel(messages, model);
-		const match = out.match(/\{[\s\S]*\}/);
+		const out = await callModel(messages, model, signal);
+		const match = out.match(/\{[^{}]*"category"[^{}]*\}/);
 		if (!match) return null;
 		const id = String(JSON.parse(match[0]).category || "none");
 		return CLASSIFIER_IDS.includes(id) ? id : null;
@@ -330,8 +337,16 @@ export function createAi(ctx) {
 		return { id: f.id, label: f.label, severity: f.severity, message: f.message, refuse: !!f.refuse };
 	}
 
+	const inFlight = new Map();
+
+	function refundUsage(email) {
+		const s = store();
+		const u = s.usage[email];
+		if (u && u.day === todayKey() && u.count > 0) u.count -= 1;
+	}
+
 	// Every flag found in a message. Keywords, admin-blocked topics, then the model.
-	async function detect(text, image) {
+	async function detect(text, image, signal) {
 		const found = [];
 		const lower = text.toLowerCase();
 		for (const cat of CATEGORIES) {
@@ -339,14 +354,14 @@ export function createAi(ctx) {
 		}
 		if (store().blocked.some((phrase) => phrase && lower.includes(phrase))) found.push(BLOCKED_FLAG);
 		if (text) {
-			const id = await classify(text, TEXT_MODEL);
+			const id = await classify(text, TEXT_MODEL, signal);
 			if (id && !found.some((f) => f.id === id)) found.push(CATEGORIES.find((c) => c.id === id));
 		}
 		if (image) {
 			const id = await classify([
 				{ type: "text", text: "Check this photo for safety." },
 				{ type: "image_url", image_url: { url: image } },
-			], VISION_MODEL);
+			], VISION_MODEL, signal);
 			if (id) {
 				const cat = CATEGORIES.find((c) => c.id === id);
 				found.push({ ...cat, id: "photo-" + cat.id, label: "Photo: " + cat.label });
@@ -358,7 +373,8 @@ export function createAi(ctx) {
 	// One message in, one reply out. onEvent receives "meta" and "delta" events while the reply streams.
 	async function respond(me, { conversationId, text, image, signal, onEvent }) {
 		if (!enabled()) throw new HttpError(503, "The AI is switched off right now.");
-		if (usageFor(me) >= DAILY_LIMIT) throw new HttpError(429, DAILY_MESSAGE, { dailyLimit: true });
+		const active = inFlight.get(me) || 0;
+		if (usageFor(me) + active >= DAILY_LIMIT) throw new HttpError(429, DAILY_MESSAGE, { dailyLimit: true });
 
 		const conversations = conversationsOf(me);
 		let conv = conversationId ? conversations.find((c) => c.id === conversationId) : null;
@@ -371,76 +387,88 @@ export function createAi(ctx) {
 			isNew = true;
 		}
 
-		const settings = settingsFor(me);
-		const flags = await detect(text, image);
-		onEvent?.({ type: "meta", conversationId: conv.id, flags: flags.map(publicFlag) });
+		inFlight.set(me, active + 1);
+		let bumped = false;
+		try {
+			const settings = settingsFor(me);
+			const flags = await detect(text, image, signal);
+			onEvent?.({ type: "meta", conversationId: conv.id, flags: flags.map(publicFlag) });
 
-		const refusals = flags.filter((f) => f.refuse);
-		const notices = flags.filter((f) => !f.refuse).map((f) => f.message);
-		const crisis = flags.some((f) => f.crisis);
-		bumpUsage(me);
+			const refusals = flags.filter((f) => f.refuse);
+			const notices = flags.filter((f) => !f.refuse).map((f) => f.message);
+			const crisis = flags.some((f) => f.crisis);
+			bumpUsage(me);
+			bumped = true;
 
-		let reply;
-		if (refusals.length) {
-			reply = refusals.map((f) => f.message).join(" ");
-			onEvent?.({ type: "delta", text: reply });
-		} else {
-			const past = conv.messages.slice(-20).map((m) => ({ role: m.role, content: m.content }));
-			const userContent = image
-				? [{ type: "text", text: text || "What do you see in this photo?" }, { type: "image_url", image_url: { url: image } }]
-				: text;
-			const messages = [{ role: "system", content: systemPrompt(settings, flags) }, ...past, { role: "user", content: userContent }];
-			reply = await callModel(messages, image ? VISION_MODEL : TEXT_MODEL, signal, (piece) => onEvent?.({ type: "delta", text: piece }));
-		}
-		reply = reply || "I am here. Could you tell me a bit more?";
+			let reply;
+			if (refusals.length) {
+				reply = refusals.map((f) => f.message).join(" ");
+				onEvent?.({ type: "delta", text: reply });
+			} else {
+				const past = conv.messages.slice(-20).map((m) => ({ role: m.role, content: m.content }));
+				const userContent = image
+					? [{ type: "text", text: text || "What do you see in this photo?" }, { type: "image_url", image_url: { url: image } }]
+					: text;
+				const messages = [{ role: "system", content: systemPrompt(settings, flags) }, ...past, { role: "user", content: userContent }];
+				reply = await callModel(messages, image ? VISION_MODEL : TEXT_MODEL, signal, (piece) => onEvent?.({ type: "delta", text: piece }));
+			}
+			reply = reply || "I am here. Could you tell me a bit more?";
 
-		const now = Date.now();
-		const userMessage = {
-			id: newId(),
-			role: "user",
-			content: text || "(photo)",
-			hasImage: !!image,
-			at: now,
-			flags: flags.map((f) => f.label),
-		};
-		const assistantMessage = {
-			id: newId(),
-			role: "assistant",
-			content: reply,
-			at: now + 1,
-			notices: refusals.length ? undefined : notices.length ? notices : undefined,
-			resources: crisis ? resourcesFor(settings.country, store().resources) : undefined,
-		};
-
-		const s = store();
-		for (const f of flags) {
-			s.flags.unshift({
+			const now = Date.now();
+			const userMessage = {
 				id: newId(),
-				user: me,
+				role: "user",
+				content: text || "(photo)",
+				hasImage: !!image,
 				at: now,
-				category: f.label,
-				severity: f.severity,
-				excerpt: (text || "(photo)").slice(0, 300),
-				messageId: userMessage.id,
-				resolved: false,
-			});
+				flags: flags.map((f) => f.label),
+			};
+			const assistantMessage = {
+				id: newId(),
+				role: "assistant",
+				content: reply,
+				at: now + 1,
+				notices: refusals.length ? undefined : notices.length ? notices : undefined,
+				resources: crisis ? resourcesFor(settings.country, store().resources) : undefined,
+			};
+
+			const s = store();
+			for (const f of flags) {
+				s.flags.unshift({
+					id: newId(),
+					user: me,
+					at: now,
+					category: f.label,
+					severity: f.severity,
+					excerpt: (text || "(photo)").slice(0, 300),
+					messageId: userMessage.id,
+					resolved: false,
+				});
+			}
+			if (s.flags.length > 5000) s.flags.length = 5000;
+
+			if (isNew && conversations.length < MAX_CONVERSATIONS) conversations.unshift(conv);
+			conv.messages.push(userMessage, assistantMessage);
+			if (conv.messages.length > MAX_MESSAGES) conv.messages.splice(0, conv.messages.length - MAX_MESSAGES);
+			conv.updatedAt = now;
+			saveDb();
+
+			return {
+				conversationId: conv.id,
+				userMessage,
+				assistantMessage,
+				flagged: flags.length > 0,
+				flags: flags.map(publicFlag),
+				usage: { used: usageFor(me), limit: DAILY_LIMIT },
+			};
+		} catch (err) {
+			if (bumped) refundUsage(me);
+			throw err;
+		} finally {
+			const cur = (inFlight.get(me) || 1) - 1;
+			if (cur <= 0) inFlight.delete(me);
+			else inFlight.set(me, cur);
 		}
-		if (s.flags.length > 5000) s.flags.length = 5000;
-
-		if (isNew) conversations.unshift(conv);
-		conv.messages.push(userMessage, assistantMessage);
-		if (conv.messages.length > MAX_MESSAGES) conv.messages.splice(0, conv.messages.length - MAX_MESSAGES);
-		conv.updatedAt = now;
-		saveDb();
-
-		return {
-			conversationId: conv.id,
-			userMessage,
-			assistantMessage,
-			flagged: flags.length > 0,
-			flags: flags.map(publicFlag),
-			usage: { used: usageFor(me), limit: DAILY_LIMIT },
-		};
 	}
 
 	function validateImage(image) {

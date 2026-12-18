@@ -153,12 +153,12 @@
 	padding-top: 4px;         /* must match textarea padding-top */
 	color: var(--os-text-muted, rgba(226, 232, 240, 0.35));
 	font-size: 12px;
-	line-height: 1.6;         /* must match textarea line-height */
+	line-height: 21px;         /* must match textarea line-height */
 }
 
 .os-vsstudio-gutter-num {
 	padding: 0 8px 0 4px;
-	line-height: 1.6;         /* keep in sync */
+	line-height: 21px;         /* keep in sync */
 	font-size: 12px;
 }
 
@@ -166,7 +166,7 @@
 	flex: 1;
 	font-family: inherit;
 	font-size: 13px;
-	line-height: 1.6;         /* must match gutter */
+	line-height: 21px;         /* must match gutter */
 	padding: 4px 14px 4px 10px;
 	background: var(--os-editor-bg, #12121e);
 	color: var(--os-text, #e2e8f0);
@@ -243,6 +243,10 @@
 	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
+}
+
+.os-vsstudio-output:not(.os-vsstudio-output--open) .os-vsstudio-output-body {
+	display: none;
 }
 
 /* Sandboxed run iframe */

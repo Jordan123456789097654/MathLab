@@ -78,20 +78,23 @@ export function renderMarkdown(raw) {
 			}
 			return `<code>${htmlEscape(part.slice(1, -1))}</code>`;
 		}
-		// Regular text: escape, then apply simple markdown.
+		// Regular text: escape, protect links first so emphasis regexes don't mangle URLs containing '*'.
 		let html = htmlEscape(part);
+		const links = [];
+		html = html.replace(/\[([^\]]*)\]\(([^)]*)\)/g, (_, text, url) => {
+			const rawUrl = url.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+			// Only allow http/https; for any other scheme, render as plain text to prevent injection.
+			if (!/^https?:\/\//i.test(rawUrl)) return text;
+			const token = `\x01LINK${links.length}\x01`;
+			links.push(`<a href="${htmlEscape(rawUrl)}" target="_blank" rel="noopener noreferrer">${text}</a>`);
+			return token;
+		});
 		// Bold (**text**)
 		html = html.replace(/\*\*(.+?)\*\*/gs, (_, t) => `<strong>${t}</strong>`);
 		// Italic (*text*) — not preceded/followed by another *
 		html = html.replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/gs, (_, t) => `<em>${t}</em>`);
-		// Links [text](url) — http/https only; URL may contain &amp; from escaping
-		html = html.replace(/\[([^\]]*)\]\(([^)]*)\)/g, (_, text, url) => {
-			const rawUrl = url.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
-			// Only allow http/https; for any other scheme, render as plain text to prevent injection.
-			if (!/^https?:\/\//i.test(rawUrl)) return text;
-			// Re-escape the URL for the href attribute.
-			return `<a href="${htmlEscape(rawUrl)}" rel="noopener noreferrer">${text}</a>`;
-		});
+		// Restore link placeholders.
+		html = html.replace(/\x01LINK(\d+)\x01/g, (_, idx) => links[Number(idx)] || "");
 		return html;
 	});
 
@@ -134,6 +137,16 @@ export function publicMessage(msg, v2Files, db, onlineSet, roleOverride) {
 	const attachments = (msg.attachments || []).map((id) => publicFile(files.find((f) => f.id === id))).filter(Boolean);
 	const authorUser = publicUser(db, msg.author, onlineSet);
 	if (roleOverride && roleOverride[msg.author]) authorUser.role = roleOverride[msg.author];
+	let replyTo = null;
+	if (msg.replyTo) {
+		const replyAuthorName = typeof msg.replyTo.author === "string" ? msg.replyTo.author : msg.replyTo.author?.id || msg.replyTo.author?.name || "";
+		const replyAuthorObj = replyAuthorName ? publicUser(db, replyAuthorName, onlineSet) : null;
+		replyTo = {
+			id: msg.replyTo.id,
+			author: replyAuthorObj || msg.replyTo.author,
+			text: msg.replyTo.text || "",
+		};
+	}
 	return {
 		id: msg.id,
 		channelId: msg.channelId || undefined,
@@ -141,7 +154,7 @@ export function publicMessage(msg, v2Files, db, onlineSet, roleOverride) {
 		author: authorUser,
 		text: msg.text,
 		html: msg.html,
-		replyTo: msg.replyTo || null,
+		replyTo,
 		attachments,
 		reactions: msg.reactions || {},
 		pinned: !!msg.pinned,

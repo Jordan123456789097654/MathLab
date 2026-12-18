@@ -69,19 +69,22 @@ async function cmdLs(args, state) {
 }
 
 async function cmdCd(args, state) {
-	const target = (args[0] ?? "").replace(/[/\\]+$/, ""); // strip trailing slashes
+	const raw = args[0] ?? "";
+	if (!raw || raw === ".") return { output: "" };
+
+	if (raw === "\\" || raw === "/" || raw === "~") {
+		return {
+			output: "",
+			newState: { ...state, cwdStack: [{ name: "Files", id: "root" }] },
+		};
+	}
+
+	const target = raw.replace(/[/\\]+$/, ""); // strip trailing slashes
 	if (!target || target === ".") return { output: "" };
 
 	if (target === "..") {
 		if (state.cwdStack.length <= 1) return { output: "" };
 		return { output: "", newState: { ...state, cwdStack: state.cwdStack.slice(0, -1) } };
-	}
-
-	if (target === "\\" || target === "/" || target === "~") {
-		return {
-			output: "",
-			newState: { ...state, cwdStack: [{ name: "Files", id: "root" }] },
-		};
 	}
 
 	const items = await listCurrentDir(state);
@@ -165,7 +168,7 @@ async function cmdCalc(args) {
 	let evaluate;
 	try {
 		const mod = await import("./expression.js");
-		evaluate = mod.default;
+		evaluate = mod.evaluate ?? mod.default;
 	} catch {
 		return { output: "Error: expression evaluator not available yet (expression.js is missing)." };
 	}

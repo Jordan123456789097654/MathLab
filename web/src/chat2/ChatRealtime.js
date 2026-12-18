@@ -1,4 +1,4 @@
-// WebSocket /ws/chat client with reconnect.
+// WebSocket /ws/chat client with ref-counted lifecycle and exponential backoff reconnect.
 // Usage: chatRealtime.connect(); chatRealtime.subscribe(handler); chatRealtime.disconnect();
 
 class ChatRealtimeClient {
@@ -8,24 +8,34 @@ class ChatRealtimeClient {
 		this._reconnectTimer = null;
 		this._delay = 1000;
 		this._closed = true;
+		this._refs = 0;
+	}
+
+	isConnected() {
+		return !!(this._ws && this._ws.readyState === WebSocket.OPEN);
 	}
 
 	connect() {
+		this._refs += 1;
 		if (!this._closed) return;
 		this._closed = false;
 		this._open();
 	}
 
 	disconnect() {
+		this._refs = Math.max(0, this._refs - 1);
+		if (this._refs > 0) return;
 		this._closed = true;
 		if (this._reconnectTimer) {
 			clearTimeout(this._reconnectTimer);
 			this._reconnectTimer = null;
 		}
 		if (this._ws) {
+			this._ws.onopen = null;
+			this._ws.onmessage = null;
 			this._ws.onclose = null;
 			this._ws.onerror = null;
-			this._ws.close();
+			try { this._ws.close(); } catch {}
 			this._ws = null;
 		}
 	}
@@ -48,9 +58,15 @@ class ChatRealtimeClient {
 			} catch {}
 		};
 
-		ws.onclose = () => {
+		ws.onclose = (ev) => {
+			if (this._ws === ws) this._ws = null;
 			if (this._closed) return;
-			this._emit({ type: "disconnected" });
+			this._emit({ type: "disconnected", code: ev?.code });
+			if (ev?.code === 4401 || ev?.code === 4403) {
+				this._closed = true;
+				this._emit({ type: "auth-error", code: ev.code, reason: ev.reason || "" });
+				return;
+			}
 			this._reconnectTimer = setTimeout(() => {
 				this._reconnectTimer = null;
 				this._open();
@@ -59,11 +75,10 @@ class ChatRealtimeClient {
 		};
 
 		ws.onerror = () => {
-			ws.close();
+			try { ws.close(); } catch {}
 		};
 	}
 
-	/** Subscribe to events. Returns an unsubscribe function. */
 	subscribe(fn) {
 		this._listeners.add(fn);
 		return () => this._listeners.delete(fn);
@@ -75,10 +90,9 @@ class ChatRealtimeClient {
 		}
 	}
 
-	/** Send a JSON message (typing indicators etc.) */
 	send(data) {
 		if (this._ws && this._ws.readyState === WebSocket.OPEN) {
-			this._ws.send(JSON.stringify(data));
+			try { this._ws.send(JSON.stringify(data)); } catch {}
 		}
 	}
 }

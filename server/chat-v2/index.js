@@ -3,7 +3,7 @@
 // Implements the contract in docs/chat-v2-contract.md.
 import crypto from "node:crypto";
 import { data, newId, dmKey, publicUser, publicFile, publicMessage, renderMarkdown, DEFAULT_CHANNELS } from "./store.js";
-import { isMuted, isBanned, filterText, writeAudit, ALLOWED_REACTIONS } from "./moderation.js";
+import { isMuted, isBanned, filterText, writeAudit, ALLOWED_REACTIONS, checkSpamAndAbuse } from "./moderation.js";
 import { MEMBER_MAX, VOICE_MAX, ALLOWED_MIME, kindOf, readRaw } from "./files.js";
 import { createRealtime } from "./realtime.js";
 
@@ -16,12 +16,16 @@ const PURGE_TZ_OFFSET_MS = 4 * 60 * 60 * 1000;
 
 export function createChatV2(ctx) {
 	const { getDb, saveDb, sessionFor, isAdminAccount, isModerator, sendJson, rateLimited, audit } = ctx;
-	const { wss, notify, notifyChannel, notifyDm, onlineUsers } = createRealtime({ sessionFor, getDb });
+	const { wss, notify, notifyChannel, notifyDm, onlineUsers, disconnectUser } = createRealtime({ sessionFor, getDb });
 
 	// ---- helpers ----
 
 	function v2() { return data(getDb); }
 	function db() { return getDb(); }
+
+	function safeDecode(v) {
+		try { return decodeURIComponent(v); } catch { return null; }
+	}
 
 	/** Human-readable role string for a user. */
 	function roleOf(name) {
@@ -42,7 +46,23 @@ export function createChatV2(ctx) {
 
 	/** Build a public message, resolving files and user shapes. */
 	function msgShape(msg) {
-		return publicMessage(msg, v2().files, db(), onlineUsers(), null);
+		if (!msg) return null;
+		const overrides = { [msg.author]: roleOf(msg.author) };
+		return publicMessage(msg, v2().files, db(), onlineUsers(), overrides);
+	}
+
+	function canAccessMessage(store, msg, me) {
+		if (!msg) return false;
+		if (msg.channelId) return true;
+		if (msg.dmId) {
+			const dm = store.dms[msg.dmId];
+			return !!(dm && dm.members.includes(me));
+		}
+		return false;
+	}
+
+	function isAvatarFile(fid) {
+		return Object.values(db().users || {}).some((u) => u.chatV2AvatarFileId === fid);
 	}
 
 	/**
@@ -61,11 +81,28 @@ export function createChatV2(ctx) {
 		return (v2().friends[name] || []).includes(other);
 	}
 
+	/** Resolve a username, @mention, email, or displayName to a canonical user key. */
+	function resolveUserId(input) {
+		if (typeof input !== "string") return null;
+		const q = input.trim().replace(/^@+/, "").trim().toLowerCase();
+		if (!q) return null;
+		const users = db().users || {};
+		if (users[q]) return q;
+		for (const [id, u] of Object.entries(users)) {
+			if (!u) continue;
+			if (u.email?.toLowerCase() === q || u.chatV2DisplayName?.toLowerCase() === q) {
+				return id;
+			}
+		}
+		return null;
+	}
+
 	// ---- channel messages ----
 
 	function getChannelMessages(channelId, before, limit) {
-		const lim = Math.min(limit || 50, 50);
-		let msgs = v2().messages.filter((m) => m.channelId === channelId);
+		const n = Number(limit);
+		const lim = Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 50) : 50;
+		let msgs = v2().messages.filter((m) => m.channelId === channelId && !m.deleted);
 		if (before) {
 			const idx = msgs.findIndex((m) => m.id === before);
 			if (idx !== -1) msgs = msgs.slice(0, idx);
@@ -74,13 +111,39 @@ export function createChatV2(ctx) {
 	}
 
 	function getDmMessages(dmId, before, limit) {
-		const lim = Math.min(limit || 50, 50);
-		let msgs = v2().dmMessages.filter((m) => m.dmId === dmId);
+		const n = Number(limit);
+		const lim = Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 50) : 50;
+		let msgs = v2().dmMessages.filter((m) => m.dmId === dmId && !m.deleted);
 		if (before) {
 			const idx = msgs.findIndex((m) => m.id === before);
 			if (idx !== -1) msgs = msgs.slice(0, idx);
 		}
 		return msgs.slice(-lim);
+	}
+
+	function deleteMessageAndFiles(store, msg, by) {
+		msg.deleted = true;
+		msg.deletedBy = by;
+		msg.pinned = false;
+		for (const fid of msg.attachments || []) {
+			if (isAvatarFile(fid)) continue;
+			const idx = store.files.findIndex((x) => x.id === fid);
+			if (idx !== -1) store.files.splice(idx, 1);
+		}
+		for (const r of store.reports) {
+			if (r.messageId === msg.id && r.status === "open") {
+				r.status = "resolved";
+				r.resolvedBy = by;
+				r.resolvedAt = Date.now();
+				r.resolution = "delete";
+			}
+		}
+		const pub = msgShape(msg);
+		if (msg.channelId) notifyChannel({ type: "delete", message: pub });
+		else if (msg.dmId) {
+			const dm = store.dms[msg.dmId];
+			if (dm) notifyDm({ type: "delete", message: pub }, dm.members[0], dm.members[1]);
+		}
 	}
 
 	// ---- weekly purge ----
@@ -117,6 +180,11 @@ export function createChatV2(ctx) {
 		const session = sessionFor(req);
 		if (!session) return sendJson(res, 401, { error: "Sign in first." });
 		const me = session.email;
+		const store = v2();
+		if (isBanned(store, me)) return sendJson(res, 403, { error: "You are banned from chat." });
+		if (rateLimited("chatv2-upload:" + me, 20, 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many uploads. Slow down." });
+		}
 
 		const mime = (req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
 		const kind = kindOf(mime);
@@ -125,37 +193,40 @@ export function createChatV2(ctx) {
 		const isVoice = kind === "voice";
 		const isAdmin = isAdminAccount(me);
 
-		// Size limits.
-		let sizeLimit;
-		if (isAdmin) {
-			sizeLimit = isVoice ? VOICE_MAX * 4 : Infinity; // admins unlimited; Infinity signals no cap
-		} else {
-			sizeLimit = isVoice ? VOICE_MAX : MEMBER_MAX;
-		}
+		// Size limits (cap admin uploads at 100 MB to prevent OOM).
+		const ADMIN_MAX = 100 * 1024 * 1024;
+		const sizeLimit = isAdmin
+			? (isVoice ? VOICE_MAX * 4 : ADMIN_MAX)
+			: (isVoice ? VOICE_MAX : MEMBER_MAX);
 
-		let data;
+		let dataBuf;
 		try {
-			data = await readRaw(req, sizeLimit === Infinity ? MEMBER_MAX * 100 : sizeLimit);
+			dataBuf = await readRaw(req, sizeLimit);
 		} catch (err) {
 			return sendJson(res, 413, { error: err.message });
 		}
 
-		const name = (req.headers["x-file-name"] || "file").slice(0, 200).replace(/[^\w.\-]/g, "_");
-		const store = v2();
+		const rawHeaderName = String(req.headers["x-file-name"] || "file");
+		const decodedName = safeDecode(rawHeaderName) ?? rawHeaderName;
+		const name = decodedName.slice(0, 200).replace(/[^\w.\- ]/g, "_").trim() || "file";
 		const id = newId();
 		store.files.push({
 			id,
 			name,
 			mime,
 			kind,
-			size: data.length,
-			data: data.toString("base64"),
+			size: dataBuf.length,
+			data: dataBuf.toString("base64"),
 			ownerId: me,
 			messageId: null,
 			dmId: null,
+			createdAt: Date.now(),
 		});
+		// Prune stale unclaimed non-avatar uploads older than 2 hours.
+		const staleCutoff = Date.now() - 2 * 60 * 60 * 1000;
+		store.files = store.files.filter((f) => f.messageId || !f.createdAt || f.createdAt >= staleCutoff || isAvatarFile(f.id));
 		saveDb();
-		return sendJson(res, 201, { file: { id, name, mime, kind, size: data.length } });
+		return sendJson(res, 201, { file: { id, name, mime, kind, size: dataBuf.length } });
 	}
 
 	// ---- HTTP router ----
@@ -191,7 +262,26 @@ export function createChatV2(ctx) {
 			store.channels.push(ch);
 			writeAudit(store, { by: me, action: "channel-created", target: ch.id, detail: name });
 			saveDb();
+			notifyChannel({ type: "channel-created", channel: ch });
 			return sendJson(res, 201, { channel: ch });
+		}
+
+		// ----- GET /unread (lightweight unread summary for toolbar badges) -----
+		if (req.method === "GET" && path === "/unread") {
+			let unreadDms = 0;
+			for (const d of Object.values(store.dms)) {
+				if (!d.members.includes(me)) continue;
+				const lastReadAt = store.readReceipts[d.id]?.[me] || 0;
+				const count = store.dmMessages.filter((m) => m.dmId === d.id && !m.deleted && m.author !== me && m.createdAt > lastReadAt).length;
+				unreadDms += count;
+			}
+			const pendingFriendRequests = store.friendRequests.filter((r) => r.to === me).length;
+			const latestChannelMsg = store.messages.filter((m) => !m.deleted).at(-1);
+			return sendJson(res, 200, {
+				unreadDms,
+				pendingFriendRequests,
+				latestMessageAt: latestChannelMsg?.createdAt || 0,
+			});
 		}
 
 		// ----- GET /channels/:id/messages -----
@@ -221,19 +311,24 @@ export function createChatV2(ctx) {
 			if (rawText.length > TEXT_MAX) return sendJson(res, 400, { error: `Message too long (max ${TEXT_MAX} characters).` });
 
 			const { text: filteredText, filtered } = filterText(rawText);
+			const abuse = checkSpamAndAbuse(store, me, rawText, filtered, admin);
+			if (abuse.block) {
+				if (abuse.autoMuted) saveDb();
+				return sendJson(res, abuse.autoMuted ? 403 : 429, { error: abuse.block });
+			}
 			const html = renderMarkdown(filteredText);
 
 			let replyTo = null;
 			if (body?.replyTo) {
-				const target = store.messages.find((m) => m.id === body.replyTo && !m.deleted);
+				const target = store.messages.find((m) => m.id === body.replyTo && m.channelId === ch.id && !m.deleted);
 				if (target) replyTo = { id: target.id, author: target.author, text: (target.text || "").slice(0, 120) };
 			}
 
-			// Attach files (must be owned by sender, not yet claimed).
+			// Attach files (must be owned by sender, not yet claimed, and not an avatar).
 			const attachments = [];
 			if (hasFiles) {
 				for (const fid of body.attachments.slice(0, 10)) {
-					const f = store.files.find((x) => x.id === fid && x.ownerId === me && !x.messageId);
+					const f = store.files.find((x) => x.id === fid && x.ownerId === me && !x.messageId && !isAvatarFile(x.id));
 					if (f) { f.messageId = "pending"; attachments.push(fid); }
 				}
 			}
@@ -298,21 +393,10 @@ export function createChatV2(ctx) {
 			if (!msgArr || idx === -1) return sendJson(res, 404, { error: "Message not found." });
 			const msg = msgArr[idx];
 			if (msg.deleted) return sendJson(res, 404, { error: "Message not found." });
-			if (msg.author !== me && !mod) return sendJson(res, 403, { error: "Not allowed." });
-			msg.deleted = true;
-			msg.deletedBy = me;
-			// Release files.
-			for (const fid of msg.attachments || []) {
-				const f = store.files.find((x) => x.id === fid);
-				if (f) store.files.splice(store.files.indexOf(f), 1);
-			}
+			if (msg.dmId && !canAccessMessage(store, msg, me)) return sendJson(res, 404, { error: "Message not found." });
+			if (msg.author !== me && !(msg.channelId && mod)) return sendJson(res, 403, { error: "Not allowed." });
+			deleteMessageAndFiles(store, msg, me);
 			saveDb();
-			const pub = msgShape(msg);
-			if (msg.channelId) notifyChannel({ type: "delete", message: pub });
-			else if (msg.dmId) {
-				const dm = store.dms[msg.dmId];
-				if (dm) notifyDm({ type: "delete", message: pub }, dm.members[0], dm.members[1]);
-			}
 			return sendJson(res, 200, { ok: true });
 		}
 
@@ -321,7 +405,8 @@ export function createChatV2(ctx) {
 		if (req.method === "POST" && reactionMatch) {
 			const msg = store.messages.find((m) => m.id === reactionMatch[1] && !m.deleted) ||
 			            store.dmMessages.find((m) => m.id === reactionMatch[1] && !m.deleted);
-			if (!msg) return sendJson(res, 404, { error: "Message not found." });
+			if (!msg || !canAccessMessage(store, msg, me)) return sendJson(res, 404, { error: "Message not found." });
+			if (isBanned(store, me) || isMuted(store, me)) return sendJson(res, 403, { error: "You cannot react right now." });
 			const emoji = typeof body?.emoji === "string" ? body.emoji.trim() : "";
 			if (!ALLOWED_REACTIONS.has(emoji)) return sendJson(res, 400, { error: "Emoji not allowed." });
 			msg.reactions ||= {};
@@ -330,6 +415,10 @@ export function createChatV2(ctx) {
 			saveDb();
 			const pub = msgShape(msg);
 			if (msg.channelId) notifyChannel({ type: "reaction", message: pub });
+			else if (msg.dmId) {
+				const dm = store.dms[msg.dmId];
+				if (dm) notifyDm({ type: "reaction", message: pub }, dm.members[0], dm.members[1]);
+			}
 			return sendJson(res, 200, { message: pub });
 		}
 
@@ -338,8 +427,9 @@ export function createChatV2(ctx) {
 		if (req.method === "DELETE" && reactionDelMatch) {
 			const msg = store.messages.find((m) => m.id === reactionDelMatch[1] && !m.deleted) ||
 			            store.dmMessages.find((m) => m.id === reactionDelMatch[1] && !m.deleted);
-			if (!msg) return sendJson(res, 404, { error: "Message not found." });
-			const emoji = decodeURIComponent(reactionDelMatch[2]);
+			if (!msg || !canAccessMessage(store, msg, me)) return sendJson(res, 404, { error: "Message not found." });
+			const emoji = safeDecode(reactionDelMatch[2]);
+			if (!emoji) return sendJson(res, 400, { error: "Bad emoji." });
 			if (msg.reactions?.[emoji]) {
 				msg.reactions[emoji] = msg.reactions[emoji].filter((u) => u !== me);
 				if (msg.reactions[emoji].length === 0) delete msg.reactions[emoji];
@@ -347,6 +437,10 @@ export function createChatV2(ctx) {
 			saveDb();
 			const pub = msgShape(msg);
 			if (msg.channelId) notifyChannel({ type: "reaction", message: pub });
+			else if (msg.dmId) {
+				const dm = store.dms[msg.dmId];
+				if (dm) notifyDm({ type: "reaction", message: pub }, dm.members[0], dm.members[1]);
+			}
 			return sendJson(res, 200, { message: pub });
 		}
 
@@ -379,23 +473,23 @@ export function createChatV2(ctx) {
 			if (q.length > SEARCH_MAX) return sendJson(res, 400, { error: "Query too long (max 200 chars)." });
 			if (!q.trim()) return sendJson(res, 200, { results: [] });
 			const ql = q.toLowerCase();
+			const channelId = url.searchParams.get("channel") || null;
 			const channelIds = new Set(store.channels.map((c) => c.id));
-			// Channel messages the caller can read (all public channels).
+			// Filter by channelId BEFORE slicing so quieter channels still return matches.
 			const chResults = store.messages
-				.filter((m) => !m.deleted && m.channelId && channelIds.has(m.channelId) && m.text.toLowerCase().includes(ql))
+				.filter((m) => !m.deleted && m.channelId && channelIds.has(m.channelId) && (!channelId || m.channelId === channelId) && (m.text || "").toLowerCase().includes(ql))
 				.slice(-50)
 				.map(msgShape);
-			// DM messages the caller participates in.
-			const dmResults = store.dmMessages
-				.filter((m) => !m.deleted && m.text.toLowerCase().includes(ql) && (() => {
+			// DM messages the caller participates in (omitted when filtering to a specific channel).
+			const dmResults = channelId ? [] : store.dmMessages
+				.filter((m) => !m.deleted && (m.text || "").toLowerCase().includes(ql) && (() => {
 					const dm = store.dms[m.dmId];
 					return dm && dm.members.includes(me);
 				})())
 				.slice(-50)
 				.map(msgShape);
-			const channelId = url.searchParams.get("channel");
 			const results = [...chResults, ...dmResults]
-				.filter((m) => !channelId || m.channelId === channelId)
+				.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
 				.slice(0, 50);
 			return sendJson(res, 200, { results });
 		}
@@ -412,18 +506,62 @@ export function createChatV2(ctx) {
 			return sendJson(res, 200, { friends: myFriends, requests: { incoming, outgoing } });
 		}
 
+		// ----- GET /users/search -----
+		if (req.method === "GET" && path === "/users/search") {
+			const q = (url.searchParams.get("q") || "").trim().replace(/^@+/, "").toLowerCase();
+			const online = onlineUsers();
+			const users = Object.entries(db().users || {})
+				.filter(([id, u]) => {
+					if (id === me || !u || u.suspended || u.banned || isBanned(store, id)) return false;
+					if (!q) return true;
+					return (
+						id.toLowerCase().includes(q) ||
+						(typeof u.email === "string" && u.email.toLowerCase().includes(q)) ||
+						(typeof u.chatV2DisplayName === "string" && u.chatV2DisplayName.toLowerCase().includes(q))
+					);
+				})
+				.sort(([aId, aUser], [bId, bUser]) => {
+					const onlineDiff = (online.has(bId) ? 1 : 0) - (online.has(aId) ? 1 : 0);
+					if (onlineDiff !== 0) return onlineDiff;
+					const seenDiff = (bUser.lastSeenAt || bUser.createdAt || 0) - (aUser.lastSeenAt || aUser.createdAt || 0);
+					if (seenDiff !== 0) return seenDiff;
+					return aId.localeCompare(bId);
+				})
+				.slice(0, 15)
+				.map(([id]) => ({
+					...userShape(id),
+					isFriend: areFriends(me, id),
+					requestSent: store.friendRequests.some((r) => r.from === me && r.to === id),
+					requestReceived: store.friendRequests.some((r) => r.from === id && r.to === me),
+				}));
+			return sendJson(res, 200, { users });
+		}
+
 		// ----- POST /friends/requests -----
 		if (req.method === "POST" && path === "/friends/requests") {
-			const targetId = typeof body?.userId === "string" ? body.userId.trim() : "";
-			if (!targetId || targetId === me) return sendJson(res, 400, { error: "Invalid user." });
-			if (!db().users?.[targetId]) return sendJson(res, 404, { error: "User not found." });
+			const rawTarget = typeof body?.userId === "string" ? body.userId : (typeof body?.username === "string" ? body.username : "");
+			if (!rawTarget.trim()) return sendJson(res, 400, { error: "Enter a username." });
+			const targetId = resolveUserId(rawTarget);
+			if (!targetId) return sendJson(res, 404, { error: "User not found. Check their exact username." });
+			if (targetId === me) return sendJson(res, 400, { error: "You cannot add yourself." });
 			if (areFriends(me, targetId)) return sendJson(res, 409, { error: "Already friends." });
 			if (store.friendRequests.find((r) => r.from === me && r.to === targetId)) {
 				return sendJson(res, 409, { error: "Request already sent." });
 			}
+			// If the other user already sent a request to us, auto-accept so no duplicate requests linger.
+			const reverse = store.friendRequests.find((r) => r.from === targetId && r.to === me);
+			if (reverse) {
+				store.friendRequests = store.friendRequests.filter((r) => !(r.from === targetId && r.to === me));
+				store.friends[me] = [...new Set([...(store.friends[me] || []), targetId])];
+				store.friends[targetId] = [...new Set([...(store.friends[targetId] || []), me])];
+				saveDb();
+				notifyDm({ type: "friend-update" }, me, targetId);
+				return sendJson(res, 200, { accepted: true, friend: userShape(targetId) });
+			}
 			const req2 = { id: newId(), from: me, to: targetId, createdAt: Date.now() };
 			store.friendRequests.push(req2);
 			saveDb();
+			notifyDm({ type: "friend-update" }, me, targetId);
 			return sendJson(res, 201, { request: { id: req2.id, to: userShape(targetId), createdAt: req2.createdAt } });
 		}
 
@@ -432,22 +570,36 @@ export function createChatV2(ctx) {
 		if (req.method === "POST" && frAcceptMatch) {
 			const reqObj = store.friendRequests.find((r) => r.id === frAcceptMatch[1] && r.to === me);
 			if (!reqObj) return sendJson(res, 404, { error: "Request not found." });
-			store.friendRequests = store.friendRequests.filter((r) => r.id !== frAcceptMatch[1]);
+			store.friendRequests = store.friendRequests.filter((r) => r.id !== frAcceptMatch[1] && !(r.from === me && r.to === reqObj.from));
 			if (frAcceptMatch[2] === "accept") {
 				store.friends[me] = [...new Set([...(store.friends[me] || []), reqObj.from])];
 				store.friends[reqObj.from] = [...new Set([...(store.friends[reqObj.from] || []), me])];
 			}
 			saveDb();
+			notifyDm({ type: "friend-update" }, me, reqObj.from);
+			return sendJson(res, 200, { ok: true });
+		}
+
+		// ----- DELETE /friends/requests/:id -----
+		const frDeleteMatch = path.match(/^\/friends\/requests\/([^/]+)$/);
+		if (req.method === "DELETE" && frDeleteMatch) {
+			const reqId = safeDecode(frDeleteMatch[1]);
+			const reqObj = store.friendRequests.find((r) => r.id === reqId && (r.from === me || r.to === me));
+			if (!reqObj) return sendJson(res, 404, { error: "Request not found." });
+			store.friendRequests = store.friendRequests.filter((r) => r.id !== reqId);
+			saveDb();
+			notifyDm({ type: "friend-update" }, reqObj.from, reqObj.to);
 			return sendJson(res, 200, { ok: true });
 		}
 
 		// ----- DELETE /friends/:userId -----
 		const unfriendMatch = path.match(/^\/friends\/([^/]+)$/);
 		if (req.method === "DELETE" && unfriendMatch) {
-			const other = unfriendMatch[1];
+			const other = (safeDecode(unfriendMatch[1]) || "").toLowerCase();
 			store.friends[me] = (store.friends[me] || []).filter((u) => u !== other);
 			store.friends[other] = (store.friends[other] || []).filter((u) => u !== me);
 			saveDb();
+			notifyDm({ type: "friend-update" }, me, other);
 			return sendJson(res, 200, { ok: true });
 		}
 
@@ -459,8 +611,24 @@ export function createChatV2(ctx) {
 					const other = d.members.find((x) => x !== me);
 					const rr = store.readReceipts[d.id] || {};
 					const lastReadAt = rr[me] || 0;
-					const unread = d.lastMessageAt > lastReadAt;
-					return { id: d.id, with: userShape(other), lastMessageAt: d.lastMessageAt, unread };
+					const unreadCount = store.dmMessages.filter((m) => m.dmId === d.id && !m.deleted && m.author !== me && m.createdAt > lastReadAt).length;
+					let lastMsg = null;
+					for (let i = store.dmMessages.length - 1; i >= 0; i--) {
+						const m = store.dmMessages[i];
+						if (m.dmId === d.id && !m.deleted) {
+							lastMsg = m;
+							break;
+						}
+					}
+					const lastMessage = lastMsg
+						? {
+							id: lastMsg.id,
+							text: (lastMsg.text || (lastMsg.attachments?.length ? "Sent an attachment" : "")).slice(0, 100),
+							author: lastMsg.author,
+							createdAt: lastMsg.createdAt,
+						}
+						: null;
+					return { id: d.id, with: userShape(other), lastMessageAt: d.lastMessageAt, lastMessage, unread: unreadCount > 0, unreadCount };
 				})
 				.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
 			return sendJson(res, 200, { dms: myDms });
@@ -493,6 +661,11 @@ export function createChatV2(ctx) {
 			if (rawText.length > TEXT_MAX) return sendJson(res, 400, { error: `Message too long (max ${TEXT_MAX} characters).` });
 
 			const { text: filteredText, filtered } = filterText(rawText);
+			const abuse = checkSpamAndAbuse(store, me, rawText, filtered, admin);
+			if (abuse.block) {
+				if (abuse.autoMuted) saveDb();
+				return sendJson(res, abuse.autoMuted ? 403 : 429, { error: abuse.block });
+			}
 			const html = renderMarkdown(filteredText);
 			const key = dmKey(me, other);
 
@@ -510,7 +683,7 @@ export function createChatV2(ctx) {
 			const attachments = [];
 			if (hasFiles) {
 				for (const fid of body.attachments.slice(0, 10)) {
-					const f = store.files.find((x) => x.id === fid && x.ownerId === me && !x.messageId);
+					const f = store.files.find((x) => x.id === fid && x.ownerId === me && !x.messageId && !isAvatarFile(x.id));
 					if (f) { f.dmId = key; f.messageId = "pending"; attachments.push(fid); }
 				}
 			}
@@ -532,6 +705,8 @@ export function createChatV2(ctx) {
 			};
 			store.dmMessages.push(msg);
 			store.dms[key].lastMessageAt = msg.createdAt;
+			store.readReceipts[key] ||= {};
+			store.readReceipts[key][me] = msg.createdAt;
 			for (const fid of attachments) {
 				const f = store.files.find((x) => x.id === fid);
 				if (f) f.messageId = msg.id;
@@ -595,18 +770,18 @@ export function createChatV2(ctx) {
 			return res.end(buf);
 		}
 
-		// ----- GET /users/:id -----
-		const userMatch = path.match(/^\/users\/([^/]+)$/);
-		if (req.method === "GET" && userMatch) {
-			const target = userMatch[1];
-			if (!db().users?.[target]) return sendJson(res, 404, { error: "User not found." });
-			return sendJson(res, 200, { user: userShape(target) });
-		}
-
-		// ----- GET /me/profile and /users/me: the signed-in user, with role -----
+		// ----- GET /me/profile and /users/me (MUST match before /users/:id) -----
 		if (req.method === "GET" && (path === "/me/profile" || path === "/users/me")) {
 			if (!db().users?.[me]) return sendJson(res, 404, { error: "User not found." });
 			return sendJson(res, 200, { user: userShape(me) });
+		}
+
+		// ----- GET /users/:id -----
+		const userMatch = path.match(/^\/users\/([^/]+)$/);
+		if (req.method === "GET" && userMatch) {
+			const target = (safeDecode(userMatch[1]) || "").toLowerCase();
+			if (!db().users?.[target]) return sendJson(res, 404, { error: "User not found." });
+			return sendJson(res, 200, { user: userShape(target) });
 		}
 
 		// ----- PUT /me/profile -----
@@ -630,12 +805,20 @@ export function createChatV2(ctx) {
 			}
 			if (body?.avatarFileId !== undefined) {
 				const fid = body.avatarFileId;
+				const prevAvatar = user.chatV2AvatarFileId;
 				if (fid === null) {
 					user.chatV2AvatarFileId = null;
 				} else {
 					const f = store.files.find((x) => x.id === fid && x.ownerId === me && x.kind === "image");
 					if (!f) return sendJson(res, 404, { error: "Image file not found." });
 					user.chatV2AvatarFileId = fid;
+				}
+				// Delete replaced orphan avatar file if not attached to any message or other user.
+				if (prevAvatar && prevAvatar !== user.chatV2AvatarFileId) {
+					const oldFile = store.files.find((x) => x.id === prevAvatar && !x.messageId);
+					if (oldFile && !isAvatarFile(prevAvatar)) {
+						store.files.splice(store.files.indexOf(oldFile), 1);
+					}
 				}
 			}
 			saveDb();
@@ -645,11 +828,17 @@ export function createChatV2(ctx) {
 		// ----- POST /messages/:id/report -----
 		const reportMatch = path.match(/^\/messages\/([^/]+)\/report$/);
 		if (req.method === "POST" && reportMatch) {
+			if (rateLimited("chatv2-report:" + me, 10, 10 * 60 * 1000)) {
+				return sendJson(res, 429, { error: "Too many reports. Please wait." });
+			}
 			const msg = store.messages.find((m) => m.id === reportMatch[1] && !m.deleted) ||
 			            store.dmMessages.find((m) => m.id === reportMatch[1] && !m.deleted);
-			if (!msg) return sendJson(res, 404, { error: "Message not found." });
+			if (!msg || !canAccessMessage(store, msg, me)) return sendJson(res, 404, { error: "Message not found." });
 			const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 500) : "";
 			if (!reason) return sendJson(res, 400, { error: "Provide a reason." });
+			if (store.reports.some((r) => r.messageId === msg.id && r.reporter === me && r.status === "open")) {
+				return sendJson(res, 200, { ok: true, already: true });
+			}
 			const report = { id: newId(), messageId: msg.id, reporter: me, reason, createdAt: Date.now(), status: "open" };
 			store.reports.push(report);
 			saveDb();
@@ -663,12 +852,27 @@ export function createChatV2(ctx) {
 				.filter((r) => r.status === "open")
 				.map((r) => ({
 					...r,
+					reporterId: r.reporter,
+					reporter: userShape(r.reporter),
 					message: msgShape(
 						store.messages.find((m) => m.id === r.messageId) ||
 						store.dmMessages.find((m) => m.id === r.messageId)
 					),
 				}));
 			return sendJson(res, 200, { reports });
+		}
+
+		// ----- GET /mod/punishments (active mutes & bans) -----
+		if (req.method === "GET" && path === "/mod/punishments") {
+			if (!mod) return sendJson(res, 403, { error: "Moderators only." });
+			const now = Date.now();
+			const mutes = Object.entries(store.mutes || {})
+				.filter(([, v]) => v && v.until > now)
+				.map(([userId, v]) => ({ userId, user: userShape(userId), until: v.until }));
+			const bans = Object.entries(store.bans || {})
+				.filter(([, v]) => v && (v.until === null || v.until > now))
+				.map(([userId, v]) => ({ userId, user: userShape(userId), until: v.until }));
+			return sendJson(res, 200, { mutes, bans });
 		}
 
 		// ----- POST /mod/reports/:id/resolve -----
@@ -679,55 +883,81 @@ export function createChatV2(ctx) {
 			if (!report) return sendJson(res, 404, { error: "Report not found." });
 			const action = body?.action;
 			if (!["dismiss", "delete", "mute"].includes(action)) return sendJson(res, 400, { error: "action must be dismiss, delete, or mute." });
+			const msg = store.messages.find((m) => m.id === report.messageId) ||
+			            store.dmMessages.find((m) => m.id === report.messageId);
+			if (action === "mute" && msg) {
+				if (isAdminAccount(msg.author)) return sendJson(res, 403, { error: "Cannot mute an administrator." });
+				const rawMin = body?.minutes === undefined ? 30 : Number(body.minutes);
+				if (!Number.isFinite(rawMin) || rawMin <= 0 || rawMin > 43200) {
+					return sendJson(res, 400, { error: "minutes must be a positive number (max 43200)." });
+				}
+				store.mutes[msg.author] = { until: Date.now() + rawMin * 60 * 1000 };
+				writeAudit(store, { by: me, action: "mute", target: msg.author, detail: `${rawMin} min via report ${report.id}` });
+			}
 			report.status = "resolved";
 			report.resolvedBy = me;
 			report.resolvedAt = Date.now();
 			report.resolution = action;
-			if (action === "delete") {
-				const msg = store.messages.find((m) => m.id === report.messageId) ||
-				            store.dmMessages.find((m) => m.id === report.messageId);
-				if (msg) { msg.deleted = true; msg.deletedBy = me; }
-			}
-			if (action === "mute") {
-				const msg = store.messages.find((m) => m.id === report.messageId) ||
-				            store.dmMessages.find((m) => m.id === report.messageId);
-				if (msg) {
-					const minutes = Number(body?.minutes) || 30;
-					store.mutes[msg.author] = { until: Date.now() + minutes * 60 * 1000 };
-					writeAudit(store, { by: me, action: "mute", target: msg.author, detail: `${minutes} min via report ${report.id}` });
-				}
+			if (action === "delete" && msg && !msg.deleted) {
+				deleteMessageAndFiles(store, msg, me);
 			}
 			writeAudit(store, { by: me, action: `report-${action}`, target: report.messageId });
 			saveDb();
 			return sendJson(res, 200, { ok: true });
 		}
 
-		// ----- POST /mod/users/:id/mute -----
+		// ----- POST & DELETE /mod/users/:id/mute -----
 		const muteMatch = path.match(/^\/mod\/users\/([^/]+)\/mute$/);
 		if (req.method === "POST" && muteMatch) {
 			if (!mod) return sendJson(res, 403, { error: "Moderators only." });
-			const target = muteMatch[1];
+			const target = (safeDecode(muteMatch[1]) || "").toLowerCase();
 			if (!db().users?.[target]) return sendJson(res, 404, { error: "User not found." });
+			if (isAdminAccount(target)) return sendJson(res, 403, { error: "Cannot mute an administrator." });
 			const minutes = Number(body?.minutes);
-			if (!Number.isFinite(minutes) || minutes <= 0) return sendJson(res, 400, { error: "minutes required (positive number)." });
+			if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 43200) {
+				return sendJson(res, 400, { error: "minutes required (positive number, max 43200)." });
+			}
 			store.mutes[target] = { until: Date.now() + minutes * 60 * 1000 };
 			writeAudit(store, { by: me, action: "mute", target, detail: `${minutes} min` });
 			saveDb();
 			return sendJson(res, 200, { ok: true });
 		}
+		if (req.method === "DELETE" && muteMatch) {
+			if (!mod) return sendJson(res, 403, { error: "Moderators only." });
+			const target = (safeDecode(muteMatch[1]) || "").toLowerCase();
+			delete store.mutes[target];
+			writeAudit(store, { by: me, action: "unmute", target });
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
 
-		// ----- POST /mod/users/:id/ban -----
+		// ----- POST & DELETE /mod/users/:id/ban -----
 		const banMatch = path.match(/^\/mod\/users\/([^/]+)\/ban$/);
 		if (req.method === "POST" && banMatch) {
 			if (!admin) return sendJson(res, 403, { error: "Admins only." });
-			const target = banMatch[1];
+			const target = (safeDecode(banMatch[1]) || "").toLowerCase();
 			if (!db().users?.[target]) return sendJson(res, 404, { error: "User not found." });
-			const minutes = body?.minutes;
-			const until = minutes === null || minutes === undefined
-				? null
-				: Date.now() + Number(minutes) * 60 * 1000;
+			if (isAdminAccount(target)) return sendJson(res, 403, { error: "Cannot ban an administrator." });
+			const rawMin = body?.minutes;
+			let until = null;
+			if (rawMin !== null && rawMin !== undefined && rawMin !== "") {
+				const minutes = Number(rawMin);
+				if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 525600) {
+					return sendJson(res, 400, { error: "minutes must be a positive number or null for permanent." });
+				}
+				until = Date.now() + minutes * 60 * 1000;
+			}
 			store.bans[target] = { until };
-			writeAudit(store, { by: me, action: "ban", target, detail: until === null ? "permanent" : `${minutes} min` });
+			writeAudit(store, { by: me, action: "ban", target, detail: until === null ? "permanent" : `${rawMin} min` });
+			saveDb();
+			disconnectUser(target);
+			return sendJson(res, 200, { ok: true });
+		}
+		if (req.method === "DELETE" && banMatch) {
+			if (!admin) return sendJson(res, 403, { error: "Admins only." });
+			const target = (safeDecode(banMatch[1]) || "").toLowerCase();
+			delete store.bans[target];
+			writeAudit(store, { by: me, action: "unban", target });
 			saveDb();
 			return sendJson(res, 200, { ok: true });
 		}
@@ -738,8 +968,49 @@ export function createChatV2(ctx) {
 			return sendJson(res, 200, { entries: store.auditLog.slice(0, 200) });
 		}
 
+		// ----- POST /admin/purge -----
+		if (req.method === "POST" && path === "/admin/purge") {
+			if (!admin) return sendJson(res, 403, { error: "Admins only." });
+			const scope = body?.scope || "channels"; // "channels" | "dms" | "all"
+			const channelId = typeof body?.channelId === "string" ? body.channelId : null;
+			const keepPinned = body?.keepPinned === true;
+			let removedCount = 0;
+
+			if (scope === "channels" || scope === "all") {
+				const kept = [];
+				const removedIds = new Set();
+				for (const m of store.messages) {
+					const matchesChannel = !channelId || m.channelId === channelId;
+					if (matchesChannel && !(keepPinned && m.pinned)) {
+						removedIds.add(m.id);
+						removedCount += 1;
+					} else {
+						kept.push(m);
+					}
+				}
+				store.messages = kept;
+				store.files = store.files.filter((f) => !(f.messageId && removedIds.has(f.messageId)));
+			}
+			if (scope === "dms" || scope === "all") {
+				const removedIds = new Set(store.dmMessages.map((m) => m.id));
+				removedCount += removedIds.size;
+				store.dmMessages = [];
+				store.dms = {};
+				store.readReceipts = {};
+				store.files = store.files.filter((f) => !(f.messageId && removedIds.has(f.messageId)));
+			}
+			if (scope === "all") {
+				store.reports = [];
+			}
+			writeAudit(store, { by: me, action: "manual-purge", detail: `${scope}${channelId ? "#" + channelId : ""} (${removedCount} messages)` });
+			audit(me, "chat-v2-manual-purge", `${scope} (${removedCount})`);
+			saveDb();
+			notifyChannel({ type: "purge" });
+			return sendJson(res, 200, { ok: true, removed: removedCount });
+		}
+
 		return false;
 	}
 
-	return { handle, wss, handleUpload };
+	return { handle, wss, handleUpload, disconnectUser, notifyChannel };
 }

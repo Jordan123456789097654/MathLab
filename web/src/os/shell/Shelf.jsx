@@ -1,5 +1,5 @@
 // Shelf (taskbar): launcher button, pinned + open apps, tray.
-// Settings: autoHide stored in mathlabos-shell-v1.
+// Settings: autoHide, showRunning, stickyShelf stored in mathlabos-shell-v1.
 // Pin list stored in mathlabos-pins-v1 as an array of app ids.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -26,6 +26,7 @@ function saveShellPref(key, value) {
 		const all = JSON.parse(localStorage.getItem(SHELL_KEY) ?? "{}");
 		all[key] = value;
 		localStorage.setItem(SHELL_KEY, JSON.stringify(all));
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { [key]: value } }));
 	} catch {}
 }
 
@@ -143,18 +144,49 @@ export default function Shelf({
 	onToggleOverview,
 	wallpaper,
 	onChangeWallpaper,
+	account,
+	onLock,
 }) {
-	const { windows, openApp, closeWindow, minimizeWindow, restoreWindow } = useWindows();
-	const [autoHide,   setAutoHide]   = useState(() => loadShellPref("autoHide", false));
-	const [revealed,   setRevealed]   = useState(true);
-	const [pinnedIds,  setPinnedIds]  = useState(() => loadPins());
+	const {
+		windows,
+		activeDeskId = "desk-1",
+		openApp,
+		focusWindow,
+		closeWindow,
+		minimizeWindow,
+		restoreWindow,
+	} = useWindows();
+
+	const [autoHide,    setAutoHide]    = useState(() => loadShellPref("autoHide", false));
+	const [showRunning, setShowRunning] = useState(() => loadShellPref("showRunning", true));
+	const [stickyShelf, setStickyShelf] = useState(() => loadShellPref("stickyShelf", false));
+	const [revealed,    setRevealed]    = useState(true);
+	const [pinnedIds,   setPinnedIds]   = useState(() => loadPins());
 	const [contextMenu, setContextMenu] = useState(null);
 	// contextMenu shape: { x, y, type: "app" | "shelf", appId?, isPinned? }
 
-	const shelfRef    = useRef(null);
+	const shelfRef     = useRef(null);
 	const hideTimerRef = useRef(null);
+	const isHoveredRef = useRef(false);
+
+	// React to Settings changes for autoHide / showRunning / stickyShelf.
+	useEffect(() => {
+		function syncPrefs() {
+			setAutoHide(Boolean(loadShellPref("autoHide", false)));
+			setShowRunning(loadShellPref("showRunning", true) !== false);
+			setStickyShelf(Boolean(loadShellPref("stickyShelf", false)));
+		}
+		window.addEventListener("mathlabos-shell", syncPrefs);
+		window.addEventListener("storage", syncPrefs);
+		return () => {
+			window.removeEventListener("mathlabos-shell", syncPrefs);
+			window.removeEventListener("storage", syncPrefs);
+		};
+	}, []);
 
 	// ---- Auto-hide ----------------------------------------------------------
+
+	const effectiveAutoHide = autoHide && !stickyShelf;
 
 	function handleAutoHideChange(v) {
 		setAutoHide(v);
@@ -162,7 +194,7 @@ export default function Shelf({
 	}
 
 	useEffect(() => {
-		if (!autoHide) {
+		if (!effectiveAutoHide) {
 			if (hideTimerRef.current) { clearTimeout(hideTimerRef.current); hideTimerRef.current = null; }
 			setRevealed(true);
 			return;
@@ -173,20 +205,32 @@ export default function Shelf({
 			if (hideTimerRef.current) { clearTimeout(hideTimerRef.current); hideTimerRef.current = null; }
 		}
 
+		function scheduleHide(delay) {
+			clearHideTimer();
+			hideTimerRef.current = setTimeout(() => {
+				if (!isHoveredRef.current) setRevealed(false);
+			}, delay);
+		}
+
 		function onWindowMove(e) {
 			if (e.clientY > window.innerHeight - 8) {
-				clearHideTimer();
 				setRevealed(true);
+				if (!isHoveredRef.current) {
+					scheduleHide(2500);
+				}
 			}
 		}
 
 		const el = shelfRef.current;
 
-		function onShelfEnter() { clearHideTimer(); }
+		function onShelfEnter() {
+			isHoveredRef.current = true;
+			clearHideTimer();
+		}
 
 		function onShelfLeave() {
-			clearHideTimer();
-			hideTimerRef.current = setTimeout(() => setRevealed(false), 2000);
+			isHoveredRef.current = false;
+			scheduleHide(2000);
 		}
 
 		window.addEventListener("mousemove", onWindowMove);
@@ -196,6 +240,7 @@ export default function Shelf({
 		}
 
 		return () => {
+			isHoveredRef.current = false;
 			clearHideTimer();
 			window.removeEventListener("mousemove", onWindowMove);
 			if (el) {
@@ -203,13 +248,7 @@ export default function Shelf({
 				el.removeEventListener("mouseleave", onShelfLeave);
 			}
 		};
-	}, [autoHide]);
-
-	// Apply saved theme on mount
-	useEffect(() => {
-		const saved = loadShellPref("theme", "dark");
-		document.documentElement.setAttribute("data-theme", saved);
-	}, []);
+	}, [effectiveAutoHide]);
 
 	// ---- Pin helpers --------------------------------------------------------
 
@@ -234,22 +273,34 @@ export default function Shelf({
 	const pinnedApps = pinnedIds.map(id => visible.find(a => a.id === id)).filter(Boolean);
 
 	// Open apps that are not in the pin list (deduplicated by appId).
-	const openUnpinnedApps = [...new Set(
-		windows
-			.filter(w => !pinnedIds.includes(w.appId))
-			.map(w => w.appId)
-	)].map(id => visible.find(a => a.id === id)).filter(Boolean);
+	const openUnpinnedApps = showRunning
+		? [...new Set(
+			windows
+				.filter(w => !pinnedIds.includes(w.appId))
+				.map(w => w.appId)
+		)].map(id => visible.find(a => a.id === id)).filter(Boolean)
+		: [];
 
 	// ---- Click helpers ------------------------------------------------------
+
+	const visibleDeskWins = windows.filter(w => !w.minimized && (w.deskId || "desk-1") === activeDeskId);
+	const topVisibleWin = visibleDeskWins.length
+		? [...visibleDeskWins].sort((a, b) => b.z - a.z)[0]
+		: null;
 
 	function handleShelfAppClick(app) {
 		const openWins = windows.filter(w => w.appId === app.id);
 		if (openWins.length === 0) {
 			openApp(app.id);
+			return;
+		}
+		const front = [...openWins].sort((a, b) => b.z - a.z)[0];
+		if (front.minimized) {
+			restoreWindow(front.id);
+		} else if (!topVisibleWin || topVisibleWin.id !== front.id) {
+			focusWindow(front.id);
 		} else {
-			const front = [...openWins].sort((a, b) => b.z - a.z)[0];
-			if (front.minimized) restoreWindow(front.id);
-			else minimizeWindow(front.id);
+			minimizeWindow(front.id);
 		}
 	}
 
@@ -258,9 +309,7 @@ export default function Shelf({
 	}
 
 	function isAppActive(appId) {
-		if (!windows.length) return false;
-		const front = [...windows].sort((a, b) => b.z - a.z)[0];
-		return front.appId === appId;
+		return Boolean(topVisibleWin && topVisibleWin.appId === appId);
 	}
 
 	// ---- Context menu -------------------------------------------------------
@@ -309,8 +358,8 @@ export default function Shelf({
 	if (contextMenu) {
 		if (contextMenu.type === "app") {
 			const { appId, isPinned } = contextMenu;
-			const appWins    = windows.filter(w => w.appId === appId);
-			const hasOpen    = appWins.length > 0;
+			const appWins     = windows.filter(w => w.appId === appId);
+			const hasOpen     = appWins.length > 0;
 			const hasMultiple = appWins.length > 1;
 			menuEl = (
 				<ShelfMenu menu={contextMenu} onClose={closeContextMenu}>
@@ -328,10 +377,14 @@ export default function Shelf({
 			menuEl = (
 				<ShelfMenu menu={contextMenu} onClose={closeContextMenu}>
 					<MenuItem
-						icon="apps"
-						label="Shelf settings"
-						disabled
-						title="Shelf settings (not yet available)"
+						icon="pin"
+						label={autoHide ? "Disable auto-hide" : "Auto-hide shelf"}
+						onClick={() => { handleAutoHideChange(!autoHide); closeContextMenu(); }}
+					/>
+					<MenuItem
+						icon="settings"
+						label="Personalization settings"
+						onClick={() => { openApp("settings", { section: "personalization" }); closeContextMenu(); }}
 					/>
 				</ShelfMenu>
 			);
@@ -342,8 +395,8 @@ export default function Shelf({
 
 	const shelfClasses = [
 		"os-shelf",
-		autoHide ? "os-shelf-autohide" : "",
-		autoHide && !revealed ? "os-shelf-hidden" : "",
+		effectiveAutoHide ? "os-shelf-autohide" : "",
+		effectiveAutoHide && !revealed ? "os-shelf-hidden" : "",
 	].filter(Boolean).join(" ");
 
 	return (
@@ -417,6 +470,8 @@ export default function Shelf({
 				onChangeWallpaper={onChangeWallpaper}
 				autoHide={autoHide}
 				onAutoHideChange={handleAutoHideChange}
+				account={account}
+				onLock={onLock}
 			/>
 
 			{/* Context menu (portal) */}

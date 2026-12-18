@@ -15,7 +15,7 @@ function timeStr(ts) {
 	return new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-export default function ChatSearch({ onClose, channels, currentChannelId }) {
+export default function ChatSearch({ onClose, onJumpToMessage, channels, currentChannelId }) {
 	const [query, setQuery] = useState("");
 	const [channelFilter, setChannelFilter] = useState(currentChannelId || "");
 	const [results, setResults] = useState(null);
@@ -23,17 +23,23 @@ export default function ChatSearch({ onClose, channels, currentChannelId }) {
 	const [error, setError] = useState("");
 	const inputRef = useRef(null);
 	const debounceRef = useRef(null);
+	const reqSeqRef = useRef(0);
 
 	useEffect(() => {
 		inputRef.current?.focus();
+		return () => {
+			if (debounceRef.current) clearTimeout(debounceRef.current);
+		};
 	}, []);
 
 	const doSearch = (q, ch) => {
+		if (debounceRef.current) clearTimeout(debounceRef.current);
 		if (!q.trim() || q.length > 200) {
 			setResults(null);
+			setLoading(false);
 			return;
 		}
-		if (debounceRef.current) clearTimeout(debounceRef.current);
+		const seq = ++reqSeqRef.current;
 		debounceRef.current = setTimeout(async () => {
 			setLoading(true);
 			setError("");
@@ -41,14 +47,16 @@ export default function ChatSearch({ onClose, channels, currentChannelId }) {
 				const params = new URLSearchParams({ q: q.trim(), limit: 50 });
 				if (ch) params.set("channel", ch);
 				const data = await api("GET", `${BASE}/search?${params}`);
+				if (seq !== reqSeqRef.current) return;
 				setResults(data.results || []);
 			} catch (e) {
+				if (seq !== reqSeqRef.current) return;
 				setError(e.message);
 				setResults([]);
 			} finally {
-				setLoading(false);
+				if (seq === reqSeqRef.current) setLoading(false);
 			}
-		}, 400);
+		}, 350);
 	};
 
 	const handleQueryChange = (e) => {
@@ -64,13 +72,11 @@ export default function ChatSearch({ onClose, channels, currentChannelId }) {
 	};
 
 	const jumpToMessage = (msg) => {
-		const el = document.getElementById(`msg-${msg.id}`);
-		if (el) {
-			el.scrollIntoView({ behavior: "smooth", block: "center" });
-			el.style.background = "rgba(88,101,242,0.2)";
-			setTimeout(() => { el.style.background = ""; }, 2000);
+		if (onJumpToMessage) {
+			onJumpToMessage(msg);
+		} else {
+			onClose?.();
 		}
-		onClose?.();
 	};
 
 	return (

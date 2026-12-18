@@ -8,5 +8,12 @@ export default defineConfig({
 	build: {
 		outDir: "../public",
 		emptyOutDir: false,
+		rollupOptions: {
+			output: {
+				manualChunks: {
+					vendor: ["react", "react-dom"],
+				},
+			},
+		},
 	},
 });

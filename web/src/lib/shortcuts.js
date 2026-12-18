@@ -22,6 +22,7 @@ export function defaultShortcuts() {
 
 // Turns a key press into a combo string such as "ctrl+shift+t".
 export function comboFrom(event) {
+	if (!event.key) return "";
 	const parts = [];
 	if (event.ctrlKey || event.metaKey) parts.push("ctrl");
 	if (event.shiftKey) parts.push("shift");

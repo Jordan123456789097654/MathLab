@@ -13,7 +13,7 @@ function statusClass(user, onlineSet) {
 	return user.online ? "online" : "offline";
 }
 
-export default function ChatMembers({ members, onlineUsers, title }) {
+export default function ChatMembers({ members, onlineUsers, title, onSelectUser }) {
 	if (!members || members.length === 0) return null;
 
 	const online = members.filter((m) => onlineUsers ? onlineUsers.has(m.id) : m.online);
@@ -24,7 +24,12 @@ export default function ChatMembers({ members, onlineUsers, title }) {
 		const initials = (user.displayName || user.name || "?")[0]?.toUpperCase() || "?";
 		const color = colorFor(user.name || "?");
 		return (
-			<div className="c2-member-item" key={user.id}>
+			<div
+				className="c2-member-item"
+				key={user.id}
+				onClick={() => onSelectUser?.(user)}
+				title={`Message ${user.displayName || user.name}`}
+			>
 				<div className="c2-member-avatar" style={{ position: "relative" }}>
 					{user.avatarFileId
 						? <img src={fileUrl(user.avatarFileId)} alt="" />

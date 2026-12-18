@@ -1,14 +1,41 @@
-// App launcher: search, recently used row, and 5-per-row app grid.
+// App launcher: search, quick calculator, keyboard navigation, recently used row, and app grid.
 
 import { useEffect, useRef, useState } from "react";
-import { APPS, visibleApps } from "../apps/registry.js";
+import { visibleApps } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
 import { isComingSoon } from "../apps/comingSoon.js";
 import { isKilled } from "../apps/killed.js";
 import { GROUPS as SETTINGS_SECTIONS } from "../apps/SettingsApp.jsx";
 
 const RECENT_KEY = "mathlabos-recent-apps";
+const VISIBILITY_KEY = "mathlabos-app-visibility-v1";
 const MAX_RECENT = 5;
+
+function getHiddenAppIds() {
+	try {
+		const raw = JSON.parse(localStorage.getItem(VISIBILITY_KEY) ?? "{}");
+		if (!raw || typeof raw !== "object") return new Set();
+		return new Set(Object.entries(raw).filter(([, v]) => v === false).map(([k]) => k));
+	} catch {
+		return new Set();
+	}
+}
+
+function evalQuickCalc(query) {
+	const trimmed = query.trim();
+	if (!trimmed.startsWith("=")) return null;
+	const expr = trimmed.slice(1).trim();
+	if (!expr || !/^[0-9+\-*/().%\s^]+$/.test(expr)) return null;
+	try {
+		const normalized = expr.replace(/\^/g, "**");
+		// Safe arithmetic-only evaluation after strict character whitelist.
+		const result = Function(`"use strict"; return (${normalized});`)();
+		if (typeof result === "number" && Number.isFinite(result)) {
+			return String(Math.round(result * 1e10) / 1e10);
+		}
+	} catch {}
+	return null;
+}
 
 function loadRecent() {
 	try {
@@ -25,13 +52,18 @@ function saveRecent(id) {
 	} catch {}
 }
 
-function AppButton({ app, onOpen, small = false }) {
+function AppButton({ app, onOpen, small = false, selected = false }) {
 	const isWord = app.icon && /^[a-zA-Z][a-zA-Z0-9]*$/.test(app.icon);
 	const killed = isKilled(app.id);
 	const locked = killed || isComingSoon(app.id);
 	return (
 		<button
-			className={"os-launcher-app" + (small ? " os-launcher-app-small" : "") + (locked ? " os-launcher-app-locked" : "")}
+			className={
+				"os-launcher-app" +
+				(small ? " os-launcher-app-small" : "") +
+				(locked ? " os-launcher-app-locked" : "") +
+				(selected ? " os-launcher-app-selected" : "")
+			}
 			onClick={() => { if (!locked) onOpen(app.id); }}
 			title={killed ? app.title + " (closed by an administrator)" : locked ? app.title + " (coming soon)" : app.title}
 			aria-disabled={locked || undefined}
@@ -50,10 +82,24 @@ function AppButton({ app, onOpen, small = false }) {
 export default function Launcher({ openApp, onClose }) {
 	const [query, setQuery] = useState("");
 	const [recent, setRecent] = useState(() => loadRecent());
+	const [hiddenIds, setHiddenIds] = useState(() => getHiddenAppIds());
+	const [selectedIdx, setSelectedIdx] = useState(-1);
 	const inputRef = useRef(null);
 
 	useEffect(() => {
 		inputRef.current?.focus();
+	}, []);
+
+	useEffect(() => {
+		function syncVisibility() {
+			setHiddenIds(getHiddenAppIds());
+		}
+		window.addEventListener("mathlabos-app-visibility", syncVisibility);
+		window.addEventListener("storage", syncVisibility);
+		return () => {
+			window.removeEventListener("mathlabos-app-visibility", syncVisibility);
+			window.removeEventListener("storage", syncVisibility);
+		};
 	}, []);
 
 	useEffect(() => {
@@ -64,8 +110,11 @@ export default function Launcher({ openApp, onClose }) {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onClose]);
 
-	const launcherApps = visibleApps().filter(a => a.launcher);
+	const allVisible = visibleApps().filter(a => !hiddenIds.has(a.id));
+	const launcherApps = allVisible.filter(a => a.launcher);
 	const q = query.trim().toLowerCase();
+	const calcResult = evalQuickCalc(query);
+
 	const filtered = q
 		? launcherApps.filter(a => a.title.toLowerCase().includes(q))
 		: launcherApps;
@@ -76,14 +125,56 @@ export default function Launcher({ openApp, onClose }) {
 		: [];
 
 	const recentApps = recent
-		.map(id => visibleApps().find(a => a.id === id))
+		.map(id => allVisible.find(a => a.id === id))
 		.filter(Boolean);
+
+	// Combined navigable targets when searching or arrowing through results.
+	const navTargets = [
+		...filtered
+			.filter(a => !isKilled(a.id) && !isComingSoon(a.id))
+			.map(a => ({ type: "app", id: a.id })),
+		...settingMatches.map(s => ({ type: "setting", id: s.id })),
+	];
+
+	useEffect(() => {
+		setSelectedIdx(q && navTargets.length > 0 ? 0 : -1);
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [query]);
 
 	function handleOpen(id) {
 		saveRecent(id);
 		setRecent(loadRecent());
 		openApp(id);
 	}
+
+	function activateTarget(target) {
+		if (!target) return;
+		if (target.type === "app") {
+			handleOpen(target.id);
+		} else {
+			openApp("settings", { section: target.id });
+			onClose?.();
+		}
+	}
+
+	function onSearchKeyDown(e) {
+		if (e.key === "ArrowDown") {
+			if (navTargets.length === 0) return;
+			e.preventDefault();
+			setSelectedIdx(i => (i + 1) % navTargets.length);
+		} else if (e.key === "ArrowUp") {
+			if (navTargets.length === 0) return;
+			e.preventDefault();
+			setSelectedIdx(i => (i <= 0 ? navTargets.length - 1 : i - 1));
+		} else if (e.key === "Enter") {
+			if (navTargets.length === 0) return;
+			e.preventDefault();
+			const idx = selectedIdx >= 0 && selectedIdx < navTargets.length ? selectedIdx : 0;
+			activateTarget(navTargets[idx]);
+		}
+	}
+
+	const activeTarget = selectedIdx >= 0 ? navTargets[selectedIdx] : null;
 
 	return (
 		<div className="os-launcher" role="dialog" aria-label="App launcher">
@@ -95,9 +186,10 @@ export default function Launcher({ openApp, onClose }) {
 						ref={inputRef}
 						type="text"
 						className="os-launcher-search"
-						placeholder="Search apps…"
+						placeholder="Search apps, settings, or = 2+2…"
 						value={query}
 						onChange={e => setQuery(e.target.value)}
+						onKeyDown={onSearchKeyDown}
 						autoComplete="off"
 						spellCheck={false}
 					/>
@@ -107,6 +199,13 @@ export default function Launcher({ openApp, onClose }) {
 						</button>
 					)}
 				</div>
+
+				{calcResult !== null && (
+					<div className="os-launcher-calc" role="status" aria-label="Quick calculation">
+						<span className="os-launcher-calc-label">Calculator</span>
+						<span className="os-launcher-calc-val">= {calcResult}</span>
+					</div>
+				)}
 
 				{!q && recentApps.length > 0 && (
 					<section className="os-launcher-section">
@@ -119,18 +218,25 @@ export default function Launcher({ openApp, onClose }) {
 					</section>
 				)}
 
-				<section className="os-launcher-section">
-					{!q && <h3 className="os-launcher-section-title">All apps</h3>}
-					{filtered.length === 0 ? (
-						<p className="os-launcher-empty">No apps match "{query}"</p>
-					) : (
-						<div className="os-launcher-grid">
-							{filtered.map(app => (
-								<AppButton key={app.id} app={app} onOpen={handleOpen} />
-							))}
-						</div>
-					)}
-				</section>
+				{(filtered.length > 0 || (settingMatches.length === 0 && calcResult === null)) && (
+					<section className="os-launcher-section">
+						{!q && <h3 className="os-launcher-section-title">All apps</h3>}
+						{filtered.length === 0 ? (
+							<p className="os-launcher-empty">No apps match "{query}"</p>
+						) : (
+							<div className="os-launcher-grid">
+								{filtered.map(app => (
+									<AppButton
+										key={app.id}
+										app={app}
+										onOpen={handleOpen}
+										selected={activeTarget?.type === "app" && activeTarget.id === app.id}
+									/>
+								))}
+							</div>
+						)}
+					</section>
+				)}
 
 				{settingMatches.length > 0 && (
 					<section className="os-launcher-section">
@@ -139,7 +245,10 @@ export default function Launcher({ openApp, onClose }) {
 							{settingMatches.map(s => (
 								<button
 									key={s.id}
-									className="os-launcher-setting"
+									className={
+										"os-launcher-setting" +
+										(activeTarget?.type === "setting" && activeTarget.id === s.id ? " active" : "")
+									}
 									onClick={() => { openApp("settings", { section: s.id }); onClose?.(); }}
 								>
 									{s.label}

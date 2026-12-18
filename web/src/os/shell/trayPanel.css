@@ -474,18 +474,6 @@
 }
 
 /* =========================================================================
-   Night light & High contrast classes (applied to html element)
-   ========================================================================= */
-
-html.os-night-light .os-root {
-	filter: sepia(0.25) saturate(1.1) brightness(0.9) hue-rotate(-8deg);
-}
-
-html.os-high-contrast .os-root {
-	filter: contrast(1.4) saturate(0.7);
-}
-
-/* =========================================================================
    Reduced motion + low-perf
    ========================================================================= */
 

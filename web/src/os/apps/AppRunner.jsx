@@ -9,6 +9,12 @@ const INSTALLED_KEY = "mathlabos-installed-v1";
 const APP_DATA_PREFIX = "mathlabos-appdata-";
 const MAX_MSG_SIZE = 10 * 1024;		// 10 KB
 const MAX_STORE_SIZE = 200 * 1024;	// 200 KB
+const MAX_PICK_SIZE = 10 * 1024 * 1024;	// 10 MB
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isValidStorageKey(key) {
+	return typeof key === "string" && key.length > 0 && !FORBIDDEN_KEYS.has(key);
+}
 
 const ALLOWED_TYPES = new Set([
 	"storage.get",
@@ -301,11 +307,19 @@ function handleCall(iframe, msg, appId, manifest) {
 	const perms = Array.isArray(manifest?.permissions) ? manifest.permissions : [];
 
 	if (type === "storage.get") {
+		if (!isValidStorageKey(data?.key)) {
+			sendReply(iframe, id, null, "Invalid storage key");
+			return;
+		}
 		const store = readAppData(appId);
 		const val = Object.prototype.hasOwnProperty.call(store, data.key) ? store[data.key] : null;
 		sendReply(iframe, id, val, null);
 
 	} else if (type === "storage.set") {
+		if (!isValidStorageKey(data?.key)) {
+			sendReply(iframe, id, null, "Invalid storage key");
+			return;
+		}
 		const store = readAppData(appId);
 		store[data.key] = data.value;
 		const serialized = JSON.stringify(store);
@@ -318,6 +332,10 @@ function handleCall(iframe, msg, appId, manifest) {
 		sendReply(iframe, id, true, null);
 
 	} else if (type === "storage.remove") {
+		if (!isValidStorageKey(data?.key)) {
+			sendReply(iframe, id, null, "Invalid storage key");
+			return;
+		}
 		const store = readAppData(appId);
 		delete store[data.key];
 		writeAppData(appId, store);
@@ -331,9 +349,16 @@ function handleCall(iframe, msg, appId, manifest) {
 		}
 		const input = document.createElement("input");
 		input.type = "file";
+		input.addEventListener("cancel", () => {
+			sendReply(iframe, id, null, "Cancelled");
+		});
 		input.onchange = () => {
 			const file = input.files?.[0];
 			if (!file) { sendReply(iframe, id, null, "No file selected"); return; }
+			if (file.size > MAX_PICK_SIZE) {
+				sendReply(iframe, id, null, "File too large (max 10 MB)");
+				return;
+			}
 			const reader = new FileReader();
 			reader.onload = (e) => {
 				sendReply(iframe, id, {
@@ -416,9 +441,11 @@ export default function AppRunner({ appId, windowId }) {
 			return;
 		}
 		let cancelled = false;
-		loadAppDataFromAccount(appId);
-		api("GET", `/api/store/apps/${encodeURIComponent(appId)}/package/${encodeURIComponent(record.version)}`)
-			.then((pkg) => {
+		Promise.all([
+			loadAppDataFromAccount(appId),
+			api("GET", `/api/store/apps/${encodeURIComponent(appId)}/package/${encodeURIComponent(record.version)}`),
+		])
+			.then(([, pkg]) => {
 				if (cancelled) return;
 				if (pkg && pkg.format === "mathlabos-app-2") {
 					manifestRef.current = { name: record.name, permissions: pkg.permissions || [] };
@@ -491,7 +518,7 @@ export default function AppRunner({ appId, windowId }) {
 				ref={iframeRef}
 				className="os-runner-frame"
 				sandbox="allow-scripts"
-				srcdoc={srcdoc}
+				srcDoc={srcdoc}
 				title="App"
 			/>
 		</div>

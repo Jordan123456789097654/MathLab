@@ -285,9 +285,9 @@
    tray panels slide up, and toasts slide in from the right. */
 
 @keyframes os-launch-in {
-	from { opacity: 0; transform: translateY(24px) scale(0.96); }
-	60%  { opacity: 1; transform: translateY(-4px) scale(1.01); }
-	to   { opacity: 1; transform: none; }
+	from { opacity: 0; transform: translateX(-50%) translateY(24px) scale(0.96); }
+	60%  { opacity: 1; transform: translateX(-50%) translateY(-4px) scale(1.01); }
+	to   { opacity: 1; transform: translateX(-50%); }
 }
 
 @keyframes os-tile-in {
@@ -356,6 +356,12 @@ html.os-magnifier .os-root {
 
 /* ── Responsive ──────────────────────────────────────────────────────
    Narrow viewports: fewer launcher columns, tighter shelf.         */
+@media (max-width: 800px) {
+	.os-launcher-grid {
+		grid-template-columns: repeat(5, 1fr);
+	}
+}
+
 @media (max-width: 600px) {
 	.os-launcher-panel {
 		width: calc(100vw - 16px);
@@ -371,10 +377,167 @@ html.os-magnifier .os-root {
 	}
 }
 
-@media (max-width: 800px) {
-	.os-launcher-grid {
-		grid-template-columns: repeat(5, 1fr);
-	}
+/* ── Composed root display filters (brightness + night light + contrast) ── */
+:root {
+	--os-night-filter: opacity(1);
+	--os-contrast-filter: opacity(1);
+}
+
+.os-root {
+	filter: brightness(var(--os-brightness, 1)) var(--os-night-filter, opacity(1)) var(--os-contrast-filter, opacity(1));
+}
+
+/* ── Launcher quick calculator & keyboard selection ────────────────── */
+.os-launcher-calc {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 12px 16px;
+	border-radius: 14px;
+	background: var(--os-accent-bg);
+	border: 1px solid var(--os-accent-border, var(--os-accent));
+	color: var(--os-text);
+}
+
+.os-launcher-calc-label {
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--os-accent);
+}
+
+.os-launcher-calc-val {
+	font-size: 18px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.os-launcher-app-selected {
+	background: var(--os-accent-bg) !important;
+	outline: 2px solid var(--os-accent);
+	outline-offset: -2px;
+}
+
+.os-launcher-setting.active {
+	border-color: var(--os-accent);
+	background: var(--os-accent-bg);
+	color: var(--os-accent);
+}
+
+/* ── ChromeOS Boot & Lock polish ───────────────────────────────────── */
+.os-boot {
+	cursor: pointer;
+}
+
+.os-boot-chrome-glow {
+	position: absolute;
+	width: 320px;
+	height: 320px;
+	border-radius: 50%;
+	background: radial-gradient(circle, rgba(138, 180, 248, 0.16) 0%, transparent 70%);
+	filter: blur(28px);
+	pointer-events: none;
+	animation: os-boot-pulse 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes os-boot-pulse {
+	from { transform: scale(0.92); opacity: 0.65; }
+	to   { transform: scale(1.08); opacity: 1; }
+}
+
+.os-boot-hint {
+	font-size: 12px;
+	color: rgba(232, 234, 237, 0.48);
+	letter-spacing: 0.02em;
+	user-select: none;
+}
+
+.os-lock {
+	background: radial-gradient(ellipse at 50% 35%, rgba(26, 35, 62, 0.88) 0%, rgba(10, 12, 18, 0.94) 100%);
+	backdrop-filter: blur(24px);
+	-webkit-backdrop-filter: blur(24px);
+}
+
+.os-lock-card {
+	backdrop-filter: blur(24px);
+	-webkit-backdrop-filter: blur(24px);
+}
+
+/* ── ChromeOS Light Theme Material You Glassmorphism ───────────────── */
+[data-theme="light"] .os-shelf {
+	background: rgba(241, 243, 244, 0.86);
+	box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.08);
+}
+
+[data-theme="light"] .os-shelf-launcher:hover,
+[data-theme="light"] .os-shelf-app:hover,
+[data-theme="light"] .os-shelf-btn:hover {
+	background: rgba(0, 0, 0, 0.07);
+}
+
+[data-theme="light"] .os-shelf-app.os-shelf-app-active {
+	background: rgba(26, 115, 232, 0.14);
+}
+
+[data-theme="light"] .os-shelf-app-dot {
+	background: rgba(32, 33, 36, 0.78);
+}
+
+[data-theme="light"] .os-shelf-sep {
+	background: rgba(0, 0, 0, 0.12);
+}
+
+[data-theme="light"] .os-tray {
+	background: rgba(0, 0, 0, 0.05);
+	border-color: rgba(0, 0, 0, 0.08);
+}
+
+[data-theme="light"] .os-launcher-panel {
+	background: rgba(255, 255, 255, 0.92);
+	box-shadow: 0 24px 64px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.07);
+}
+
+[data-theme="light"] .os-launcher-search-row {
+	background: rgba(0, 0, 0, 0.05);
+	border-color: rgba(0, 0, 0, 0.10);
+}
+
+[data-theme="light"] .os-launcher-app-icon {
+	background: rgba(0, 0, 0, 0.05);
+}
+
+[data-theme="light"] .os-overview-topbar {
+	background: rgba(255, 255, 255, 0.88);
+	border-color: rgba(0, 0, 0, 0.10);
+}
+
+[data-theme="light"] .os-overview-desk-pill {
+	background: rgba(0, 0, 0, 0.05);
+	border-color: rgba(0, 0, 0, 0.10);
+}
+
+[data-theme="light"] .os-overview-filter {
+	background: rgba(0, 0, 0, 0.05);
+	border-color: rgba(0, 0, 0, 0.12);
+}
+
+[data-theme="light"] .os-overview-desk-add {
+	border-color: rgba(0, 0, 0, 0.22);
+}
+
+[data-theme="light"] .os-window {
+	box-shadow:
+		0 2px 6px rgba(0, 0, 0, 0.08),
+		0 10px 28px rgba(0, 0, 0, 0.12),
+		0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="light"] .os-window--focused {
+	box-shadow:
+		0 4px 12px rgba(0, 0, 0, 0.12),
+		0 20px 56px rgba(0, 0, 0, 0.18),
+		0 0 0 1px rgba(0, 0, 0, 0.10);
 }
 
 /* ── Reduced motion: disable new transitions too ─────────────────── */

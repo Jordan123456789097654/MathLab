@@ -29,9 +29,21 @@ export function addLog(entry) {
 	if (errorLog.length > MAX_LOG_ENTRIES) errorLog.length = MAX_LOG_ENTRIES;
 }
 
-// Per-admin enabled state: set of admin email/username strings.
-// Cleared automatically on server restart (this module is re-required fresh).
-const enabledAdmins = new Set();
+// Per-session enabled state: map of session key -> expiry timestamp (30 min idle TTL).
+// Cleared automatically on server restart or logout.
+const enabledSessions = new Map();
+const ENABLE_TTL_MS = 30 * 60 * 1000;
+
+function isEnabledFor(session) {
+	const key = session.key || session.email;
+	const exp = enabledSessions.get(key);
+	if (!exp || exp < Date.now()) {
+		enabledSessions.delete(key);
+		return false;
+	}
+	enabledSessions.set(key, Date.now() + ENABLE_TTL_MS);
+	return true;
+}
 
 // Script allowlist: name -> fixed internal function. No shell, no exec.
 const SCRIPT_ALLOWLIST = {
@@ -102,18 +114,18 @@ export function createAdminTerminal(ctx) {
 		return session;
 	}
 
-	function handle(req, res, pathname, body) {
+	async function handle(req, res, pathname, body) {
 		if (!pathname.startsWith(ROUTE_PREFIX)) return false;
 
 		const sub = pathname.slice(ROUTE_PREFIX.length); // "/enable", "/disable", "/run", "/status"
 		const method = req.method;
 
 		// ── GET /api/admin/terminal/status ──────────────────────────────────
-		// Returns whether the terminal is currently enabled for this admin.
+		// Returns whether the terminal is currently enabled for this admin session.
 		if (method === "GET" && sub === "/status") {
 			const session = requireAdmin(req, res);
 			if (!session) return true;
-			sendJson(res, 200, { enabled: enabledAdmins.has(session.email) });
+			sendJson(res, 200, { enabled: isEnabledFor(session) });
 			return true;
 		}
 
@@ -126,7 +138,7 @@ export function createAdminTerminal(ctx) {
 				sendJson(res, 400, { error: "Send { \"confirm\": \"ENABLE\" } to enable the terminal." });
 				return true;
 			}
-			enabledAdmins.add(session.email);
+			enabledSessions.set(session.key || session.email, Date.now() + ENABLE_TTL_MS);
 			sendJson(res, 200, { enabled: true });
 			return true;
 		}
@@ -135,7 +147,7 @@ export function createAdminTerminal(ctx) {
 		if (method === "POST" && sub === "/disable") {
 			const session = requireAdmin(req, res);
 			if (!session) return true;
-			enabledAdmins.delete(session.email);
+			enabledSessions.delete(session.key || session.email);
 			sendJson(res, 200, { enabled: false });
 			return true;
 		}
@@ -147,8 +159,8 @@ export function createAdminTerminal(ctx) {
 			const session = requireAdmin(req, res);
 			if (!session) return true;
 
-			// Terminal must be explicitly enabled for this admin.
-			if (!enabledAdmins.has(session.email)) {
+			// Terminal must be explicitly enabled for this admin session.
+			if (!isEnabledFor(session)) {
 				sendJson(res, 403, { error: "Terminal is disabled. POST /api/admin/terminal/enable first." });
 				return true;
 			}
@@ -164,7 +176,7 @@ export function createAdminTerminal(ctx) {
 				return true;
 			}
 
-			// Parse command name and optional single argument.
+			// Parse command name and optional argument.
 			// Reject any body longer than 256 characters to prevent abuse.
 			if (body.command.length > 256) {
 				sendJson(res, 400, { error: "Command string too long." });
@@ -172,9 +184,9 @@ export function createAdminTerminal(ctx) {
 			}
 
 			const raw = body.command.trim();
-			const spaceIdx = raw.indexOf(" ");
-			const cmdName = spaceIdx === -1 ? raw : raw.slice(0, spaceIdx);
-			const arg = spaceIdx === -1 ? "" : raw.slice(spaceIdx + 1).trim();
+			const match = raw.match(/^(\S+)(?:\s+([\s\S]*))?$/);
+			const cmdName = match ? match[1] : "";
+			const arg = match && match[2] ? match[2].trim() : "";
 
 			// Validate command name against the fixed table.
 			const ALLOWED_COMMANDS = ["status", "logs", "restart", "run", "ban", "unban", ...COMMAND_NAMES];
@@ -186,7 +198,7 @@ export function createAdminTerminal(ctx) {
 			}
 
 			// Audit: record admin name and command name only — NOT the output, NOT arguments beyond script name.
-			const auditTarget = cmdName === "run" && arg ? `script=${arg}` : (cmdName === "ban" || cmdName === "unban") ? `account=${arg.split(" ")[0]}` : "";
+			const auditTarget = cmdName === "run" && arg ? `script=${arg}` : (cmdName === "ban" || cmdName === "unban") ? `account=${arg.split(/\s+/)[0]}` : "";
 			audit(session.email, `admin-terminal:${cmdName}`, auditTarget);
 
 			// Execute the command.
@@ -201,7 +213,9 @@ export function createAdminTerminal(ctx) {
 			}
 
 			if (cmdName === "restart") {
-				// Send the response first, then exit after a short delay so the response is flushed.
+				// Flush pending DB writes (including audit) before exiting.
+				await saveDb();
+				if (typeof ctx.flushStore === "function") await ctx.flushStore().catch(() => {});
 				sendJson(res, 200, { output: "Server is restarting…" });
 				setTimeout(() => process.exit(1), 200);
 				return true;
@@ -236,10 +250,8 @@ export function createAdminTerminal(ctx) {
 
 			if (COMMAND_NAMES.includes(cmdName)) {
 				try {
-					commands.run(cmdName, arg, session.email).then(
-							(output) => sendJson(res, 200, { output }),
-							(err) => sendJson(res, 400, { error: err.message }),
-						);
+					const output = await commands.run(cmdName, arg, session.email);
+					sendJson(res, 200, { output });
 				} catch (err) {
 					sendJson(res, 400, { error: err.message });
 				}

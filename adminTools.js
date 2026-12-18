@@ -37,6 +37,9 @@ const NOTICE_MAX = 100;
 const APPID_MAX = 60;
 
 // Reject names that contain path-traversal or control characters.
+function safeDecode(v) {
+	try { return decodeURIComponent(v); } catch { return ""; }
+}
 function badName(v) {
 	if (typeof v !== "string" || v.length === 0 || v.length > 100) return true;
 	if (v.includes("..") || v.includes("/") || v.includes("\\") || v.includes(":")) return true;
@@ -194,7 +197,7 @@ export function createAdminTools(ctx) {
 		// Every action needs a reason, is written to the access log, and tells the user.
 		const actionMatch = pathname.match(/^\/api\/admin\/os\/users\/([^/]+)\/action$/);
 		if (method === "POST" && actionMatch) {
-			const target = decodeURIComponent(actionMatch[1]).toLowerCase();
+			const target = safeDecode(actionMatch[1]).toLowerCase();
 			if (badName(target)) return sendJson(res, 400, { error: "Bad username." });
 			const user = db.users[target];
 			if (!user) return sendJson(res, 404, { error: "No such user." });
@@ -204,21 +207,18 @@ export function createAdminTools(ctx) {
 			const action = body?.action;
 			const ACTIONS = ["suspend", "unsuspend", "ban", "unban", "sign-out", "reset-password", "make-mod", "remove-mod", "delete"];
 			if (!ACTIONS.includes(action)) return sendJson(res, 400, { error: "Unknown action." });
-			// Other administrators are never changed from here.
-			if (isAdminAccount(target) && action !== "reset-password") {
-				return sendJson(res, 400, { error: "Administrator accounts cannot be changed from here." });
-			}
-			if (isAdminAccount(target) && target === session.email && action === "reset-password") {
-				return sendJson(res, 400, { error: "Reset your own password from Settings → Accounts." });
+			// Administrator accounts are never modified from here (including password resets).
+			if (isAdminAccount(target)) {
+				return sendJson(res, 403, { error: "Administrator accounts cannot be changed from here." });
 			}
 			const dropSessions = () => {
 				for (const [key, s] of Object.entries(db.sessions)) if (s.email === target) delete db.sessions[key];
+				try { ctx.disconnectUser?.(target); } catch {}
 			};
 			let result = {};
 			if (action === "delete") {
-				writeAccess(session.email, target, action, reason.trim());
 				ctx.deleteAccount(target);
-				saveDb();
+				writeAccess(session.email, target, action, reason.trim());
 				return sendJson(res, 200, { ok: true });
 			}
 			if (action === "suspend") { user.suspended = true; dropSessions(); }
@@ -233,7 +233,6 @@ export function createAdminTools(ctx) {
 				dropSessions();
 			}
 			writeAccess(session.email, target, action, reason.trim());
-			saveDb();
 			return sendJson(res, 200, { ok: true, ...result });
 		}
 
@@ -250,8 +249,8 @@ export function createAdminTools(ctx) {
 		// ── DELETE /api/admin/os/users/:name/files/:id ───────────────────────────
 		const delFile = pathname.match(/^\/api\/admin\/os\/users\/([^/]+)\/files\/([^/]+)$/);
 		if (method === "DELETE" && delFile) {
-			const targetName = decodeURIComponent(delFile[1]);
-			const fileId = decodeURIComponent(delFile[2]);
+			const targetName = safeDecode(delFile[1]).toLowerCase();
+			const fileId = safeDecode(delFile[2]);
 			if (badName(targetName) || badName(fileId)) return sendJson(res, 400, { error: "Invalid name." });
 			const reasonErr = validateReason(body?.reason);
 			if (reasonErr) return sendJson(res, 400, { error: reasonErr });
@@ -268,8 +267,9 @@ export function createAdminTools(ctx) {
 		// ── PUT /api/admin/os/users/:name/limit ──────────────────────────────────
 		const setLimit = pathname.match(/^\/api\/admin\/os\/users\/([^/]+)\/limit$/);
 		if (method === "PUT" && setLimit) {
-			const targetName = decodeURIComponent(setLimit[1]);
+			const targetName = safeDecode(setLimit[1]).toLowerCase();
 			if (badName(targetName)) return sendJson(res, 400, { error: "Invalid name." });
+			if (!db.users[targetName]) return sendJson(res, 404, { error: "User not found." });
 			const reasonErr = validateReason(body?.reason);
 			if (reasonErr) return sendJson(res, 400, { error: reasonErr });
 			const bytes = Number(body?.bytes);
@@ -286,7 +286,7 @@ export function createAdminTools(ctx) {
 		// Read-only view: file names and sizes only, never contents.
 		const openAccount = pathname.match(/^\/api\/admin\/os\/users\/([^/]+)\/open$/);
 		if (method === "POST" && openAccount) {
-			const targetName = decodeURIComponent(openAccount[1]);
+			const targetName = safeDecode(openAccount[1]).toLowerCase();
 			if (badName(targetName)) return sendJson(res, 400, { error: "Invalid name." });
 			const reasonErr = validateReason(body?.reason);
 			if (reasonErr) return sendJson(res, 400, { error: reasonErr });
@@ -309,13 +309,15 @@ export function createAdminTools(ctx) {
 		// ── POST /api/admin/os/apps/:appId/kill ──────────────────────────────────
 		const killApp = pathname.match(/^\/api\/admin\/os\/apps\/([^/]+)\/kill$/);
 		if (method === "POST" && killApp) {
-			const appId = decodeURIComponent(killApp[1]);
+			const appId = safeDecode(killApp[1]);
 			if (badAppId(appId)) return sendJson(res, 400, { error: "Invalid app id." });
 			const reasonErr = validateReason(body?.reason);
 			if (reasonErr) return sendJson(res, 400, { error: reasonErr });
 			const d = data();
 			const id = crypto.randomBytes(8).toString("hex");
+			d.killList = d.killList.filter((k) => k.appId !== appId);
 			d.killList.push({ id, appId, reason: body.reason.trim(), killedBy: session.email, at: Date.now() });
+			if (d.killList.length > 200) d.killList.splice(0, d.killList.length - 200);
 			writeAccess(session.email, "(system)", `kill-app:${appId}`, body.reason.trim());
 			return sendJson(res, 200, { ok: true });
 		}

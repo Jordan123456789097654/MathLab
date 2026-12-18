@@ -186,23 +186,31 @@ function QuickSettings({
 	account, openApp, onLock,
 	online, battery, now,
 }) {
+	const { dnd, toggleDnd: setNotificationsDnd } = useNotifications();
 	const [volume, setVolume] = useState(() => Number(loadShellPref("volume", 80)));
 	const [brightness, setBrightness] = useState(() => Number(loadShellPref("brightness", 100)));
-	const [dnd, setDnd] = useState(() => Boolean(loadShellPref("dnd", false)));
 	const [nightLight, setNightLight] = useState(() => Boolean(loadShellPref("nightLight", false)));
 	const [highContrast, setHighContrast] = useState(() => Boolean(loadShellPref("highContrast", false)));
 	const [powerMenuOpen, setPowerMenuOpen] = useState(false);
 	const powerBtnRef = useRef(null);
 	const powerMenuRef = useRef(null);
 
-	// Apply night light class on the HTML root
+	// Apply night light class & CSS filter variable on the HTML root
 	useEffect(() => {
 		document.documentElement.classList.toggle("os-night-light", nightLight);
+		document.documentElement.style.setProperty(
+			"--os-night-filter",
+			nightLight ? "sepia(0.25) saturate(1.1) brightness(0.9) hue-rotate(-8deg)" : "opacity(1)"
+		);
 	}, [nightLight]);
 
-	// Apply high contrast class on the HTML root
+	// Apply high contrast class & CSS filter variable on the HTML root
 	useEffect(() => {
 		document.documentElement.classList.toggle("os-high-contrast", highContrast);
+		document.documentElement.style.setProperty(
+			"--os-contrast-filter",
+			highContrast ? "contrast(1.4) saturate(0.7)" : "opacity(1)"
+		);
 	}, [highContrast]);
 
 	// Close power menu on outside click
@@ -233,9 +241,7 @@ function QuickSettings({
 	}
 
 	function toggleDnd() {
-		const v = !dnd;
-		setDnd(v);
-		saveShellPref("dnd", v);
+		setNotificationsDnd(!dnd);
 	}
 
 	const [magnifier, setMagnifier] = useState(() => Boolean(loadShellPref("magnifier", false)));
@@ -506,15 +512,22 @@ export default function Tray({
 		window.mathlabosVolume = vol / 100;
 		const bright = Number(loadShellPref("brightness", 100));
 		document.documentElement.style.setProperty("--os-brightness", (bright / 100).toFixed(2));
-		if (loadShellPref("nightLight", false)) {
-			document.documentElement.classList.add("os-night-light");
-		}
-		if (loadShellPref("highContrast", false)) {
-			document.documentElement.classList.add("os-high-contrast");
-		}
+		const nl = Boolean(loadShellPref("nightLight", false));
+		document.documentElement.classList.toggle("os-night-light", nl);
+		document.documentElement.style.setProperty(
+			"--os-night-filter",
+			nl ? "sepia(0.25) saturate(1.1) brightness(0.9) hue-rotate(-8deg)" : "opacity(1)"
+		);
+		const hc = Boolean(loadShellPref("highContrast", false));
+		document.documentElement.classList.toggle("os-high-contrast", hc);
+		document.documentElement.style.setProperty(
+			"--os-contrast-filter",
+			hc ? "contrast(1.4) saturate(0.7)" : "opacity(1)"
+		);
+		document.documentElement.classList.toggle("os-magnifier", Boolean(loadShellPref("magnifier", false)));
 	}, []);
 
-	// Close panels on outside click
+	// Close panels on outside click or Escape key
 	useEffect(() => {
 		if (!notifOpen && !qsOpen && !calOpen) return;
 		function onDown(e) {
@@ -524,8 +537,19 @@ export default function Tray({
 				setCalOpen(false);
 			}
 		}
+		function onKey(e) {
+			if (e.key === "Escape") {
+				setNotifOpen(false);
+				setQsOpen(false);
+				setCalOpen(false);
+			}
+		}
 		document.addEventListener("mousedown", onDown);
-		return () => document.removeEventListener("mousedown", onDown);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onDown);
+			document.removeEventListener("keydown", onKey);
+		};
 	}, [notifOpen, qsOpen, calOpen]);
 
 	const timeStr = formatClockTime(now);

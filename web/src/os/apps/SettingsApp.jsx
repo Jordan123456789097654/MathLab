@@ -55,6 +55,38 @@ function accentColor(id) {
 	return ACCENT_OPTIONS.find(a => a.id === id)?.color ?? ACCENT_OPTIONS[0].color;
 }
 
+function applyThemePref(val) {
+	writeJson("mathlabos-theme-v1", val);
+	const root = document.documentElement;
+	const osRoot = document.querySelector(".os-root");
+	if (val === "light" || val === "dark") {
+		root.setAttribute("data-theme", val);
+		if (osRoot) osRoot.setAttribute("data-theme", val);
+	} else {
+		root.removeAttribute("data-theme");
+		if (osRoot) {
+			const sysDark = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+			osRoot.setAttribute("data-theme", sysDark ? "dark" : "light");
+		}
+	}
+	window.dispatchEvent(new CustomEvent("mathlabos-theme", { detail: val }));
+}
+
+function applyAccentPref(id) {
+	writeShell({ accent: id });
+	const col = accentColor(id);
+	document.documentElement.style.setProperty("--os-accent", col);
+	const osRoot = document.querySelector(".os-root");
+	if (osRoot) osRoot.style.setProperty("--os-accent", col);
+	window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { accent: id } }));
+}
+
+function applyBrightnessPref(v) {
+	writeShell({ brightness: v });
+	document.documentElement.style.setProperty("--os-brightness", (v / 100).toFixed(2));
+	window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { brightness: v } }));
+}
+
 // ── wallpapers — derived from Desktop.jsx so there is one source of truth ──
 const WALLPAPERS = WALLPAPER_NAMES;
 
@@ -211,23 +243,26 @@ function DeviceSection() {
 	const [battery, setBattery]   = useState(null);
 	const [storage, setStorage]   = useState(null);
 	const [perfMode, setPerfModeState] = useState(() => getPerfMode());
-	const [brightness, setBrightness] = useState(80);
+	const [brightness, setBrightness] = useState(() => readShell().brightness ?? 80);
 	const [trashConfirm, setTrashConfirm] = useState(false);
 	const [trashMsg, setTrashMsg] = useState(null);
 
 	useEffect(() => {
 		let alive = true;
+		let batRef = null;
+		let updateFn = null;
 
 		if (navigator.getBattery) {
 			navigator.getBattery().then(bat => {
 				if (!alive) return;
-				function update() {
+				batRef = bat;
+				updateFn = () => {
 					if (alive) setBattery({ level: bat.level, charging: bat.charging });
-				}
-				update();
-				bat.addEventListener("levelchange", update);
-				bat.addEventListener("chargingchange", update);
-			});
+				};
+				updateFn();
+				bat.addEventListener("levelchange", updateFn);
+				bat.addEventListener("chargingchange", updateFn);
+			}).catch(() => {});
 		}
 
 		fetch("/api/files/usage")
@@ -235,7 +270,13 @@ function DeviceSection() {
 			.then(data => { if (alive && data) setStorage(data); })
 			.catch(() => {});
 
-		return () => { alive = false; };
+		return () => {
+			alive = false;
+			if (batRef && updateFn) {
+				batRef.removeEventListener("levelchange", updateFn);
+				batRef.removeEventListener("chargingchange", updateFn);
+			}
+		};
 	}, []);
 
 	useEffect(() => {
@@ -292,7 +333,11 @@ function DeviceSection() {
 							max={100}
 							step={5}
 							value={brightness}
-							onChange={e => setBrightness(Number(e.target.value))}
+							onChange={e => {
+								const v = Number(e.target.value);
+								setBrightness(v);
+								applyBrightnessPref(v);
+							}}
 							aria-label="Brightness"
 						/>
 					}
@@ -398,19 +443,12 @@ function PersonalizationSection() {
 
 	function handleTheme(val) {
 		setTheme(val);
-		writeJson("mathlabos-theme-v1", val);
-		window.dispatchEvent(new CustomEvent("mathlabos-theme", { detail: val }));
-		const root = document.documentElement;
-		if (val === "light") root.setAttribute("data-theme", "light");
-		else if (val === "dark") root.setAttribute("data-theme", "dark");
-		else root.removeAttribute("data-theme");
+		applyThemePref(val);
 	}
 
 	function handleAccent(id) {
 		setAccent(id);
-		writeShell({ accent: id });
-		document.documentElement.style.setProperty("--os-accent", accentColor(id));
-		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { accent: id } }));
+		applyAccentPref(id);
 	}
 
 	function handleShowSeconds(val) {
@@ -520,7 +558,7 @@ function PersonalizationSection() {
 					label="Date format"
 					description="How dates are written in the tray and the clock"
 					control={
-						<select id="clock-date-format" className="os-settings-select" value={dateFmtPref} onChange={(e) => handleDateFmtPref(e.target.value)}>
+						<select id="clock-date-format" className="os-sselect" value={dateFmtPref} onChange={(e) => handleDateFmtPref(e.target.value)}>
 							<option value="browser">Browser default</option>
 							<option value="dmy">Day/month/year</option>
 							<option value="mdy">Month/day/year</option>
@@ -775,7 +813,7 @@ function PrivacySection() {
 		const toRemove = [];
 		for (let i = 0; i < localStorage.length; i++) {
 			const k = localStorage.key(i);
-			if (k && k.startsWith("mathlabos-")) toRemove.push(k);
+			if (k && k.startsWith("mathlabos-") && k !== "mathlabos-account-v1") toRemove.push(k);
 		}
 		toRemove.forEach(k => localStorage.removeItem(k));
 		setConfirmed(false);
@@ -1185,13 +1223,16 @@ export default function SettingsApp({ windowId, props }) {
 
 		// Accent colour
 		const accent = shell.accent ?? "blue";
-		const col = accentColor(accent);
-		document.documentElement.style.setProperty("--os-accent", col);
+		applyAccentPref(accent);
+
+		// Brightness
+		if (shell.brightness != null) {
+			document.documentElement.style.setProperty("--os-brightness", (shell.brightness / 100).toFixed(2));
+		}
 
 		// Theme
 		const theme = readJson("mathlabos-theme-v1") ?? "system";
-		if (theme === "light") document.documentElement.setAttribute("data-theme", "light");
-		else if (theme === "dark") document.documentElement.setAttribute("data-theme", "dark");
+		applyThemePref(theme);
 
 		// Clock data attributes
 		if (shell.showSeconds) document.documentElement.setAttribute("data-show-seconds", "1");
@@ -1202,18 +1243,6 @@ export default function SettingsApp({ windowId, props }) {
 
 		// Volume
 		if (shell.volume != null) window.mathlabosVolume = shell.volume / 100;
-	}, []);
-
-	// Ctrl+F / Cmd+F focuses the search box within the settings window
-	useEffect(() => {
-		function onKey(e) {
-			if ((e.ctrlKey || e.metaKey) && e.key === "f") {
-				e.preventDefault();
-				searchRef.current?.focus();
-			}
-		}
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
 	}, []);
 
 	const isSearching = search.length > 0;
@@ -1244,7 +1273,16 @@ export default function SettingsApp({ windowId, props }) {
 	}
 
 	return (
-		<div className="os-settings2">
+		<div
+			className="os-settings2"
+			tabIndex={-1}
+			onKeyDown={(e) => {
+				if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+					e.preventDefault();
+					searchRef.current?.focus();
+				}
+			}}
+		>
 			<aside className="os-settings2-sidebar">
 				<div className="os-settings2-search-wrap">
 					<input

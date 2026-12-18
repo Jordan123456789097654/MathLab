@@ -2,6 +2,7 @@
 import { api } from "./api.js";
 
 export const LOCAL_KEY = "scramjet-state-v1";
+export const MAX_HISTORY = 2000;
 
 export const SEARCH_ENGINES = {
 	duckduckgo: { name: "DuckDuckGo", template: "https://duckduckgo.com/?q=%s" },
@@ -47,7 +48,7 @@ export function mergeState(raw) {
 	return {
 		settings: { ...base.settings, ...obj(raw.settings) },
 		bookmarks: Array.isArray(raw.bookmarks) ? raw.bookmarks : [],
-		history: Array.isArray(raw.history) ? raw.history.slice(0, 2000) : [],
+		history: Array.isArray(raw.history) ? raw.history.slice(0, MAX_HISTORY) : [],
 		session: Array.isArray(raw.session) ? raw.session : [],
 		installed: obj(raw.installed),
 		extensionData: obj(raw.extensionData),
@@ -70,6 +71,10 @@ let pushTimer = null;
 let onRemoteStamp = () => {};
 
 export function setSyncAccount(email, onStamp = () => {}) {
+	if (pushTimer !== null) {
+		clearTimeout(pushTimer);
+		pushTimer = null;
+	}
 	syncAccount = email;
 	onRemoteStamp = onStamp;
 }
@@ -96,7 +101,7 @@ export function mergeOnSignIn(local, remote) {
 			return true;
 		})
 		.sort((a, b) => b.time - a.time)
-		.slice(0, 2000);
+		.slice(0, MAX_HISTORY);
 	return {
 		...remote,
 		bookmarks: [...remote.bookmarks, ...local.bookmarks.filter((b) => !urls.has(b.url))],
@@ -113,25 +118,33 @@ export function applyRemote(remote, local) {
 	return { ...remote, session: local.session };
 }
 
-export function saveState(state) {
+export function saveState(state, { push = true } = {}) {
 	try {
 		localStorage.setItem(LOCAL_KEY, JSON.stringify(state));
 	} catch {}
-	if (syncAccount) {
+	if (push && syncAccount) {
+		const accountForPush = syncAccount;
 		clearTimeout(pushTimer);
 		pushTimer = setTimeout(() => {
 			pushTimer = null;
+			if (syncAccount !== accountForPush) return;
 			api("PUT", "/api/state", { state: syncable(state) })
-				.then((res) => onRemoteStamp(res.updatedAt))
+				.then((res) => {
+					if (syncAccount === accountForPush) onRemoteStamp(res.updatedAt);
+				})
 				.catch(() => {});
 		}, 800);
 	}
 }
 
+const IPV4_RE = /^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)(:\d+)?([/?#]\S*)?$/;
+const DOMAIN_RE = /^(?:[\w-]+\.)+[a-z]{2,}(:\d+)?([/?#]\S*)?$/i;
+const LOCALHOST_RE = /^localhost(:\d+)?([/?#]\S*)?$/i;
+
 export function toUrl(input, engineKey) {
 	const value = input.trim();
 	if (/^https?:\/\//i.test(value)) return value;
-	if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(value)) return "https://" + value;
+	if (LOCALHOST_RE.test(value) || IPV4_RE.test(value) || DOMAIN_RE.test(value)) return "https://" + value;
 	const engine = SEARCH_ENGINES[engineKey] ?? SEARCH_ENGINES.duckduckgo;
 	return engine.template.replace("%s", encodeURIComponent(value));
 }
@@ -148,4 +161,12 @@ export function hostOf(url) {
 export function applyTheme(theme) {
 	const dark = theme === "dark" || (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
 	document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+
+// Applies both theme and accent color variables from settings.
+export function applyAppearance(settings) {
+	applyTheme(settings?.theme);
+	const c = ACCENTS[settings?.accent] ?? ACCENTS.blue;
+	document.documentElement.style.setProperty("--accent", c.accent);
+	document.documentElement.style.setProperty("--primary", c.primary);
 }

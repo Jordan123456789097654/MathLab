@@ -10,27 +10,37 @@ function timeStr(ts) {
 }
 
 export default function ChatModerate({ myRole, onClose }) {
-	const [tab, setTab] = useState("reports"); // reports | audit
+	const [tab, setTab] = useState("reports"); // reports | actions | audit
 	const [reports, setReports] = useState([]);
 	const [audit, setAudit] = useState([]);
+	const [mutes, setMutes] = useState([]);
+	const [bans, setBans] = useState([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
 	const [muteTarget, setMuteTarget] = useState("");
 	const [muteMinutes, setMuteMinutes] = useState("30");
 	const [banTarget, setBanTarget] = useState("");
-	const [banMinutes, setBanMinutes] = useState(""); // empty = permanent
+	const [banMinutes, setBanMinutes] = useState("");
 
 	const canBan = myRole === "owner" || myRole === "admin";
 	const canMod = canBan || myRole === "moderator";
 
-	useEffect(() => {
+	const refresh = () => {
 		if (!canMod) return;
 		setLoading(true);
 		setError("");
 		Promise.all([
 			api("GET", `${BASE}/mod/reports`).then((d) => setReports(d.reports || [])),
+			api("GET", `${BASE}/mod/punishments`).then((d) => {
+				setMutes(d.mutes || []);
+				setBans(d.bans || []);
+			}).catch(() => {}),
 			canBan ? api("GET", `${BASE}/admin/audit`).then((d) => setAudit(d.entries || [])) : Promise.resolve(),
 		]).catch((e) => setError(e.message)).finally(() => setLoading(false));
+	};
+
+	useEffect(() => {
+		refresh();
 	}, [canMod, canBan]);
 
 	const resolveReport = async (report, action, minutes) => {
@@ -54,6 +64,16 @@ export default function ChatModerate({ myRole, onClose }) {
 			setMuteTarget("");
 			setMuteMinutes("30");
 			setError("");
+			refresh();
+		} catch (e) {
+			setError(e.message);
+		}
+	};
+
+	const unmuteUser = async (userId) => {
+		try {
+			await api("DELETE", `${BASE}/mod/users/${encodeURIComponent(userId)}/mute`);
+			refresh();
 		} catch (e) {
 			setError(e.message);
 		}
@@ -69,6 +89,16 @@ export default function ChatModerate({ myRole, onClose }) {
 			setBanTarget("");
 			setBanMinutes("");
 			setError("");
+			refresh();
+		} catch (e) {
+			setError(e.message);
+		}
+	};
+
+	const unbanUser = async (userId) => {
+		try {
+			await api("DELETE", `${BASE}/mod/users/${encodeURIComponent(userId)}/ban`);
+			refresh();
 		} catch (e) {
 			setError(e.message);
 		}
@@ -121,7 +151,7 @@ export default function ChatModerate({ myRole, onClose }) {
 					{reports.map((r) => (
 						<div key={r.id} className="c2-mod-report">
 							<div className="c2-mod-report-meta">
-								Reported by <strong>{r.reporter?.name || r.reporterId}</strong> · {timeStr(r.createdAt)}
+								Reported by <strong>{typeof r.reporter === "string" ? r.reporter : (r.reporter?.displayName || r.reporter?.name || r.reporterId || "Unknown")}</strong> · {timeStr(r.createdAt)}
 							</div>
 							{r.reason && (
 								<div style={{ fontSize: 12, color: "#faa61a" }}>Reason: {r.reason}</div>
@@ -207,6 +237,78 @@ export default function ChatModerate({ myRole, onClose }) {
 									onClick={banUser}
 								>
 									Ban
+								</button>
+							</div>
+						</div>
+					)}
+
+					{mutes.length > 0 && (
+						<div>
+							<div className="c2-form-label">Active mutes ({mutes.length})</div>
+							{mutes.map((m) => (
+								<div key={m.userId} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 13 }}>
+									<span style={{ flex: 1, color: "#dcddde" }}>{m.user?.displayName || m.userId} (until {timeStr(m.until)})</span>
+									<button className="c2-btn-secondary" style={{ padding: "3px 10px", fontSize: 12 }} onClick={() => unmuteUser(m.userId)}>Unmute</button>
+								</div>
+							))}
+						</div>
+					)}
+
+					{canBan && bans.length > 0 && (
+						<div>
+							<div className="c2-form-label">Active bans ({bans.length})</div>
+							{bans.map((b) => (
+								<div key={b.userId} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 13 }}>
+									<span style={{ flex: 1, color: "#dcddde" }}>{b.user?.displayName || b.userId} ({b.until ? `until ${timeStr(b.until)}` : "permanent"})</span>
+									<button className="c2-btn-secondary" style={{ padding: "3px 10px", fontSize: 12 }} onClick={() => unbanUser(b.userId)}>Unban</button>
+								</div>
+							))}
+						</div>
+					)}
+
+					{canBan && (
+						<div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 14 }}>
+							<div className="c2-form-label" style={{ color: "#ed4245" }}>Manual Chat Purge</div>
+							<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+								<button
+									className="c2-btn-secondary"
+									style={{ padding: "6px 12px", fontSize: 12 }}
+									onClick={async () => {
+										if (!window.confirm("Purge all channel messages (keeping pinned)?")) return;
+										try {
+											const r = await api("POST", `${BASE}/admin/purge`, { scope: "channels", keepPinned: true });
+											setError(`Purged ${r.removed || 0} channel message(s).`);
+										} catch (e) { setError(e.message); }
+									}}
+								>
+									Purge Channels (keep pinned)
+								</button>
+								<button
+									className="c2-btn-secondary"
+									style={{ padding: "6px 12px", fontSize: 12 }}
+									onClick={async () => {
+										if (!window.confirm("Purge ALL DM conversations and messages?")) return;
+										try {
+											const r = await api("POST", `${BASE}/admin/purge`, { scope: "dms" });
+											setError(`Purged ${r.removed || 0} DM message(s).`);
+										} catch (e) { setError(e.message); }
+									}}
+								>
+									Purge All DMs
+								</button>
+								<button
+									className="c2-btn-primary"
+									style={{ background: "#ed4245", padding: "6px 12px", fontSize: 12 }}
+									onClick={async () => {
+										if (!window.confirm("Purge EVERYTHING (all channel messages, DMs, attachments, and reports)?")) return;
+										try {
+											const r = await api("POST", `${BASE}/admin/purge`, { scope: "all", keepPinned: false });
+											setError(`Purged ${r.removed || 0} total message(s).`);
+											refresh();
+										} catch (e) { setError(e.message); }
+									}}
+								>
+									Purge Everything
 								</button>
 							</div>
 						</div>

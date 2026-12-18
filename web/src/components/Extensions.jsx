@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api.js";
 import { PERMISSION_TEXT } from "../lib/extensions.js";
 
@@ -38,6 +38,7 @@ export default function Extensions({ state, account, change, onSignIn }) {
 	const [settingsText, setSettingsText] = useState("");
 
 	// Publish form fields.
+	const formRef = useRef(null);
 	const [form, setForm] = useState(TEMPLATES.blank);
 	const [template, setTemplate] = useState("blank");
 	const [editingId, setEditingId] = useState(null);
@@ -85,7 +86,10 @@ export default function Extensions({ state, account, change, onSignIn }) {
 
 	function remove(ext) {
 		if (!confirm(`Remove "${ext.name}"?`)) return;
-		change((s) => delete s.installed[ext.id]);
+		change((s) => {
+			delete s.installed[ext.id];
+			if (s.extensionData) delete s.extensionData[ext.id];
+		});
 	}
 
 	function openSettings(ext) {
@@ -126,7 +130,7 @@ export default function Extensions({ state, account, change, onSignIn }) {
 				version: extension.version,
 				changelog: extension.changelog ?? "",
 			});
-			window.scrollTo({ top: 0, behavior: "smooth" });
+			formRef.current?.scrollIntoView({ behavior: "smooth" });
 		} catch (err) {
 			alert(err.message);
 		}
@@ -150,6 +154,8 @@ export default function Extensions({ state, account, change, onSignIn }) {
 			else await api("POST", "/api/extensions", body);
 			setFormStatus(editingId ? "Saved." : "Published.");
 			setEditingId(null);
+			setForm(TEMPLATES.blank);
+			setTemplate("blank");
 			loadCommunity();
 		} catch (err) {
 			setFormStatus(err.message);
@@ -236,7 +242,7 @@ export default function Extensions({ state, account, change, onSignIn }) {
 				{community.map((ext) => {
 					const installedCopy = state.installed[ext.id];
 					const label = !installedCopy ? "Install" : installedCopy.version !== ext.version ? "Update" : "Installed";
-					const mine = account === ext.author;
+					const mine = account?.toLowerCase() === ext.author?.toLowerCase();
 					return (
 						<div key={ext.id} className="list-row ext-row">
 							<span className="when">v{ext.version}</span>
@@ -285,7 +291,7 @@ export default function Extensions({ state, account, change, onSignIn }) {
 				})}
 			</section>
 
-			<section className="internal-section">
+			<section ref={formRef} className="internal-section">
 				<h2>{editingId ? "Edit your extension" : "Publish an extension"}</h2>
 				<form className="ext-form" onSubmit={publish}>
 					<div className="setting">

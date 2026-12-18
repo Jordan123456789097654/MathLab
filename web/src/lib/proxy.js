@@ -9,16 +9,22 @@ export function startController() {
 			if (!("serviceWorker" in navigator)) throw new Error("This browser does not support service workers.");
 			const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
 			await navigator.serviceWorker.ready;
+			const sw = navigator.serviceWorker.controller ?? registration.active;
+			if (!sw) throw new Error("Service worker is not active.");
+			const Controller = window.$scramjetController?.Controller;
+			if (!Controller || !window.$scramjet) throw new Error("Scramjet proxy scripts failed to load.");
 			const wispUrl = (location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + "/wisp/";
-			const { Controller } = window.$scramjetController;
 			const controller = new Controller({
-				serviceworker: navigator.serviceWorker.controller ?? registration.active,
+				serviceworker: sw,
 				transport: new LibcurlClient({ wisp: wispUrl }),
-				scramjetConfig: window.$scramjet.defaultConfigDev,
+				scramjetConfig: window.$scramjet.defaultConfig ?? window.$scramjet.defaultConfigDev,
 			});
 			await controller.wait();
 			return controller;
-		})();
+		})().catch((err) => {
+			started = null;
+			throw err;
+		});
 	}
 	return started;
 }

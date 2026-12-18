@@ -45,6 +45,10 @@ export default function TerminalApp({ windowId, props }) {
 		focusInput();
 	}, [focusInput]);
 
+	useEffect(() => {
+		if (!busy) focusInput();
+	}, [busy, focusInput]);
+
 	const prompt = `PS ${buildPath(cmdState.cwdStack)}>`;
 
 	const submitLine = useCallback(
@@ -71,12 +75,13 @@ export default function TerminalApp({ windowId, props }) {
 			setLines((l) => [...l, { type: "prompt", text: `${prompt} ${cmd}` }]);
 			setBusy(true);
 
+			let timerId;
 			try {
 				const result = await Promise.race([
 					runCommand(cmd, cmdState),
-					new Promise((_, reject) =>
-						setTimeout(() => reject(new Error("Command timed out (2 s)")), 2000)
-					),
+					new Promise((_, reject) => {
+						timerId = setTimeout(() => reject(new Error("Command timed out (2 s)")), 2000);
+					}),
 				]);
 
 				if (!mountedRef.current) return;
@@ -94,6 +99,7 @@ export default function TerminalApp({ windowId, props }) {
 				if (!mountedRef.current) return;
 				setLines((l) => [...l, { type: "error", text: err.message }]);
 			} finally {
+				clearTimeout(timerId);
 				if (mountedRef.current) setBusy(false);
 			}
 		},
@@ -112,22 +118,25 @@ export default function TerminalApp({ windowId, props }) {
 		(e) => {
 			if (e.key === "ArrowUp") {
 				e.preventDefault();
-				setHistIdx((prev) => {
-					const idx = Math.min(prev + 1, cmdHistory.length - 1);
-					setInput(cmdHistory[idx] ?? "");
-					return idx;
-				});
+				if (cmdHistory.length === 0) return;
+				const idx = Math.min(histIdx + 1, cmdHistory.length - 1);
+				setHistIdx(idx);
+				setInput(cmdHistory[idx] ?? "");
 			} else if (e.key === "ArrowDown") {
 				e.preventDefault();
-				setHistIdx((prev) => {
-					const idx = Math.max(prev - 1, -1);
-					setInput(idx === -1 ? "" : cmdHistory[idx] ?? "");
-					return idx;
-				});
+				if (histIdx === -1) return;
+				const idx = Math.max(histIdx - 1, -1);
+				setHistIdx(idx);
+				setInput(idx === -1 ? "" : (cmdHistory[idx] ?? ""));
 			}
 		},
-		[cmdHistory]
+		[cmdHistory, histIdx]
 	);
+
+	const handleContainerClick = useCallback(() => {
+		if (window.getSelection()?.toString()) return;
+		focusInput();
+	}, [focusInput]);
 
 	const handleChange = useCallback((e) => {
 		const val = e.target.value;
@@ -135,7 +144,7 @@ export default function TerminalApp({ windowId, props }) {
 	}, []);
 
 	return (
-		<div className="os-terminal" onClick={focusInput}>
+		<div className="os-terminal" onClick={handleContainerClick}>
 			<div
 				className="os-terminal-output"
 				role="log"

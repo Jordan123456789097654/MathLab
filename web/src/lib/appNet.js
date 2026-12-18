@@ -81,10 +81,20 @@ export function proxyFetch(args) {
 
 // Wraps the actual fetch with a hard timeout so a stalled server cannot block the queue forever.
 async function proxyFetchOne(args) {
-	const timer = new Promise((_, reject) =>
-		setTimeout(() => reject(new Error("Request timed out after 30 s")), FETCH_TIMEOUT_MS),
-	);
-	return Promise.race([proxyFetchInner(args), timer]);
+	let timerId;
+	const timer = new Promise((_, reject) => {
+		timerId = setTimeout(() => {
+			// Reset the shared client so a late response cannot bleed into the next queued request.
+			client = null;
+			starting = null;
+			reject(new Error("Request timed out after 30 s"));
+		}, FETCH_TIMEOUT_MS);
+	});
+	try {
+		return await Promise.race([proxyFetchInner(args), timer]);
+	} finally {
+		clearTimeout(timerId);
+	}
 }
 
 // GET and HEAD are safe to repeat, so a network error on them gets one more try after a short pause.
@@ -121,12 +131,13 @@ async function proxyFetchAttempt({ url, method = "GET", headers = {}, body = nul
 		throw new Error("Request body is larger than 1 MB.");
 	}
 
+	const isSecure = target.protocol === "https:";
 	const raw = Object.entries(headers || {}).map(([k, v]) => [String(k), String(v)]);
 
 	// Inject stored cookies for this hostname if the app did not supply a Cookie header.
 	const hasCookieHeader = raw.some(([k]) => k.toLowerCase() === "cookie");
 	if (!hasCookieHeader) {
-		const cookieStr = getCookieHeader(_jar, target.hostname, target.pathname || "/");
+		const cookieStr = getCookieHeader(_jar, target.hostname, target.pathname || "/", isSecure);
 		if (cookieStr) raw.push(["Cookie", cookieStr]);
 	}
 
@@ -135,8 +146,9 @@ async function proxyFetchAttempt({ url, method = "GET", headers = {}, body = nul
 
 	// Store any cookies from the response before merging headers.
 	// storeCookies is called here (before the redirect check) so login-redirect cookies are captured.
-	storeCookies(_jar, target.hostname, res.headers || []);
-	_notifyChange();
+	if (storeCookies(_jar, target.hostname, res.headers || [], isSecure)) {
+		_notifyChange();
+	}
 
 	// Follow redirects. libcurl-transport passes redirect:"manual" to its underlying session.fetch,
 	// so 3xx responses are returned as-is and must be followed here.
@@ -147,19 +159,50 @@ async function proxyFetchAttempt({ url, method = "GET", headers = {}, body = nul
 		const loc = locHeader ? locHeader[1] : null;
 		if (loc) {
 			if (_redirects >= MAX_REDIRECTS) throw new Error("Too many redirects (stopped after " + MAX_REDIRECTS + ").");
-			const nextUrl = new URL(loc, target.href).href;
+			const nextParsed = new URL(loc, target.href);
 			// 303 always becomes GET; 301/302 also become GET for POST (standard browser behavior).
 			const nextMethod = (res.status === 303 || ((res.status === 301 || res.status === 302) && verb === "POST")) ? "GET" : verb;
 			const nextBody = nextMethod !== verb ? null : body;
-			return proxyFetchAttempt({ url: nextUrl, method: nextMethod, headers, body: nextBody, _redirects: _redirects + 1 });
+			const crossOrigin = nextParsed.origin !== target.origin;
+			const nextHeaders = {};
+			for (const [k, v] of Object.entries(headers || {})) {
+				const lower = k.toLowerCase();
+				if (nextMethod !== verb && (lower === "content-length" || lower === "content-type")) continue;
+				if (crossOrigin && (lower === "authorization" || lower === "cookie")) continue;
+				nextHeaders[k] = v;
+			}
+			return proxyFetchAttempt({ url: nextParsed.href, method: nextMethod, headers: nextHeaders, body: nextBody, _redirects: _redirects + 1 });
 		}
 	}
 
-	// Read the body, but stop at the size cap.
+	// Read the body, streaming with a hard size cap before buffering.
 	let buffer = new ArrayBuffer(0);
 	if (res.body && verb !== "HEAD") {
-		buffer = await new Response(res.body).arrayBuffer();
-		if (buffer.byteLength > MAX_RESPONSE_BYTES) throw new Error("Response is larger than 64 MB.");
+		if (typeof res.body.getReader === "function") {
+			const reader = res.body.getReader();
+			const chunks = [];
+			let total = 0;
+			while (true) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				total += value.byteLength;
+				if (total > MAX_RESPONSE_BYTES) {
+					try { await reader.cancel(); } catch {}
+					throw new Error("Response is larger than 64 MB.");
+				}
+				chunks.push(value);
+			}
+			const merged = new Uint8Array(total);
+			let offset = 0;
+			for (const chunk of chunks) {
+				merged.set(chunk, offset);
+				offset += chunk.byteLength;
+			}
+			buffer = merged.buffer;
+		} else {
+			buffer = await new Response(res.body).arrayBuffer();
+			if (buffer.byteLength > MAX_RESPONSE_BYTES) throw new Error("Response is larger than 64 MB.");
+		}
 	}
 
 	const outHeaders = {};

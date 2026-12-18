@@ -34,17 +34,32 @@ function isSameDay(a, b) {
 	return da.toDateString() === db.toDateString();
 }
 
-// Render markdown subset to HTML
+// Render markdown subset to HTML safely (single-pass escape including quotes).
 export function renderMarkdown(text) {
-	const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-	const inline = (s) =>
-		esc(s)
+	const esc = (s) =>
+		String(s || "")
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;")
+			.replace(/"/g, "&quot;")
+			.replace(/'/g, "&#39;");
+
+	const inline = (escapedLine) => {
+		const links = [];
+		let out = escapedLine.replace(/(https?:\/\/[^\s<>"']+)/g, (url) => {
+			const token = `\x01URL${links.length}\x01`;
+			links.push(`<a href="${url}" target="_blank" rel="noreferrer noopener">${url}</a>`);
+			return token;
+		});
+		out = out
 			.replace(/`([^`]+)`/g, "<code>$1</code>")
 			.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
 			.replace(/\*([^*]+)\*/g, "<em>$1</em>")
 			.replace(/~~([^~]+)~~/g, "<s>$1</s>")
-			.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noreferrer noopener">$1</a>')
-			.replace(/@([a-z0-9_.]{3,40})/gi, '<span class="mention">@$1</span>');
+			.replace(/@([a-z0-9_.]{3,40})/gi, '<span class="mention">@$1</span>')
+			.replace(/\x01URL(\d+)\x01/g, (_, idx) => links[Number(idx)] || "");
+		return out;
+	};
 
 	return esc(text)
 		.split(/```/)
@@ -70,7 +85,7 @@ function VoiceAttachment({ file }) {
 	const audioRef = useRef(null);
 
 	function formatDur(secs) {
-		if (!secs || isNaN(secs)) return "0:00";
+		if (!secs || !Number.isFinite(secs)) return "0:00";
 		const m = Math.floor(secs / 60);
 		const s = Math.floor(secs % 60);
 		return `${m}:${s.toString().padStart(2, "0")}`;
@@ -91,13 +106,16 @@ function VoiceAttachment({ file }) {
 				ref={audioRef}
 				src={fileUrl(file.id)}
 				preload="metadata"
-				onLoadedMetadata={(e) => setDuration(e.target.duration)}
+				onLoadedMetadata={(e) => {
+					const d = e.target.duration;
+					if (Number.isFinite(d) && d > 0) setDuration(d);
+				}}
 				onPlay={() => setPlaying(true)}
 				onPause={() => setPlaying(false)}
 				onEnded={() => { setPlaying(false); setProgress(0); }}
 				onTimeUpdate={(e) => {
 					const a = e.target;
-					setProgress(a.duration ? a.currentTime / a.duration : 0);
+					setProgress(Number.isFinite(a.duration) && a.duration > 0 ? a.currentTime / a.duration : 0);
 				}}
 				onError={() => setError("Audio unavailable")}
 			/>
@@ -180,6 +198,8 @@ function Message({
 	onReaction,
 	onScrollToMessage,
 }) {
+	if (msg.deleted) return null;
+
 	const isFirst =
 		!prev ||
 		prev.author?.id !== msg.author?.id ||
@@ -191,15 +211,22 @@ function Message({
 	const canEdit = msg.author?.id === myId;
 	const canDelete =
 		msg.author?.id === myId ||
-		myRole === "owner" || myRole === "admin" || myRole === "moderator";
+		(Boolean(msg.channelId) && (myRole === "owner" || myRole === "admin" || myRole === "moderator"));
 	const canPin =
-		msg.author?.id === myId ||
-		myRole === "owner" || myRole === "admin" || myRole === "moderator";
-	const canMod = myRole === "owner" || myRole === "admin" || myRole === "moderator";
+		Boolean(msg.channelId) && (
+			msg.author?.id === myId ||
+			myRole === "owner" || myRole === "admin" || myRole === "moderator"
+		);
 
 	const html = msg.html || renderMarkdown(msg.text || "");
 	const authorColor = colorFor(msg.author?.name || "?");
 	const initials = (msg.author?.displayName || msg.author?.name || "?")[0]?.toUpperCase() || "?";
+	const replyAuthorLabel = typeof msg.replyTo?.author === "string"
+		? msg.replyTo.author
+		: (msg.replyTo?.author?.displayName || msg.replyTo?.author?.name || "");
+	const replyAuthorKey = typeof msg.replyTo?.author === "string"
+		? msg.replyTo.author
+		: (msg.replyTo?.author?.name || "?");
 
 	return (
 		<>
@@ -247,8 +274,8 @@ function Message({
 						}}
 					>
 						<div className="c2-reply-line" />
-						<span className="c2-reply-author" style={{ color: colorFor(msg.replyTo.author?.name || "?") }}>
-							{msg.replyTo.author?.displayName || msg.replyTo.author?.name}
+						<span className="c2-reply-author" style={{ color: colorFor(replyAuthorKey) }}>
+							{replyAuthorLabel}
 						</span>
 						<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
 							{msg.replyTo.text?.slice(0, 100)}
@@ -307,7 +334,7 @@ function Message({
 							<Icon name="pin" size={14} />
 						</button>
 					)}
-					{canMod && (
+					{!canEdit && (
 						<button className="c2-msg-action-btn" title="Report" onClick={() => onReport(msg)}>
 							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
 								<path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6h-5.6z"/>
@@ -331,6 +358,7 @@ export default function ChatMessages({
 	myId,
 	myRole,
 	wsEvents,
+	highlightMessageId,
 	onReply,
 	onEdit,
 }) {
@@ -340,7 +368,8 @@ export default function ChatMessages({
 	const [error, setError] = useState("");
 	const listRef = useRef(null);
 	const atBottomRef = useRef(true);
-	const isMounted = useRef(true);
+	const prependingRef = useRef(false);
+	const roomKeyRef = useRef("");
 
 	const endpoint = dmUserId
 		? `${BASE}/dms/${dmUserId}/messages`
@@ -357,33 +386,44 @@ export default function ChatMessages({
 		}
 	}, [endpoint]);
 
-	// Initial load
 	useEffect(() => {
 		if (!channelId && !dmUserId) return;
-		isMounted.current = true;
+		let cancelled = false;
+		const key = `${channelId || ""}:${dmUserId || ""}`;
+		roomKeyRef.current = key;
 		setMessages([]);
 		setHasMore(true);
 		setError("");
 
 		load().then((msgs) => {
-			if (!isMounted.current) return;
+			if (cancelled) return;
 			setMessages(msgs);
 			setHasMore(msgs.length === 50);
-			setTimeout(() => {
-				if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+			requestAnimationFrame(() => {
+				if (cancelled || !listRef.current) return;
+				listRef.current.scrollTop = listRef.current.scrollHeight;
 				atBottomRef.current = true;
-			}, 0);
+			});
 		});
 
-		// Send read receipt for DMs
 		if (dmUserId) {
 			api("POST", `${BASE}/dms/${dmUserId}/read`).catch(() => {});
 		}
 
-		return () => { isMounted.current = false; };
+		return () => { cancelled = true; };
 	}, [channelId, dmUserId, load]);
 
-	// Track scroll position
+	useEffect(() => {
+		if (!highlightMessageId || !messages.length) return;
+		const el = document.getElementById(`msg-${highlightMessageId}`);
+		if (el) {
+			el.scrollIntoView({ behavior: "smooth", block: "center" });
+			el.style.background = "rgba(88,101,242,0.28)";
+			const t = setTimeout(() => { el.style.background = ""; }, 2200);
+			return () => clearTimeout(t);
+		}
+	}, [highlightMessageId, messages]);
+
 	useEffect(() => {
 		const el = listRef.current;
 		if (!el) return;
@@ -392,27 +432,27 @@ export default function ChatMessages({
 		};
 		el.addEventListener("scroll", onScroll, { passive: true });
 		return () => el.removeEventListener("scroll", onScroll);
-	}, []);
+	}, [channelId, dmUserId]);
 
-	// Auto-scroll when new messages arrive
 	useEffect(() => {
+		if (prependingRef.current) {
+			prependingRef.current = false;
+			return;
+		}
 		if (atBottomRef.current && listRef.current) {
 			listRef.current.scrollTop = listRef.current.scrollHeight;
 		}
 	}, [messages.length]);
 
-	// WebSocket event handler
 	useEffect(() => {
 		if (!wsEvents) return;
-		// Compute the canonical DM key (server uses sorted join) so we only show
-		// messages that belong to the currently-open conversation.
 		const dmId = (dmUserId && myId) ? [myId, dmUserId].sort().join(":") : null;
 		return wsEvents((event) => {
 			if (!event) return;
 			const { type } = event;
 			const isHere = (m) =>
-				(channelId && m.channelId === channelId) ||
-				(dmId && m.dmId === dmId);
+				m && ((channelId && m.channelId === channelId) ||
+				(dmId && m.dmId === dmId));
 
 			if (type === "message" && isHere(event.message)) {
 				setMessages((prev) => {
@@ -422,51 +462,63 @@ export default function ChatMessages({
 				if (dmUserId) {
 					api("POST", `${BASE}/dms/${dmUserId}/read`).catch(() => {});
 				}
-			} else if (type === "edit") {
+			} else if (type === "edit" && event.message) {
 				setMessages((prev) =>
 					prev.map((m) => (m.id === event.message.id ? { ...m, ...event.message } : m))
 				);
 			} else if (type === "delete") {
-				// Server sends { type: "delete", message: { id, ... } }
 				setMessages((prev) => prev.filter((m) => m.id !== event.message?.id));
-			} else if (type === "reaction") {
-				// Server sends { type: "reaction", message: { id, reactions, ... } }
+			} else if (type === "reaction" && event.message) {
 				setMessages((prev) =>
-					prev.map((m) => (m.id === event.message?.id ? { ...m, reactions: event.message.reactions } : m))
+					prev.map((m) => (m.id === event.message.id ? { ...m, reactions: event.message.reactions } : m))
 				);
-			} else if (type === "pin") {
-				// Server sends { type: "pin", message: { id, pinned, ... } }
+			} else if (type === "pin" && event.message) {
 				setMessages((prev) =>
-					prev.map((m) => (m.id === event.message?.id ? { ...m, pinned: event.message.pinned } : m))
+					prev.map((m) => (m.id === event.message.id ? { ...m, pinned: event.message.pinned } : m))
 				);
+			} else if (type === "purge" || type === "connected") {
+				if (channelId || dmUserId) {
+					load().then((fresh) => setMessages(fresh));
+				}
 			}
 		});
-	}, [wsEvents, channelId, dmUserId, myId]);
+	}, [wsEvents, channelId, dmUserId, myId, load]);
 
 	const loadMore = async () => {
 		if (loadingMore || !hasMore || messages.length === 0) return;
+		const keyAtStart = roomKeyRef.current;
 		setLoadingMore(true);
 		const el = listRef.current;
 		const prevScrollHeight = el?.scrollHeight ?? 0;
+		const prevScrollTop = el?.scrollTop ?? 0;
 		const oldest = messages[0]?.id;
 		const older = await load(oldest);
-		if (!isMounted.current) return;
-		setMessages((prev) => [...older, ...prev]);
+		if (roomKeyRef.current !== keyAtStart) return;
+		prependingRef.current = true;
+		setMessages((prev) => {
+			const seen = new Set(prev.map((m) => m.id));
+			const deduped = older.filter((m) => !seen.has(m.id));
+			return [...deduped, ...prev];
+		});
 		setHasMore(older.length === 50);
 		setLoadingMore(false);
-		// Preserve scroll position
-		if (el) {
-			const diff = el.scrollHeight - prevScrollHeight;
-			el.scrollTop += diff;
-		}
+		requestAnimationFrame(() => {
+			if (listRef.current) {
+				const diff = listRef.current.scrollHeight - prevScrollHeight;
+				listRef.current.scrollTop = prevScrollTop + diff;
+			}
+		});
 	};
 
 	const handleReaction = async (msgId, emoji, alreadyReacted) => {
 		try {
-			if (alreadyReacted) {
-				await api("DELETE", `${BASE}/messages/${msgId}/reactions/${encodeURIComponent(emoji)}`);
-			} else {
-				await api("POST", `${BASE}/messages/${msgId}/reactions`, { emoji });
+			const res = alreadyReacted
+				? await api("DELETE", `${BASE}/messages/${msgId}/reactions/${encodeURIComponent(emoji)}`)
+				: await api("POST", `${BASE}/messages/${msgId}/reactions`, { emoji });
+			if (res?.message) {
+				setMessages((prev) =>
+					prev.map((m) => (m.id === res.message.id ? { ...m, reactions: res.message.reactions } : m))
+				);
 			}
 		} catch (e) {
 			setError(e.message);

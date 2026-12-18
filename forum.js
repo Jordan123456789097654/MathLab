@@ -6,6 +6,7 @@ const CATEGORIES = ["Productivity", "Developer tools", "Games", "Education"];
 const TITLE_MAX = 200;
 const TEXT_MAX = 2000;
 const IMAGES_MAX = 4;
+const IMAGE_DATA_URL_MAX = 400 * 1024; // ~300 KB raw per image
 const REPORTS_TO_HIDE = 5;
 const POSTS_PER_MIN = 5;
 
@@ -28,9 +29,13 @@ function validateImages(images, ownerEmail, db) {
 	for (const img of images) {
 		if (typeof img !== "string") return null;
 		if (img.startsWith("data:")) {
-			const mime = img.startsWith("data:image/") ? img.slice(5, img.indexOf(";")) : null;
+			if (img.length > IMAGE_DATA_URL_MAX) return null;
+			const semi = img.indexOf(";base64,");
+			if (semi === -1) return null;
+			const mime = img.slice(5, semi);
 			if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(mime)) return null;
-			if (!img.includes(";base64,")) return null;
+			const b64 = img.slice(semi + 8);
+			if (!b64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return null;
 		} else if (/^[a-f0-9]{8,64}$/.test(img)) {
 			// File ID – check ownership and that it is an image.
 			const fileItem = (db.files?.items || {})[img];
@@ -113,10 +118,21 @@ export function createForum(ctx) {
 			return sendJson(res, 200, { topic, posts, isMod: mod });
 		}
 
+		function isMuted(email) {
+			const db = getDb();
+			const now = Date.now();
+			const u = db.users?.[email];
+			if ((u?.chatMutedUntil || 0) > now) return true;
+			const v2Mute = db.chatV2?.mutes?.[email];
+			if (v2Mute && v2Mute.until > now) return true;
+			return false;
+		}
+
 		// POST /api/forum/topics  – create a new topic
 		if (req.method === "POST" && seg === "/topics") {
 			if (!session) return sendJson(res, 401, { error: "Sign in required." });
 			if (session.status === "pending") return sendJson(res, 403, { error: "Account pending." });
+			if (isMuted(session.email)) return sendJson(res, 403, { error: "You are currently muted and cannot post." });
 			if (rateLimited("forum-post:" + session.email, POSTS_PER_MIN, 60_000)) {
 				return sendJson(res, 429, { error: "Too many posts. Please wait a minute." });
 			}
@@ -146,6 +162,7 @@ export function createForum(ctx) {
 		if (req.method === "POST" && topicPostsMatch) {
 			if (!session) return sendJson(res, 401, { error: "Sign in required." });
 			if (session.status === "pending") return sendJson(res, 403, { error: "Account pending." });
+			if (isMuted(session.email)) return sendJson(res, 403, { error: "You are currently muted and cannot reply." });
 			if (rateLimited("forum-post:" + session.email, POSTS_PER_MIN, 60_000)) {
 				return sendJson(res, 429, { error: "Too many posts. Please wait a minute." });
 			}
@@ -175,14 +192,20 @@ export function createForum(ctx) {
 		if (req.method === "POST" && reportMatch) {
 			if (!session) return sendJson(res, 401, { error: "Sign in required." });
 			if (session.status === "pending") return sendJson(res, 403, { error: "Account pending." });
+			if (rateLimited("forum-report:" + session.email, 10, 10 * 60_000)) {
+				return sendJson(res, 429, { error: "Too many reports. Please wait." });
+			}
 			const f = forum();
 			const post = f.posts.find((p) => p.id === reportMatch[1]);
-			if (!post || post.deleted) return sendJson(res, 404, { error: "Post not found." });
+			const topic = post ? f.topics[post.topic] : null;
+			if (!post || post.deleted || (topic?.hidden && !isModerator(session.email))) {
+				return sendJson(res, 404, { error: "Post not found." });
+			}
 			const reason = typeof body?.reason === "string" ? body.reason.slice(0, 500).trim() : "";
-			const alreadyReported = f.reports.some((r) => r.postId === post.id && r.reporter === session.email);
+			const alreadyReported = f.reports.some((r) => r.postId === post.id && r.reporter === session.email && r.status !== "dismissed");
 			if (alreadyReported) return sendJson(res, 409, { error: "You have already reported this post." });
-			f.reports.push({ id: newId(), postId: post.id, reporter: session.email, reason, createdAt: Date.now() });
-			const distinctCount = new Set(f.reports.filter((r) => r.postId === post.id).map((r) => r.reporter)).size;
+			f.reports.push({ id: newId(), postId: post.id, reporter: session.email, reason, status: "open", createdAt: Date.now() });
+			const distinctCount = new Set(f.reports.filter((r) => r.postId === post.id && r.status !== "dismissed").map((r) => r.reporter)).size;
 			if (distinctCount >= REPORTS_TO_HIDE && !post.hidden) post.hidden = true;
 			saveDb();
 			return sendJson(res, 200, { ok: true });
@@ -198,7 +221,11 @@ export function createForum(ctx) {
 			if (!post) return sendJson(res, 404, { error: "Post not found." });
 			const action = modPostMatch[2];
 			if (action === "hide") { post.hidden = true; audit(session.email, "forum:hide-post", post.id); }
-			else if (action === "unhide") { post.hidden = false; audit(session.email, "forum:unhide-post", post.id); }
+			else if (action === "unhide") {
+				post.hidden = false;
+				for (const r of f.reports) if (r.postId === post.id) r.status = "dismissed";
+				audit(session.email, "forum:unhide-post", post.id);
+			}
 			else if (action === "delete") { post.deleted = true; post.hidden = true; audit(session.email, "forum:delete-post", post.id); }
 			saveDb();
 			return sendJson(res, 200, { ok: true });
@@ -227,11 +254,15 @@ export function createForum(ctx) {
 		if (req.method === "POST" && muteMatch) {
 			if (!session) return sendJson(res, 401, { error: "Sign in required." });
 			if (!isModerator(session.email)) return sendJson(res, 403, { error: "Moderator access required." });
-			const username = decodeURIComponent(muteMatch[1]);
+			let username = "";
+			try { username = decodeURIComponent(muteMatch[1]).toLowerCase(); } catch { return sendJson(res, 400, { error: "Bad username." }); }
+			if (ctx.isAdminAccount?.(username)) return sendJson(res, 403, { error: "Cannot mute an administrator." });
+			if (!getDb().users?.[username]) return sendJson(res, 404, { error: "User not found." });
+			const rawDuration = body?.durationMs;
+			const durationMs = typeof rawDuration === "number" && Number.isFinite(rawDuration) && rawDuration > 0
+				? Math.min(rawDuration, 30 * 24 * 60 * 60 * 1000)
+				: 24 * 60 * 60 * 1000;
 			if (typeof ctx.muteUser === "function") {
-				const durationMs = typeof body?.durationMs === "number"
-					? Math.min(body.durationMs, 30 * 24 * 60 * 60 * 1000)
-					: 24 * 60 * 60 * 1000;
 				ctx.muteUser(username, durationMs);
 			}
 			audit(session.email, "forum:mute-user", username);

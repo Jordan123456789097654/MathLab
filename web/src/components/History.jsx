@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon } from "./Icons.jsx";
+import { MAX_HISTORY } from "../lib/state.js";
 
 const RANGES = [
 	{ key: "hour", label: "Last hour", ms: 60 * 60 * 1000 },
@@ -36,6 +37,7 @@ export function parseHistoryFile(text) {
 		rows = list.map((h) => ({ url: h.url, title: h.title, time: h.time ?? h.visitTime ?? h.lastVisitTime }));
 	} else {
 		const lines = trimmed.split(/\r?\n/).filter(Boolean).map(splitCsv);
+		if (lines.length === 0) return [];
 		const header = lines[0].map((c) => c.trim().toLowerCase());
 		const hasHeader = header.includes("url");
 		const col = (name, fallback) => (hasHeader && header.indexOf(name) !== -1 ? header.indexOf(name) : fallback);
@@ -97,7 +99,7 @@ export default function History({ state, onChange, onOpen }) {
 						}
 					}
 					draft.history.sort((a, b) => b.time - a.time);
-					draft.history.length = Math.min(draft.history.length, 2000);
+					draft.history.length = Math.min(draft.history.length, MAX_HISTORY);
 				});
 				setNotice(`Imported ${items.length} entries.`);
 			})
@@ -157,8 +159,8 @@ export default function History({ state, onChange, onOpen }) {
 			{groups.map((group) => (
 				<section key={group.label} className="internal-section">
 					<h2>{group.label}</h2>
-					{group.items.map((item) => (
-						<div key={item.time + item.url} className="list-row">
+					{group.items.map((item, idx) => (
+						<div key={`${item.time}|${item.url}|${idx}`} className="list-row">
 							<span className="when">{new Date(item.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
 							<button className="what history-open" onClick={() => onOpen(item.url)}>
 								<span>{item.title || item.url}</span>

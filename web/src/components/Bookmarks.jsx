@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./Icons.jsx";
 
 // Reads a bookmarks file exported by a browser (the standard "Bookmarks" HTML format).
@@ -51,6 +52,7 @@ export function BookmarkManager({ state, onChange, setStatus, onOpen }) {
 
 	function importFile(event) {
 		const file = event.target.files[0];
+		event.target.value = "";
 		if (!file) return;
 		file.text().then((text) => {
 			const found = parseBookmarksHtml(text);
@@ -58,11 +60,19 @@ export function BookmarkManager({ state, onChange, setStatus, onOpen }) {
 				setStatus("No bookmarks found in that file.");
 				return;
 			}
-			onChange((draft) => {
-				const known = new Set(draft.bookmarks.map((b) => b.url));
-				for (const item of found) if (!known.has(item.url)) draft.bookmarks.push(item);
+			const known = new Set(state.bookmarks.map((b) => b.url));
+			const toAdd = found.filter((item) => {
+				if (known.has(item.url)) return false;
+				known.add(item.url);
+				return true;
 			});
-			setStatus(`Imported ${found.length} bookmarks.`);
+			if (toAdd.length > 0) {
+				onChange((draft) => {
+					const draftKnown = new Set(draft.bookmarks.map((b) => b.url));
+					for (const item of toAdd) if (!draftKnown.has(item.url)) draft.bookmarks.push(item);
+				});
+			}
+			setStatus(toAdd.length ? `Imported ${toAdd.length} bookmark${toAdd.length === 1 ? "" : "s"}.` : "All bookmarks in that file were already saved.");
 		});
 	}
 
@@ -168,6 +178,17 @@ export function BookmarkBar({ bookmarks, showBookmarks, onOpen, chatUnread, chat
 	const loose = bookmarks.filter((b) => !b.folder);
 	const folders = [...new Set(bookmarks.map((b) => b.folder).filter(Boolean))];
 
+	useEffect(() => {
+		if (!openFolder) return;
+		const close = () => setOpenFolder(null);
+		window.addEventListener("click", close);
+		window.addEventListener("resize", close);
+		return () => {
+			window.removeEventListener("click", close);
+			window.removeEventListener("resize", close);
+		};
+	}, [openFolder]);
+
 	return (
 		<div id="bookmarks">
 			{showBookmarks && loose.map((b) => (
@@ -177,28 +198,50 @@ export function BookmarkBar({ bookmarks, showBookmarks, onOpen, chatUnread, chat
 			))}
 			{showBookmarks && folders.map((folder) => (
 				<div key={folder} className="bookmark-folder">
-					<button className="bookmark" onClick={() => setOpenFolder(openFolder === folder ? null : folder)}>
+					<button
+						className="bookmark"
+						onClick={(e) => {
+							e.stopPropagation();
+							if (openFolder?.name === folder) {
+								setOpenFolder(null);
+							} else {
+								const rect = e.currentTarget.getBoundingClientRect();
+								setOpenFolder({
+									name: folder,
+									left: Math.min(rect.left, window.innerWidth - 220),
+									top: rect.bottom + 4,
+								});
+							}
+						}}
+					>
 						<Icon name="folder" size={16} /> {folder}
 					</button>
-					{openFolder === folder && (
-						<div className="bookmark-menu" onMouseLeave={() => setOpenFolder(null)}>
-							{bookmarks
-								.filter((b) => b.folder === folder)
-								.map((b) => (
-									<button
-										key={b.url}
-										onClick={() => {
-											setOpenFolder(null);
-											onOpen(b.url);
-										}}
-									>
-										{b.title || b.url}
-									</button>
-								))}
-						</div>
-					)}
 				</div>
 			))}
+			{openFolder &&
+				createPortal(
+					<div
+						className="bookmark-menu"
+						style={{ position: "fixed", left: openFolder.left, top: openFolder.top }}
+						onClick={(e) => e.stopPropagation()}
+						onMouseLeave={() => setOpenFolder(null)}
+					>
+						{bookmarks
+							.filter((b) => b.folder === openFolder.name)
+							.map((b) => (
+								<button
+									key={b.url}
+									onClick={() => {
+										setOpenFolder(null);
+										onOpen(b.url);
+									}}
+								>
+									{b.title || b.url}
+								</button>
+							))}
+					</div>,
+					document.body
+				)}
 			<button className={"bookmark-chat" + (chatActive ? " active" : "")} title="Global chat" onClick={onChat}>
 				<Icon name="chat" size={16} />
 				<span>Chat</span>

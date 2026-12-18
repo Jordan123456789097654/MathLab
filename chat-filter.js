@@ -95,21 +95,140 @@ export const FILTER_PATTERNS = BLOCKED_WORDS.map((w) => ({
  *
  * Logging: only the count is logged, never the matched words or the original text.
  */
+// Harassment & sexual spam phrases (matched across spaces/punctuation, e.g. "suck me", "s.u.c.k m.e", "kys").
+export const HARASSMENT_PHRASES = [
+	// Self-harm / suicide encouragement
+	"kill yourself",
+	"kill urself",
+	"kys",
+	"neck yourself",
+	"end yourself",
+	"hang yourself",
+	"off yourself",
+	"go die",
+	"hope you die",
+	"drink bleach",
+	"commit suicide",
+	// Sexual harassment / explicit
+	"suck me",
+	"suck my",
+	"suck it",
+	"suck on",
+	"blow me",
+	"eat my",
+	"lick my",
+	"kiss my",
+	"ride my",
+	"deepthroat",
+	"send nudes",
+	"show boobs",
+	"show tits",
+	"show pussy",
+	"show dick",
+	"rape",
+	"rapist",
+	"rape you",
+	"molest",
+	"groomer",
+	"pedophile",
+	"pedo",
+	"cum",
+	"jizz",
+	"dildo",
+	"penis",
+	"vagina",
+	"porn",
+	"hentai",
+	"jerk off",
+	"jack off",
+	// Threats / violence / doxxing
+	"kill you",
+	"shoot you",
+	"stab you",
+	"beat you up",
+	"doxx",
+	"dox you",
+	"swat you",
+	// Bullying / abusive insults
+	"ugly ass",
+	"fat ass",
+	"dumbass",
+	"motherfucker",
+	"son of a bitch",
+	"piece of shit",
+	"shut the fuck up",
+	"stfu",
+	"sybau",
+	"gtfo",
+];
+
+// Invisible zero-width, directional, soft-hyphen, and combining obfuscation characters.
+const OBFUSCATION_CHAR_RE = /[\u00AD\u0300-\u036F\u034F\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
+
+function stripObfuscationWithMap(str) {
+	let clean = "";
+	const indexMap = [];
+	for (let i = 0; i < str.length; i++) {
+		const ch = str[i];
+		if (!OBFUSCATION_CHAR_RE.test(ch)) {
+			clean += ch;
+			indexMap.push(i);
+		}
+	}
+	return { clean, indexMap };
+}
+
+function phraseToPattern(phrase) {
+	const words = phrase.trim().split(/\s+/);
+	const body = words
+		.map((w) =>
+			w.split("").map((c) => {
+				const leet = LEET_MAP[c.toLowerCase()];
+				const escaped = c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+				return (leet || escaped) + "+";
+			}).join("[\\s._\\-*]*")
+		)
+		.join("[\\s._\\-*]+");
+	return "(?<![a-zA-Z0-9])" + body + "(?![a-zA-Z0-9])";
+}
+
+export const HARASSMENT_PATTERNS = HARASSMENT_PHRASES.map((p) => ({
+	phrase: p,
+	re: new RegExp(phraseToPattern(p), "gi"),
+}));
+
 export function applyHardFilter(text) {
 	if (typeof text !== "string" || text.length === 0) {
 		return { text: text ?? "", filtered: false, count: 0 };
 	}
-	let out = text;
+	const outChars = text.split("");
+	const { clean, indexMap } = stripObfuscationWithMap(text);
+	const cleanChars = clean.split("");
+	let currentClean = clean;
 	let count = 0;
-	for (const { re } of FILTER_PATTERNS) {
+
+	for (const { re } of [...FILTER_PATTERNS, ...HARASSMENT_PATTERNS]) {
 		re.lastIndex = 0; // reset stateful flag on each global regex
-		out = out.replace(re, (match) => {
+		let matched = false;
+		let m;
+		while ((m = re.exec(currentClean)) !== null) {
 			count++;
-			return "*".repeat(match.length);
-		});
+			matched = true;
+			const cStart = m.index;
+			const cEnd = cStart + m[0].length;
+			const oStart = indexMap[cStart];
+			const oEnd = indexMap[cEnd - 1] + 1;
+			for (let i = cStart; i < cEnd; i++) cleanChars[i] = "*";
+			for (let i = oStart; i < oEnd; i++) outChars[i] = "*";
+			if (m[0].length === 0) re.lastIndex++;
+		}
+		if (matched) {
+			currentClean = cleanChars.join("");
+		}
 	}
+
 	if (count > 0) {
 		console.log(`[chat-filter] masked ${count} word(s) in message`);
 	}
-	return { text: out, filtered: count > 0, count };
+	return { text: outChars.join(""), filtered: count > 0, count };
 }

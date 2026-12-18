@@ -1,8 +1,9 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { Icon } from "./components/Icons.jsx";
 import { api } from "./lib/api.js";
 import ForcePasswordChange from "./components/ForcePasswordChange.jsx";
-import { ACCENTS, applyTheme, applyRemote, hasPendingPush, loadState, mergeOnSignIn, mergeState, saveState, setSyncAccount, syncable, toUrl, hostOf } from "./lib/state.js";
+import ForceUsernameChange from "./components/ForceUsernameChange.jsx";
+import { applyAppearance, applyRemote, hasPendingPush, loadState, MAX_HISTORY, mergeOnSignIn, mergeState, saveState, setSyncAccount, syncable, toUrl, hostOf } from "./lib/state.js";
 import { startController, realUrl } from "./lib/proxy.js";
 import { restoreBrowserState, startBrowserSync, clearBrowserState } from "./lib/browserSync.js";
 import { runExtensions, hostMatches } from "./lib/extensions.js";
@@ -14,7 +15,6 @@ import Admin from "./components/Admin.jsx";
 import Extensions from "./components/Extensions.jsx";
 import { BookmarkBar, BookmarkManager } from "./components/Bookmarks.jsx";
 import ChatV2App from "./chat2/ChatV2App.jsx";
-import DirectMessages from "./components/DirectMessages.jsx";
 import Pending from "./components/Pending.jsx";
 import OSRoot from "./os/OSRoot.jsx";
 import SignInScreen from "./components/SignInScreen.jsx";
@@ -35,11 +35,9 @@ function blockedHostOf(url) {
 }
 
 const NEW_TAB = "New Tab";
-const INTERNAL = { settings: "Settings", history: "History", downloads: "Downloads", bookmarks: "Bookmarks", admin: "Admin", extensions: "Extensions", chat: "Chat", messages: "Direct messages" };
+const INTERNAL = { settings: "Settings", history: "History", downloads: "Downloads", bookmarks: "Bookmarks", admin: "Admin", extensions: "Extensions", chat: "Chat" };
 const GROUP_COLORS = ["#8ab4f8", "#81c995", "#fdd663", "#f28b82", "#c58af9", "#78d9ec"];
-
-// Admin-made pages (mathlab://<name>), filled from /api/pages. Each one is also added to INTERNAL.
-const CUSTOM_PAGES = {};
+const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
 function CustomPage({ data, onOpen, controller }) {
 	const [viewing, setViewing] = useState(null);
@@ -75,7 +73,7 @@ function CustomPage({ data, onOpen, controller }) {
 					<button type="button" className="custom-link" onClick={() => open(l)}>
 						<span className="custom-link-title">{l.title}</span>
 						<span className="custom-link-url">
-							{new URL(l.url).hostname}
+							{hostOf(l.url) || l.url}
 							{l.embed ? " · opens inside MathLab" : ""}
 						</span>
 					</button>
@@ -88,11 +86,13 @@ function CustomPage({ data, onOpen, controller }) {
 // A site shown inside a built-in page. It loads through the same proxy as the browser tabs.
 function EmbedFrame({ url, title, controller, full = false }) {
 	const ref = useRef(null);
-	const host = new URL(url).hostname;
+	const createdRef = useRef(false);
+	const host = hostOf(url);
 	const blocked = isBlockedHostname(host);
 
 	useEffect(() => {
-		if (!controller || !ref.current || blocked) return;
+		if (!controller || !ref.current || blocked || createdRef.current) return;
+		createdRef.current = true;
 		const frame = controller.createFrame(ref.current);
 		frame.go(url);
 	}, [controller, url, blocked]);
@@ -110,7 +110,7 @@ const GLOBE = (
 );
 
 function makeTab(id, url = "", incognito = false) {
-	return { id, url, title: url || NEW_TAB, loading: false, pinned: false, incognito, favicon: "", group: null };
+	return { id, url, title: url || NEW_TAB, loading: false, pinned: false, incognito, favicon: "", group: null, navSeq: 0 };
 }
 
 function tabsReducer(state, action) {
@@ -130,15 +130,26 @@ function tabsReducer(state, action) {
 		}
 		case "activate":
 			return { ...state, activeId: action.id };
-		case "navigate":
+		case "navigate": {
+			const isWeb = !!action.url && !action.url.startsWith("mathlab://") && !blockedHostOf(action.url);
 			return {
 				...state,
-				tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, url: action.url, title: action.title || action.url || NEW_TAB, loading: !!action.url, favicon: "" } : t)),
+				tabs: state.tabs.map((t) =>
+					t.id === action.id
+						? { ...t, url: action.url, title: action.title || action.url || NEW_TAB, loading: isWeb, favicon: "", navSeq: (t.navSeq || 0) + 1 }
+						: t
+				),
 			};
+		}
 		case "loaded":
 			return {
 				...state,
 				tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, url: action.url, title: action.title, favicon: action.favicon, loading: false } : t)),
+			};
+		case "loadError":
+			return {
+				...state,
+				tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, loading: false } : t)),
 			};
 		case "pin": {
 			const tabs = state.tabs.map((t) => (t.id === action.id ? { ...t, pinned: !t.pinned } : t));
@@ -152,11 +163,13 @@ function tabsReducer(state, action) {
 			if (from === -1 || to === -1 || state.tabs[from].pinned !== state.tabs[to].pinned) return state;
 			const tabs = [...state.tabs];
 			const [moving] = tabs.splice(from, 1);
-			tabs.splice(from < to ? to - 1 : to, 0, moving);
+			tabs.splice(to, 0, moving);
 			return { ...state, tabs };
 		}
 		case "group":
 			return { ...state, tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, group: action.group } : t)) };
+		case "reset":
+			return { tabs: [makeTab(1)], activeId: 1, nextId: 2 };
 		default:
 			return state;
 	}
@@ -195,10 +208,10 @@ function shortcutsFor(state) {
 }
 
 // "mathlab://settings", "chrome://history", or just "settings" all open an internal page.
-function internalPageFor(input) {
+function internalPageFor(input, customPages = {}) {
 	const match = input.trim().toLowerCase().match(/^(?:mathlab|scramjet|chrome):\/\/(\w+)\/?$/);
 	const name = match ? match[1] : input.trim().toLowerCase();
-	return INTERNAL[name] ? name : null;
+	return INTERNAL[name] || customPages[name] ? name : null;
 }
 
 
@@ -343,6 +356,9 @@ function BlockedPage({ host, onStartPage }) {
 }
 
 export default function App() {
+	const embedded = new URLSearchParams(window.location.search).get("embed") === "browser";
+	const onDesktopPath = !embedded && (window.location.pathname === "/" || window.location.pathname === "/os");
+
 	const stateRef = useRef(null);
 	if (stateRef.current === null) stateRef.current = loadState();
 	// Timestamp of the account copy this device last saw or wrote. Used to pick up changes from other devices.
@@ -353,8 +369,10 @@ export default function App() {
 	const [tabs, dispatch] = useReducer(tabsReducer, state.settings.onStartup === "session" ? state.session : [], initialTabs);
 	const [controller, setController] = useState(null);
 	const [status, setStatus] = useState("Starting…");
+	const [customPages, setCustomPages] = useState({});
 	const frames = useRef(new Map());
 	const closedRef = useRef([]);
+	const didMountTabsRef = useRef(false);
 	const addressRef = useRef(null);
 	const [address, setAddress] = useState("");
 	const [addrFocused, setAddrFocused] = useState(false);
@@ -400,15 +418,28 @@ export default function App() {
 	const activeTab = tabs.tabs.find((t) => t.id === tabs.activeId) ?? null;
 	const activeInternal = activeTab && activeTab.url.startsWith("mathlab://") ? activeTab.url.slice("mathlab://".length) : null;
 	const activeKind = !activeTab || !activeTab.url ? "newtab" : activeInternal ? "internal" : "web";
+	const activeHost = activeKind === "web" ? hostOf(activeTab?.url) : "";
+	const currentZoom = activeHost ? (state.zoom[activeHost] ?? 1) : 1;
 
-	// Save state and tabs whenever tabs change.
+	// Save state and tabs whenever tabs change (skipping initial mount and desktop mode).
 	useEffect(() => {
+		if (onDesktopPath) return;
+		if (!didMountTabsRef.current) {
+			didMountTabsRef.current = true;
+			return;
+		}
 		const s = stateRef.current;
 		s.session = tabs.tabs
 			.filter((t) => !t.incognito && s.settings.rememberTabs)
 			.map((t) => ({ url: t.url, title: t.title, pinned: t.pinned, group: t.group, active: t.id === tabs.activeId }));
 		saveState(s);
-	}, [tabs]);
+	}, [tabs, onDesktopPath]);
+
+	// Reset reader mode and find-in-page when switching tabs or navigating.
+	useEffect(() => {
+		setReaderMode(null);
+		setFind({ open: false, query: "", count: 0, index: 0 });
+	}, [tabs.activeId, activeTab?.url, activeTab?.navSeq]);
 
 	// Keep the address bar in step with the active tab, unless the user is typing in it.
 	useEffect(() => {
@@ -420,24 +451,33 @@ export default function App() {
 		document.title = NEW_TAB;
 	}, []);
 
-	// Load the admin-made pages so mathlab://<name> opens them.
+	// Load admin-made pages and refresh the blocklist once authenticated.
 	useEffect(() => {
+		if (auth !== "ok" || onDesktopPath) return;
+		refreshBlocklist();
 		fetch("/api/pages", { credentials: "same-origin" })
 			.then((r) => (r.ok ? r.json() : { pages: [] }))
 			.then((d) => {
-				for (const p of d.pages || []) {
-					CUSTOM_PAGES[p.slug] = p;
-					INTERNAL[p.slug] = p.title;
-				}
+				const map = {};
+				for (const p of d.pages || []) map[p.slug] = p;
+				setCustomPages(map);
 			})
 			.catch(() => {});
-	}, []);
+	}, [auth, onDesktopPath]);
 
-	useEffect(() => applyTheme(stateRef.current.settings.theme), []);
+	// Re-render immediately when a bypass code unlocks a blocked site.
+	useEffect(() => {
+		if (onDesktopPath) return;
+		const onUnblock = () => bump();
+		window.addEventListener("mathlab-unblocked", onUnblock);
+		return () => window.removeEventListener("mathlab-unblocked", onUnblock);
+	}, [onDesktopPath]);
+
+	useEffect(() => applyAppearance(stateRef.current.settings), []);
 
 	// Signed in: pick up changes saved from another device, every 30 seconds and when this window gets focus.
 	useEffect(() => {
-		if (auth !== "ok") return;
+		if (auth !== "ok" || onDesktopPath) return;
 		let busy = false;
 		async function pull() {
 			if (busy || hasPendingPush() || document.hidden) return;
@@ -446,7 +486,7 @@ export default function App() {
 				const { state: remote, updatedAt } = await api("GET", "/api/state");
 				if (remote && updatedAt > remoteStamp.current) {
 					remoteStamp.current = updatedAt;
-					replaceState(applyRemote(mergeState(remote), stateRef.current));
+					replaceState(applyRemote(mergeState(remote), stateRef.current), { push: false });
 				}
 			} catch {
 				// Offline or signed out: try again on the next pass.
@@ -460,7 +500,7 @@ export default function App() {
 			clearInterval(timer);
 			window.removeEventListener("focus", pull);
 		};
-	}, [auth]);
+	}, [auth, onDesktopPath]);
 
 	// Site status (maintenance and announcement). Checked every 30 seconds, so a maintenance switch reaches open pages.
 	const [site, setSite] = useState(null);
@@ -474,32 +514,18 @@ export default function App() {
 		return () => clearInterval(timer);
 	}, []);
 
-	// Conversations with unread direct messages. Checked every 20 seconds, and again when you open or leave Direct messages.
-	const [dmUnread, setDmUnread] = useState(0);
-	useEffect(() => {
-		if (auth !== "ok") return;
-		const check = () =>
-			api("GET", "/api/dm")
-				.then((d) => setDmUnread(d.threads.filter((t) => t.unread).length))
-				.catch(() => {});
-		check();
-		const timer = setInterval(check, 20000);
-		return () => clearInterval(timer);
-	}, [auth, activeInternal]);
-
-	// Counts new chat messages since the chat was last open. Checked every 20 seconds.
+	// Counts new chat messages/DMs/requests via /api/v2/chat/unread. Checked every 20 seconds.
 	const [chatUnread, setChatUnread] = useState(0);
 	useEffect(() => {
-		if (auth !== "ok" || !account) return;
+		if (auth !== "ok" || !account || onDesktopPath) return;
 		let alive = true;
 		async function check() {
 			try {
-				const d = await api("GET", "/api/chat");
+				const d = await api("GET", "/api/v2/chat/unread");
 				if (!alive) return;
-				// Use server-side lastReadAt when available, fall back to localStorage
-				const seen = d.lastReadAt || Number(localStorage.getItem("chat-last-seen") || 0);
-				const me = account.toLowerCase();
-				setChatUnread(d.messages.filter((m) => !m.deleted && m.author !== me && m.createdAt > seen).length);
+				const seen = Number(localStorage.getItem("chat-last-seen") || 0);
+				const unreadChannel = d.latestMessageAt && d.latestMessageAt > seen ? 1 : 0;
+				setChatUnread((d.unreadDms || 0) + (d.pendingFriendRequests || 0) + unreadChannel);
 			} catch {}
 		}
 		check();
@@ -508,7 +534,7 @@ export default function App() {
 			alive = false;
 			clearInterval(timer);
 		};
-	}, [auth, account]);
+	}, [auth, account, onDesktopPath]);
 	useEffect(() => {
 		if (activeInternal === "chat") {
 			localStorage.setItem("chat-last-seen", String(Date.now()));
@@ -516,45 +542,47 @@ export default function App() {
 		}
 	}, [activeInternal]);
 
-	// Record downloads signalled by injected listeners inside proxy iframes.
-	useEffect(() => {
+	function recordDownload(entry) {
 		const DOWNLOADS_KEY = "mathlabos-browser-downloads-v1";
-		function onMessage(event) {
-			if (!event.data || event.data.type !== "mathlab-download") return;
-			const { name, url } = event.data;
-			try {
-				const existing = JSON.parse(localStorage.getItem(DOWNLOADS_KEY) || "[]");
-				existing.unshift({ name: name || "file", url: url || "", time: Date.now() });
-				if (existing.length > 100) existing.length = 100;
-				localStorage.setItem(DOWNLOADS_KEY, JSON.stringify(existing));
-			} catch {}
-		}
-		window.addEventListener("message", onMessage);
-		return () => window.removeEventListener("message", onMessage);
-	}, []);
+		try {
+			const existing = JSON.parse(localStorage.getItem(DOWNLOADS_KEY) || "[]");
+			existing.unshift(entry);
+			if (existing.length > 100) existing.length = 100;
+			localStorage.setItem(DOWNLOADS_KEY, JSON.stringify(existing));
+			window.dispatchEvent(new Event("mathlab-downloads-changed"));
+		} catch {}
+	}
 
 	// Start the proxy, then restore any signed-in account.
 	useEffect(() => {
-		startController()
-			.then((c) => {
-				setController(c);
-				setStatus("");
-			})
-			.catch((err) => setStatus("Browsing is unavailable: " + err.message));
+		if (!onDesktopPath) {
+			startController()
+				.then((c) => {
+					setController(c);
+					setStatus("");
+				})
+				.catch((err) => setStatus("Browsing is unavailable: " + err.message));
+		}
 		api("GET", "/api/me")
-			.then((me) => adoptAccount(me.email, me.isAdmin, me.status, me.mustChangePassword === true))
+			.then((me) => adoptAccount(me.email, me.isAdmin, me.status, me.mustChangePassword === true, me.mustChangeUsername === true))
 			.catch(() => setAuth("out"));
 	}, []);
 
 	// Replaces local state with the account's saved state, or uploads local state on first sign-in.
-	async function adoptAccount(email, admin, status = "approved", mustChangePassword = false) {
-			// A temporary password must be replaced before anything else loads.
-			if (mustChangePassword) {
-				setAccount(email);
-				setIsAdmin(!!admin);
-				setAuth("changepw");
-				return;
-			}
+	async function adoptAccount(email, admin, status = "approved", mustChangePassword = false, mustChangeUsername = false) {
+		// A temporary password must be replaced before anything else loads.
+		if (mustChangePassword) {
+			setAccount(email);
+			setIsAdmin(!!admin);
+			setAuth("changepw");
+			return;
+		}
+		if (mustChangeUsername) {
+			setAccount(email);
+			setIsAdmin(!!admin);
+			setAuth("changeusername");
+			return;
+		}
 		setAccount(email);
 		setIsAdmin(!!admin);
 		if (status === "pending") {
@@ -562,12 +590,13 @@ export default function App() {
 			return;
 		}
 		setAuth("ok");
+		if (onDesktopPath) return;
 		// The account's browser cookies and site storage follow the account, not this device.
 		startController().then(async (c) => {
 			try {
 				await restoreBrowserState(c);
 			} catch {}
-			syncStopRef.current?.();
+			await syncStopRef.current?.();
 			syncStopRef.current = startBrowserSync(c);
 		}).catch(() => {});
 		setSyncAccount(email, (stamp) => {
@@ -589,9 +618,17 @@ export default function App() {
 
 	async function signOut() {
 		// Save the browser state while still signed in, then remove this device's copy.
-		syncStopRef.current?.();
+		try {
+			await syncStopRef.current?.();
+		} catch {}
 		syncStopRef.current = null;
-		startController().then((c) => clearBrowserState(c)).catch(() => clearBrowserState(null));
+		try {
+			const c = controller ?? (onDesktopPath ? null : await startController().catch(() => null));
+			clearBrowserState(c);
+		} catch {
+			clearBrowserState(null);
+		}
+		setCustomPages({});
 		setAuth("out");
 		try {
 			await api("POST", "/api/auth/logout");
@@ -601,14 +638,21 @@ export default function App() {
 		setSyncAccount(null);
 	}
 
-	async function deleteAccount() {
-		if (!confirm(`Delete the account ${account}? Your saved history, bookmarks, settings and published extensions will be removed from the server. This cannot be undone.`)) return;
+	async function deleteAccount(skipConfirm = false) {
+		if (!skipConfirm && !confirm(`Delete the account ${account}? Your saved history, bookmarks, settings and published extensions will be removed from the server. This cannot be undone.`)) return;
 		try {
 			await api("DELETE", "/api/account");
 		} catch (err) {
-			alert(err.message);
+			setStatus(err.message);
 			return;
 		}
+		try {
+			await syncStopRef.current?.();
+		} catch {}
+		syncStopRef.current = null;
+		clearBrowserState(controller);
+		setCustomPages({});
+		setAuth("out");
 		setAccount(null);
 		setIsAdmin(false);
 		setSyncAccount(null);
@@ -617,32 +661,32 @@ export default function App() {
 	// Applies a change to the saved state, stores it, and redraws.
 	function change(mutate) {
 		mutate(stateRef.current);
-		applyTheme(stateRef.current.settings.theme);
+		applyAppearance(stateRef.current.settings);
 		saveState(stateRef.current);
 		bump();
 	}
 
-	function replaceState(next) {
+	function replaceState(next, { push = true } = {}) {
 		stateRef.current = next;
-		saveState(next);
-		document.documentElement.style.setProperty("--accent", (ACCENTS[next.settings.accent] ?? ACCENTS.blue).accent);
-		document.documentElement.style.setProperty("--primary", (ACCENTS[next.settings.accent] ?? ACCENTS.blue).primary);
+		saveState(next, { push });
+		applyAppearance(next.settings);
 		bump();
 	}
 
 	function go(id, input) {
 		const value = input.trim();
 		if (!value) return;
-		const page = internalPageFor(value);
+		const page = internalPageFor(value, customPages);
 		if (page) {
-			dispatch({ type: "navigate", id, url: "mathlab://" + page, title: INTERNAL[page] });
+			dispatch({ type: "navigate", id, url: "mathlab://" + page, title: customPages[page]?.title || INTERNAL[page] });
 			return;
 		}
 		dispatch({ type: "navigate", id, url: toUrl(value, stateRef.current.settings.searchEngine) });
 	}
 
 	function openInternal(page) {
-		if (activeTab) dispatch({ type: "navigate", id: activeTab.id, url: "mathlab://" + page, title: INTERNAL[page] });
+		const title = customPages[page]?.title || INTERNAL[page];
+		if (activeTab) dispatch({ type: "navigate", id: activeTab.id, url: "mathlab://" + page, title });
 		else dispatch({ type: "open", url: "mathlab://" + page });
 	}
 
@@ -664,8 +708,29 @@ export default function App() {
 		if (tab?.incognito || !s.settings.saveHistory) return;
 		if (s.history[0]?.url === url) return;
 		s.history.unshift({ title: title || url, url, time: Date.now() });
-		if (s.history.length > 500) s.history.length = 500;
+		if (s.history.length > MAX_HISTORY) s.history.length = MAX_HISTORY;
 		saveState(s);
+	}
+
+	function setHostZoom(host, nextZoom) {
+		if (!host) return;
+		const clamped = Math.max(0.5, Math.min(2, Math.round(nextZoom * 100) / 100));
+		change((s) => {
+			if (clamped === 1) delete s.zoom[host];
+			else s.zoom[host] = clamped;
+		});
+	}
+
+	function stepZoom(delta) {
+		if (!activeHost) return;
+		const cur = stateRef.current.zoom[activeHost] ?? 1;
+		if (delta > 0) {
+			const next = ZOOM_STEPS.find((z) => z > cur + 0.01) ?? 2;
+			setHostZoom(activeHost, next);
+		} else {
+			const next = [...ZOOM_STEPS].reverse().find((z) => z < cur - 0.01) ?? 0.5;
+			setHostZoom(activeHost, next);
+		}
 	}
 
 	function onLoaded(id, url, title, favicon) {
@@ -748,6 +813,23 @@ export default function App() {
 				else if (find.open) closeFind();
 				setMenu(null);
 				return;
+			}
+			if ((event.ctrlKey || event.metaKey) && !event.altKey && activeKind === "web") {
+				if (event.key === "=" || event.key === "+") {
+					event.preventDefault();
+					stepZoom(1);
+					return;
+				}
+				if (event.key === "-" || event.key === "_") {
+					event.preventDefault();
+					stepZoom(-1);
+					return;
+				}
+				if (event.key === "0") {
+					event.preventDefault();
+					setHostZoom(activeHost, 1);
+					return;
+				}
 			}
 			const action = actionFor(comboFrom(event), stateRef.current.settings.shortcuts);
 			if (!action) return;
@@ -837,7 +919,11 @@ export default function App() {
 		items.push(
 			"-",
 			{ label: "Close", run: () => closeTab(tab) },
-			{ label: "Close other tabs", disabled: tabs.tabs.length < 2, run: () => tabs.tabs.filter((t) => t.id !== tab.id).forEach(closeTab) }
+			{
+				label: "Close other tabs",
+				disabled: tabs.tabs.filter((t) => t.id !== tab.id && !t.pinned).length === 0,
+				run: () => tabs.tabs.filter((t) => t.id !== tab.id && !t.pinned).forEach(closeTab),
+			}
 		);
 		return items;
 	}
@@ -853,23 +939,19 @@ export default function App() {
 	async function recheck() {
 		try {
 			const me = await api("GET", "/api/me");
-			adoptAccount(me.email, me.isAdmin, me.status, me.mustChangePassword === true);
+			adoptAccount(me.email, me.isAdmin, me.status, me.mustChangePassword === true, me.mustChangeUsername === true);
 		} catch {
 			setAuth("out");
 		}
 	}
 	if (auth === "checking") return <div className="gate-screen"><div className="gate-msg">Loading MathLab…</div></div>;
+	if (auth === "changeusername") return <ForceUsernameChange currentUsername={account} onDone={recheck} onSignOut={signOut} />;
 	if (auth === "changepw") return <ForcePasswordChange onDone={recheck} onSignOut={signOut} />;
 		if (auth === "pending") return <Pending email={account} onRecheck={recheck} onSignOut={signOut} />;
 	// Maintenance: signed-in people other than admins see the maintenance screen.
 	if (auth === "ok" && site?.maintenance && !isAdmin) return <Maintenance site={site} onRecheck={() => window.location.reload()} />;
-	// The MathLabOS desktop, at /os.
-	// The desktop is the landing page: "/" and "/os" open MathLabOS. The classic browser is at "/browser".
-	// The browser runs inside the Browser app as a frame: ?embed=browser. Everything else at "/" or "/os" is the desktop.
-	const embedded = new URLSearchParams(window.location.search).get("embed") === "browser";
-	const onDesktopPath = !embedded && (window.location.pathname === "/" || window.location.pathname === "/os");
 	if (!account) {
-		return <SignInScreen onSignedIn={(email, admin, status, mustChange) => adoptAccount(email, admin, status, mustChange)} />;
+		return <SignInScreen onSignedIn={(email, admin, status, mustChange, mustChangeUsername) => adoptAccount(email, admin, status, mustChange, mustChangeUsername)} />;
 	}
 	if (auth === "ok" && onDesktopPath) {
 		return <OSRoot account={account} isAdmin={isAdmin} onExit={signOut} />;
@@ -927,12 +1009,13 @@ export default function App() {
 										setMenu({ x: e.clientX, y: e.clientY, items: tabMenuItems(tab) });
 									}}
 									onMouseDown={(e) => {
-										if (e.button === 1) closeTab(tab);
+										if (e.button === 1 && !tab.pinned) {
+											e.preventDefault();
+											closeTab(tab);
+										}
 									}}
 								>
-									<span className="favicon">
-										{tab.loading ? <span className="spinner" /> : tab.favicon ? <img src={tab.favicon} alt="" width="16" height="16" /> : GLOBE}
-									</span>
+									<TabFavicon tab={tab} />
 									{!tab.pinned && <span className="title">{tab.title}</span>}
 									{!tab.pinned && (
 										<button
@@ -990,76 +1073,32 @@ export default function App() {
 					<Icon name="home" />
 				</button>
 
-				<form
-					id="omnibox-form"
-					autoComplete="off"
-					onSubmit={(e) => {
-						e.preventDefault();
-						if (activeTab) go(activeTab.id, address);
-						addressRef.current?.blur();
-					}}
-				>
-					{siteOpen && activeKind === "web" && activeTab && (() => {
-							const host = hostOf(activeTab.url);
-							const exts = Object.values(state.installed).filter((x) => x.enabled && hostMatches(host, x.matches));
-							return (
-								<div id="site-panel" onClick={(e) => e.stopPropagation()}>
-									<strong>{host}</strong>
-									<p className="muted">Pages load through MathLab’s proxy, which fetches the site for you.</p>
-									<p className="muted">The address uses {activeTab.url.startsWith("https://") ? "HTTPS (encrypted)" : "HTTP (not encrypted)"}.</p>
-									<div className="site-panel-section">Extensions running here</div>
-									{exts.length === 0 && <p className="muted">None.</p>}
-									{exts.map((x) => (
-										<div key={x.id} className="site-panel-row">
-											<span>{x.name}</span>
-											<small className="muted">{x.permissions.join(", ") || "no permissions"}</small>
-										</div>
-									))}
-									<div className="row-actions">
-										<button className="button" onClick={() => { setSiteOpen(false); openInternal("extensions"); }}>Manage extensions</button>
-										<button className="button" onClick={() => { change((draft) => { draft.history = draft.history.filter((h) => hostOf(h.url) !== host); }); setSiteOpen(false); }}>Remove from history</button>
-									</div>
-								</div>
-							);
-						})()}
-						{addrFocused && suggestions.length > 0 && (
-							<div id="suggest" role="listbox">
-								{suggestions.map((s, i) => (
-									<button
-										type="button"
-										key={s.url}
-										className={"suggest-row" + (i === suggestIndex ? " active" : "")}
-										onMouseDown={(e) => {
-											e.preventDefault();
-											if (activeTab) go(activeTab.id, s.url);
-											addressRef.current?.blur();
-										}}
-									>
-										<span className="suggest-kind">
-											<Icon name={s.bookmark ? "starOutline" : "history"} size={16} />
-										</span>
-										<span className="suggest-title">{s.title}</span>
-										<span className="suggest-url">{s.url}</span>
-									</button>
-								))}
-							</div>
-						)}
+				<div id="omnibox-wrap">
+					<form
+						id="omnibox-form"
+						autoComplete="off"
+						onSubmit={(e) => {
+							e.preventDefault();
+							if (activeTab) go(activeTab.id, address);
+							addressRef.current?.blur();
+						}}
+					>
 						<div id="omnibox">
-						<span id="site-icon" role="button" tabIndex={0} title="Site information" onClick={(e) => { e.stopPropagation(); setSiteOpen((o) => !o); }}>
-							<Icon name="info" size={16} />
-						</span>
-						<input
-							id="address"
-							ref={addressRef}
-							type="text"
-							placeholder="Search or type a URL"
-							spellCheck={false}
-							value={address}
-							onChange={(e) => {
+							<button id="site-icon" type="button" title="Site information" onClick={(e) => { e.stopPropagation(); setSiteOpen((o) => !o); }}>
+								<Icon name={activeKind === "web" && activeTab?.url?.startsWith("https://") ? "lock" : "info"} size={15} />
+							</button>
+							<input
+								id="address"
+								ref={addressRef}
+								type="text"
+								placeholder="Search or type a URL"
+								spellCheck={false}
+								value={address}
+								onChange={(e) => {
 									setAddress(e.target.value);
 									setSuggestIndex(-1);
 								}}
-							onFocus={(e) => {
+								onFocus={(e) => {
 									e.target.select();
 									setAddrFocused(true);
 								}}
@@ -1067,8 +1106,8 @@ export default function App() {
 									setAddrFocused(false);
 									setSuggestIndex(-1);
 								}}
-							onKeyDown={(e) => {
-								if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+								onKeyDown={(e) => {
+									if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 										if (suggestions.length === 0) return;
 										e.preventDefault();
 										const step = e.key === "ArrowDown" ? 1 : -1;
@@ -1082,26 +1121,82 @@ export default function App() {
 										return;
 									}
 									if (e.key === "Escape") {
-									setAddress(activeTab?.url ?? "");
-									e.target.blur();
-								}
-							}}
-						/>
-						<button id="star" type="button" className={"icon-btn" + (bookmarked ? " on" : "")} title="Bookmark (Ctrl+D)" disabled={activeKind !== "web"} onClick={toggleBookmark}>
-							<Icon name={bookmarked ? "starFilled" : "starOutline"} size={18} />
-						</button>
-						<button id="reader-btn" type="button" className={"icon-btn" + (readerMode !== null ? " on" : "")} title="Reader mode" disabled={activeKind !== "web"} onClick={(e) => { e.preventDefault(); toggleReaderMode(); }}>
-							<Icon name="reader" size={18} />
-						</button>
-					</div>
-				</form>
+										setAddress(activeTab?.url ?? "");
+										e.target.blur();
+									}
+								}}
+							/>
+							{activeTab?.incognito && <span id="incognito-chip" className="chip">Incognito</span>}
+							{activeKind === "web" && currentZoom !== 1 && (
+								<button
+									id="zoom-chip"
+									type="button"
+									className="chip"
+									title="Reset zoom (Ctrl+0)"
+									onClick={() => setHostZoom(activeHost, 1)}
+								>
+									{Math.round(currentZoom * 100)}%
+								</button>
+							)}
+							<button id="star" type="button" className={"icon-btn" + (bookmarked ? " on" : "")} title="Bookmark (Ctrl+D)" disabled={activeKind !== "web"} onClick={toggleBookmark}>
+								<Icon name={bookmarked ? "starFilled" : "starOutline"} size={18} />
+							</button>
+							<button id="reader-btn" type="button" className={"icon-btn" + (readerMode !== null ? " on" : "")} title="Reader mode" disabled={activeKind !== "web"} onClick={(e) => { e.preventDefault(); toggleReaderMode(); }}>
+								<Icon name="reader" size={18} />
+							</button>
+						</div>
+					</form>
+
+					{siteOpen && activeKind === "web" && activeTab && (() => {
+						const host = hostOf(activeTab.url);
+						const exts = Object.values(state.installed).filter((x) => x.enabled && hostMatches(host, x.matches));
+						return (
+							<div id="site-panel" onClick={(e) => e.stopPropagation()}>
+								<strong>{host}</strong>
+								<p className="muted">Pages load through MathLab’s proxy, which fetches the site for you.</p>
+								<p className="muted">The address uses {activeTab.url.startsWith("https://") ? "HTTPS (encrypted)" : "HTTP (not encrypted)"}.</p>
+								<div className="site-panel-section">Extensions running here</div>
+								{exts.length === 0 && <p className="muted">None.</p>}
+								{exts.map((x) => (
+									<div key={x.id} className="site-panel-row">
+										<span>{x.name}</span>
+										<small className="muted">{x.permissions.join(", ") || "no permissions"}</small>
+									</div>
+								))}
+								<div className="row-actions">
+									<button type="button" className="button" onClick={() => { setSiteOpen(false); openInternal("extensions"); }}>Manage extensions</button>
+									<button type="button" className="button" onClick={() => { change((draft) => { draft.history = draft.history.filter((h) => hostOf(h.url) !== host); }); setSiteOpen(false); }}>Remove from history</button>
+								</div>
+							</div>
+						);
+					})()}
+					{addrFocused && suggestions.length > 0 && (
+						<div id="suggest" role="listbox">
+							{suggestions.map((s, i) => (
+								<button
+									type="button"
+									key={s.url}
+									className={"suggest-row" + (i === suggestIndex ? " active" : "")}
+									onMouseDown={(e) => {
+										e.preventDefault();
+										if (activeTab) go(activeTab.id, s.url);
+										addressRef.current?.blur();
+									}}
+								>
+									<span className="suggest-kind">
+										<Icon name={s.bookmark ? "starOutline" : "history"} size={16} />
+									</span>
+									<span className="suggest-title">{s.title}</span>
+									<span className="suggest-url">{s.url}</span>
+								</button>
+							))}
+						</div>
+					)}
+				</div>
 
 				<button className="icon-btn chat-btn" title={chatUnread ? `Chat (${chatUnread} new)` : "Chat"} onClick={() => openInternal("chat")}>
 					<Icon name="chat" />
 					{chatUnread > 0 && <span className="dm-badge">{chatUnread > 9 ? "9+" : chatUnread}</span>}
-				</button>
-				<button className="icon-btn dm-button" title={dmUnread ? `Direct messages (${dmUnread} unread)` : "Direct messages"} onClick={() => openInternal("messages")}>
-					✉{dmUnread > 0 && <span className="dm-badge">{dmUnread > 9 ? "9+" : dmUnread}</span>}
 				</button>
 				<button className="icon-btn" title="Extensions" onClick={() => openInternal("extensions")}>
 					<Icon name="extension" />
@@ -1173,14 +1268,21 @@ export default function App() {
 						active={tab.id === tabs.activeId}
 						controller={controller}
 						state={state}
-						onFrame={(frame) => frames.current.set(tab.id, frame)}
+						customPages={customPages}
+						onFrame={(frame) => {
+							if (frame) frames.current.set(tab.id, frame);
+							else frames.current.delete(tab.id);
+						}}
 						onLoaded={onLoaded}
+						onLoadFailed={() => dispatch({ type: "loadError", id: tab.id })}
+						onDownload={recordDownload}
 						onNavigate={(url) => go(tab.id, url)}
 						onOpenInternal={openInternal}
 						shortcuts={shortcutsFor(state)}
 						recent={recentFor(state)}
 						change={change}
 						onReplaceState={replaceState}
+						onResetTabs={() => dispatch({ type: "reset" })}
 						account={account}
 						isAdmin={isAdmin}
 						onSignIn={() => setAccountOpen(true)}
@@ -1232,10 +1334,40 @@ export default function App() {
 	);
 }
 
-// A small menu at the mouse position. Closes on any click outside it.
-function ContextMenu({ x, y, items, onClose }) {
+function TabFavicon({ tab }) {
+	const [failed, setFailed] = useState(false);
+	useEffect(() => {
+		setFailed(false);
+	}, [tab.favicon]);
 	return (
-		<div className="ctx-menu" style={{ left: x, top: y }} onClick={(e) => e.stopPropagation()}>
+		<span className="favicon">
+			{tab.loading ? (
+				<span className="spinner" />
+			) : tab.favicon && !failed ? (
+				<img src={tab.favicon} alt="" width="16" height="16" onError={() => setFailed(true)} />
+			) : (
+				GLOBE
+			)}
+		</span>
+	);
+}
+
+// A small menu at the mouse position. Clamped to viewport, closes on any click outside it.
+function ContextMenu({ x, y, items, onClose }) {
+	const ref = useRef(null);
+	const [pos, setPos] = useState({ left: x, top: y });
+
+	useLayoutEffect(() => {
+		if (!ref.current) return;
+		const rect = ref.current.getBoundingClientRect();
+		setPos({
+			left: Math.max(8, Math.min(x, window.innerWidth - rect.width - 8)),
+			top: Math.max(8, Math.min(y, window.innerHeight - rect.height - 8)),
+		});
+	}, [x, y, items.length]);
+
+	return (
+		<div ref={ref} className="ctx-menu" style={{ left: pos.left, top: pos.top }} onClick={(e) => e.stopPropagation()}>
 			{items.map((item, i) =>
 				item === "-" ? (
 					<hr key={i} />
@@ -1262,14 +1394,18 @@ function TabPage({
 	active,
 	controller,
 	state,
+	customPages,
 	onFrame,
 	onLoaded,
+	onLoadFailed,
+	onDownload,
 	onNavigate,
 	onOpenInternal,
 	shortcuts,
 	recent,
 	change,
 	onReplaceState,
+	onResetTabs,
 	account,
 	isAdmin,
 	onSignIn,
@@ -1279,11 +1415,15 @@ function TabPage({
 	onOpenHistoryUrl,
 }) {
 	const iframeRef = useRef(null);
+	const frameCreatedRef = useRef(false);
 	const [frame, setFrame] = useState(null);
 	const lastUrl = useRef("");
+	const lastNavSeq = useRef(-1);
 	const [query, setQuery] = useState("");
 	const isInternal = tab.url.startsWith("mathlab://");
 	const page = isInternal ? tab.url.slice("mathlab://".length) : null;
+	const host = !isInternal && tab.url ? hostOf(tab.url) : "";
+	const zoom = host ? (state.zoom[host] ?? 1) : 1;
 
 	const [pageError, setPageError] = useState(null);
 
@@ -1292,28 +1432,45 @@ function TabPage({
 		const onUnblock = () => {
 			if (!frame || !tab.url || tab.url.startsWith("mathlab://") || blockedHostOf(tab.url)) return;
 			lastUrl.current = tab.url;
+			lastNavSeq.current = tab.navSeq;
 			setPageError(null);
 			frame.go(tab.url);
 		};
 		window.addEventListener("mathlab-unblocked", onUnblock);
 		return () => window.removeEventListener("mathlab-unblocked", onUnblock);
-	}, [frame, tab.url]);
+	}, [frame, tab.url, tab.navSeq]);
 
-	// Create the Scramjet frame once the proxy is ready.
+	// Create the Scramjet frame once the proxy is ready, and clean up on unmount.
 	useEffect(() => {
 		if (!controller || !iframeRef.current) return;
-		const created = controller.createFrame(iframeRef.current);
-		onFrame(created);
-		setFrame(created);
+		if (!frameCreatedRef.current) {
+			frameCreatedRef.current = true;
+			const created = controller.createFrame(iframeRef.current);
+			onFrame(created);
+			setFrame(created);
+		}
+		return () => {
+			onFrame(null);
+		};
 	}, [controller]);
 
-	// Load the tab's web address whenever it changes.
+	// Load the tab's web address whenever it changes or navSeq bumps.
 	useEffect(() => {
-		if (!frame || !tab.url || isInternal || lastUrl.current === tab.url || blockedHostOf(tab.url)) return;
+		if (!frame || !tab.url || isInternal || blockedHostOf(tab.url)) return;
+		if (lastUrl.current === tab.url && lastNavSeq.current === tab.navSeq) return;
 		lastUrl.current = tab.url;
+		lastNavSeq.current = tab.navSeq;
 		setPageError(null);
 		frame.go(tab.url);
-	}, [frame, tab.url]);
+	}, [frame, tab.url, tab.navSeq, isInternal]);
+
+	// Apply per-host zoom whenever zoom changes.
+	useEffect(() => {
+		try {
+			const doc = iframeRef.current?.contentDocument;
+			if (doc?.documentElement) doc.documentElement.style.zoom = zoom === 1 ? "" : String(zoom);
+		} catch {}
+	}, [zoom]);
 
 	function handleLoad() {
 		if (!frame || isInternal) return;
@@ -1327,6 +1484,7 @@ function TabPage({
 		const failure = pageErrorOf(iframeRef.current);
 		if (failure) {
 			setPageError(failure);
+			onLoadFailed();
 			return;
 		}
 		setPageError(null);
@@ -1343,6 +1501,9 @@ function TabPage({
 			const doc = iframeRef.current.contentDocument;
 			title = doc.title || url;
 			favicon = doc.querySelector('link[rel~="icon"]')?.href ?? "";
+			const pageHost = hostOf(url);
+			const pageZoom = pageHost ? (state.zoom[pageHost] ?? 1) : 1;
+			if (doc.documentElement) doc.documentElement.style.zoom = pageZoom === 1 ? "" : String(pageZoom);
 		} catch {}
 		onLoaded(tab.id, url, title, favicon);
 		runExtensions({ iframe: iframeRef.current, url, state, onError: (msg) => console.error(msg) });
@@ -1355,8 +1516,17 @@ function TabPage({
 					const a = e.target.closest("a");
 					if (!a || !a.hasAttribute("download")) return;
 					const rawName = a.getAttribute("download");
-					const name = rawName || a.href.split("/").pop().split("?")[0] || "file";
-					try { window.parent.postMessage({ type: "mathlab-download", name, url: a.href }, "*"); } catch {}
+					let realHref = a.href;
+					try {
+						realHref = realUrl(a.href, frame);
+					} catch {}
+					const name = rawName || realHref.split("/").pop().split("?")[0] || "file";
+					onDownload({
+						id: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
+						name,
+						url: realHref,
+						time: Date.now(),
+					});
 				}, true);
 			}
 		} catch {}
@@ -1436,7 +1606,7 @@ function TabPage({
 				<div className="internal active">
 					{page !== "chat" && (
 						<div className="internal-header">
-							<h1>{INTERNAL[page]}</h1>
+							<h1>{customPages[page]?.title || INTERNAL[page]}</h1>
 						</div>
 					)}
 					{page === "settings" && (
@@ -1446,6 +1616,7 @@ function TabPage({
 							isAdmin={isAdmin}
 							onChange={change}
 							onReplaceState={onReplaceState}
+							onResetTabs={onResetTabs}
 							onSignIn={onSignIn}
 							onSignOut={onSignOut}
 							onDeleteAccount={onDeleteAccount}
@@ -1456,10 +1627,9 @@ function TabPage({
 					{page === "downloads" && <DownloadsPage />}
 					{page === "bookmarks" && <BookmarkManager state={state} onChange={change} onOpen={(url) => onNavigate(url)} setStatus={() => {}} />}
 					{page === "admin" && <Admin isAdmin={isAdmin} />}
-					{CUSTOM_PAGES[page] && <CustomPage data={CUSTOM_PAGES[page]} onOpen={(url) => onNavigate(url)} controller={controller} />}
+					{customPages[page] && <CustomPage data={customPages[page]} onOpen={(url) => onNavigate(url)} controller={controller} />}
 					{page === "extensions" && <Extensions state={state} account={account} change={change} onSignIn={onSignIn} />}
 					{page === "chat" && <ChatV2App windowId="browser-chat" />}
-					{page === "messages" && <DirectMessages account={account} />}
 				</div>
 			)}
 		</>

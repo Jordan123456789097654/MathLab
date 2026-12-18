@@ -113,7 +113,8 @@
 }
 
 /* Colour names the apps use that the theme did not define. Mapped onto the theme's own colours. */
-.os-root {
+:root,
+[data-theme="dark"] {
 	--os-bg: #202124;
 	--os-surface: #2d2f34;
 	--os-surface2: #35373c;
@@ -166,7 +167,17 @@
 	--os-editor-bg: #1e1f22;
 }
 
-.os-root[data-theme="light"] {
+[data-theme="light"] {
+	--os-bg: #f1f3f4;
+	--os-surface: #ffffff;
+	--os-surface2: #e8eaed;
+	--os-border: rgba(0, 0, 0, 0.10);
+	--os-text: #202124;
+	--os-text-muted: #5f6368;
+	--os-accent: #1a73e8;
+	--os-accent-bg: rgba(26, 115, 232, 0.10);
+	--os-danger: #c5221f;
+	--os-glass: rgba(241, 243, 244, 0.86);
 	--os-hover: rgba(0, 0, 0, 0.06);
 	--os-muted-bg: rgba(0, 0, 0, 0.04);
 	--os-surface-alt: #f1f3f4;
@@ -175,6 +186,13 @@
 	--os-btn-bg: #e8eaed;
 	--os-btn-hover: #dadce0;
 	--os-btn-secondary: #e8eaed;
+	--os-active: rgba(26, 115, 232, 0.14);
+	--os-accent-text: #ffffff;
+	--os-accent-border: rgba(26, 115, 232, 0.45);
+	--os-accent-soft: rgba(26, 115, 232, 0.10);
+	--os-accent-soft-hover: rgba(26, 115, 232, 0.18);
+	--os-accent-dark: #1557b0;
+	--os-accent-light: #8ab4f8;
 	--os-code-bg: #f1f3f4;
 	--os-code-block-bg: #f1f3f4;
 	--os-code-block-text: #202124;

@@ -17,7 +17,14 @@ export default function ShortcutEditor({ shortcuts, onChange }) {
 				return;
 			}
 			const combo = comboFrom(event);
-			if (!combo || !/[a-z0-9]/.test(combo.split("+").pop()) && combo.split("+").pop().length < 2) return;
+			if (!combo) return;
+			const keyPart = combo.split("+").pop();
+			const hasMod = event.ctrlKey || event.metaKey || event.altKey;
+			if (["ctrl", "shift", "alt"].includes(keyPart)) return;
+			if (!hasMod && !/^f\d{1,2}$/i.test(keyPart)) {
+				setMessage("Use Ctrl or Alt with a key (or an F-key).");
+				return;
+			}
 			const clash = Object.keys(current).find((id) => id !== recording && current[id] === combo);
 			if (clash) {
 				setMessage(`${prettyCombo(combo)} is already used for ${ACTIONS.find((a) => a.id === clash)?.label}.`);

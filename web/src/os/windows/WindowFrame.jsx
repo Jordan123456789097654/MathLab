@@ -1,5 +1,6 @@
 import { workArea } from "./workArea.js";
-import { useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useWindows } from "./WindowManager.jsx";
 import { appById } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
@@ -36,28 +37,74 @@ function TitleIcon({ icon }) {
 export default function WindowFrame({ window: win }) {
 	const {
 		windows,
+		activeDeskId = "desk-1",
+		desks = [{ id: "desk-1", name: "Desk 1" }],
 		focusWindow, closeWindow, minimizeWindow,
 		toggleMaximize, moveWindow, resizeWindow, snapWindow,
+		moveWindowToDesk,
 	} = useWindows();
 
 	const titleDragRef  = useRef(null);
 	const resizeDragRef = useRef(null);
+	const leaveTimerRef = useRef(null);
+	const titleMenuRef  = useRef(null);
 	const [snapPreview, setSnapPreview] = useState(null);
-	// "close" or "min" while the short exit animation plays; the window is removed when it ends.
+	const [titleMenu, setTitleMenu]     = useState(null);
+	// "close" or "min" while the short exit animation plays; the window is removed/minimized when it ends.
 	const [leaving, setLeaving] = useState(null);
-	function leave(kind) {
+
+	useEffect(() => {
+		return () => {
+			if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
+		};
+	}, []);
+
+	// Close titlebar context menu on outside click or Escape.
+	useEffect(() => {
+		if (!titleMenu) return;
+		function onDown(e) {
+			if (titleMenuRef.current && !titleMenuRef.current.contains(e.target)) {
+				setTitleMenu(null);
+			}
+		}
+		function onKey(e) {
+			if (e.key === "Escape") setTitleMenu(null);
+		}
+		document.addEventListener("mousedown", onDown);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onDown);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [titleMenu]);
+
+	const leave = useCallback((kind) => {
 		if (leaving) return;
 		setLeaving(kind);
-		setTimeout(() => (kind === "close" ? closeWindow(win.id) : minimizeWindow(win.id)), 160);
-	}
+		leaveTimerRef.current = setTimeout(() => {
+			leaveTimerRef.current = null;
+			if (kind === "close") {
+				closeWindow(win.id);
+			} else {
+				setLeaving(null);
+				minimizeWindow(win.id);
+			}
+		}, 160);
+	}, [leaving, closeWindow, minimizeWindow, win.id]);
 
 	// All hooks run before any early return. A return above a hook changes the hook count and crashes the desktop.
 	const app = appById(win.appId);
 	const AppComponent = app ? app.component : null;
 
-	// Focused = highest z-index among all visible windows.
-	const maxZ = windows.reduce((m, w) => Math.max(m, w.z), -Infinity);
-	const isFocused = win.z === maxZ;
+	const winDeskId = win.deskId || "desk-1";
+	const isHidden = Boolean(win.minimized) || winDeskId !== activeDeskId;
+
+	// Focused = highest z-index among non-minimized windows on the active desk.
+	const maxZ = windows.reduce((m, w) => {
+		if (w.minimized || (w.deskId || "desk-1") !== activeDeskId) return m;
+		return Math.max(m, w.z);
+	}, -Infinity);
+	const isFocused = !isHidden && win.z === maxZ;
 
 	// Compute displayed rectangle
 	const isMaxed = win.maximized || win.snap === "max";
@@ -117,7 +164,7 @@ export default function WindowFrame({ window: win }) {
 		setSnapPreview(null);
 	}, [win.id, snapPreview, snapWindow]);
 
-	// ── Resize handle (bottom-right corner) ─────────────────────────────────
+	// ── Resize handles ──────────────────────────────────────────────────────
 	const onResizeDown = useCallback((e) => {
 		if (e.button !== 0) return;
 		e.stopPropagation();
@@ -125,9 +172,9 @@ export default function WindowFrame({ window: win }) {
 		resizeDragRef.current = {
 			dir: e.currentTarget.dataset.dir || "se",
 			startX: e.clientX, startY: e.clientY,
-			ox: win.x, oy: win.y, ow: win.w, oh: win.h,
+			ox: rect.x, oy: rect.y, ow: rect.w, oh: rect.h,
 		};
-	}, [win]);
+	}, [rect.x, rect.y, rect.w, rect.h]);
 
 	const onResizeMove = useCallback((e) => {
 		const d = resizeDragRef.current;
@@ -138,25 +185,51 @@ export default function WindowFrame({ window: win }) {
 		if (d.dir.includes("e")) nw = d.ow + dx;
 		if (d.dir.includes("s")) nh = d.oh + dy;
 		if (d.dir.includes("w")) { nw = d.ow - dx; nx = d.ox + dx; }
-		if (d.dir.includes("n")) { nh = d.oh - dy; ny = d.oy + dy; }
+		if (d.dir.includes("n")) {
+			nh = d.oh - dy;
+			ny = d.oy + dy;
+			if (ny < 0) {
+				nh = d.oy + d.oh;
+				ny = 0;
+			}
+		}
 		// Never let a window reach under the shelf.
 		if (ny + nh > workArea().h) nh = Math.max(200, workArea().h - ny);
 		// Keep the window at its minimum size without letting it jump when an edge hits the limit.
 		if (nw < 320) { if (d.dir.includes("w")) nx = d.ox + d.ow - 320; nw = 320; }
-		if (nh < 200) { if (d.dir.includes("n")) ny = d.oy + d.oh - 200; nh = 200; }
+		if (nh < 200) { if (d.dir.includes("n")) ny = Math.max(0, d.oy + d.oh - 200); nh = 200; }
 		moveWindow(win.id, nx, ny);
 		resizeWindow(win.id, nw, nh);
 	}, [win.id, resizeWindow, moveWindow]);
 
 	const onResizeUp = useCallback(() => { resizeDragRef.current = null; }, []);
 
-	if (!app || win.minimized || !AppComponent) return null;
+	const onTitleContextMenu = useCallback((e) => {
+		e.preventDefault();
+		e.stopPropagation();
+		const vw = globalThis.innerWidth || 1280;
+		const vh = workArea().h;
+		setTitleMenu({
+			x: Math.max(8, Math.min(e.clientX, vw - 210)),
+			y: Math.max(8, Math.min(e.clientY, vh - 240)),
+		});
+	}, []);
+
+	if (!app || !AppComponent) return null;
+
 	return (
 		<>
-			<SnapPreview zone={snapPreview} />
+			{!isHidden && <SnapPreview zone={snapPreview} />}
 			<div
 				className={`os-window${isMaxed ? " os-window--max" : ""}${isFocused ? " os-window--focused" : ""}${leaving ? " os-window--" + leaving : ""}`}
-				style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: win.z }}
+				style={{
+					display: isHidden ? "none" : undefined,
+					left: rect.x,
+					top: rect.y,
+					width: rect.w,
+					height: rect.h,
+					zIndex: win.z,
+				}}
 				onPointerDownCapture={handleFocusCapture}
 			>
 				{/* ── Title bar ── */}
@@ -165,7 +238,9 @@ export default function WindowFrame({ window: win }) {
 					onPointerDown={onTitleDown}
 					onPointerMove={onTitleMove}
 					onPointerUp={onTitleUp}
+					onPointerCancel={onTitleUp}
 					onDoubleClick={() => toggleMaximize(win.id)}
+					onContextMenu={onTitleContextMenu}
 				>
 					<div className="os-window-title-group">
 						<TitleIcon icon={app.icon} />
@@ -229,6 +304,7 @@ export default function WindowFrame({ window: win }) {
 						onPointerDown={onResizeDown}
 						onPointerMove={onResizeMove}
 						onPointerUp={onResizeUp}
+						onPointerCancel={onResizeUp}
 					/>
 				))}
 				{/* ── Resize handle — bottom-right corner ── */}
@@ -239,9 +315,76 @@ export default function WindowFrame({ window: win }) {
 						onPointerDown={onResizeDown}
 						onPointerMove={onResizeMove}
 						onPointerUp={onResizeUp}
+						onPointerCancel={onResizeUp}
 					/>
 				)}
 			</div>
+
+			{/* ── Titlebar right-click context menu ── */}
+			{titleMenu && createPortal(
+				<div
+					ref={titleMenuRef}
+					className="os-window-ctx-menu"
+					style={{ left: titleMenu.x, top: titleMenu.y }}
+					role="menu"
+				>
+					<button
+						className="os-window-ctx-item"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); leave("min"); }}
+					>
+						Minimize
+					</button>
+					<button
+						className="os-window-ctx-item"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); toggleMaximize(win.id); }}
+					>
+						{isMaxed ? "Restore" : "Maximize"}
+					</button>
+					<div className="os-window-ctx-sep" />
+					<button
+						className="os-window-ctx-item"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); snapWindow(win.id, "left"); }}
+					>
+						Snap Left
+					</button>
+					<button
+						className="os-window-ctx-item"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); snapWindow(win.id, "right"); }}
+					>
+						Snap Right
+					</button>
+					{moveWindowToDesk && desks.length > 0 && (
+						<>
+							<div className="os-window-ctx-sep" />
+							<div className="os-window-ctx-sublabel">Move to Desk</div>
+							{desks.map(d => (
+								<button
+									key={d.id}
+									className={"os-window-ctx-item" + (d.id === winDeskId ? " active" : "")}
+									role="menuitem"
+									disabled={d.id === winDeskId}
+									onClick={() => { setTitleMenu(null); moveWindowToDesk(win.id, d.id); }}
+								>
+									{d.name}{d.id === winDeskId ? " (current)" : ""}
+								</button>
+							))}
+						</>
+					)}
+					<div className="os-window-ctx-sep" />
+					<button
+						className="os-window-ctx-item os-window-ctx-item--danger"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); leave("close"); }}
+					>
+						Close
+					</button>
+				</div>,
+				document.body
+			)}
 		</>
 	);
 }

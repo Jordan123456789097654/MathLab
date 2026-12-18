@@ -39,8 +39,9 @@
 	--os-shadow:    0 8px 32px rgba(0,0,0,0.15);
 }
 
-/* Disable animations in low-perf mode */
-.os-low-perf * {
+/* Disable animations in low-perf or reduce-motion mode */
+.os-low-perf *,
+.os-reduce-motion * {
 	animation-duration: 0.01ms !important;
 	transition-duration: 0.01ms !important;
 }
@@ -341,12 +342,39 @@
 	box-shadow: var(--os-shadow);
 	padding: 20px;
 	min-width: 280px;
+	max-width: min(460px, calc(100vw - 32px));
+	max-height: 75vh;
+	overflow-y: auto;
+}
+
+.os-wallpaper-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 14px;
 }
 
 .os-wallpaper-heading {
 	font-size: 14px;
 	font-weight: 600;
-	margin-bottom: 14px;
+	color: var(--os-text);
+}
+
+.os-wallpaper-close {
+	background: none;
+	border: none;
+	color: var(--os-text-muted);
+	cursor: pointer;
+	padding: 4px;
+	border-radius: 6px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.os-wallpaper-close:hover {
+	background: var(--os-surface2);
 	color: var(--os-text);
 }
 
@@ -665,9 +693,8 @@
 }
 
 .os-tray-popover-left {
-	right: auto;
 	left: auto;
-	right: 220px;
+	right: min(220px, max(8px, calc(100vw - 356px)));
 }
 
 @keyframes os-popover-in {

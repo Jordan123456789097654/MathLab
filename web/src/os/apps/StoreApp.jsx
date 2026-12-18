@@ -117,16 +117,22 @@ function Grid({ apps, installed, onOpen, empty }) {
 }
 
 // Full details for one app.
-function Detail({ appId, installed, onChange, onBack, onOpenApp }) {
+function Detail({ appId, installed, onChange, onBack, onOpenApp, onRemoveApp, onUpdateApp }) {
 	const [app, setApp] = useState(null);
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
+	const [confirmUninstall, setConfirmUninstall] = useState(false);
+	const [removePromptOpen, setRemovePromptOpen] = useState(false);
+	const [removeReason, setRemoveReason] = useState("");
 	const isAdmin = viewerIsAdmin();
 
 	useEffect(() => {
 		let cancelled = false;
 		setApp(null);
 		setError("");
+		setConfirmUninstall(false);
+		setRemovePromptOpen(false);
+		setRemoveReason("");
 		api("GET", "/api/store/apps/" + encodeURIComponent(appId))
 			.then((res) => !cancelled && setApp(res.app))
 			.catch((err) => !cancelled && setError(err.message));
@@ -147,7 +153,12 @@ function Detail({ appId, installed, onChange, onBack, onOpenApp }) {
 		setBusy(true);
 		try {
 			const res = await api("POST", "/api/store/apps/" + app.id + path, body);
+			if (path === "/remove") {
+				onRemoveApp?.(app.id);
+				return;
+			}
 			setApp(res.app);
+			if (res.app) onUpdateApp?.(res.app);
 		} catch (err) {
 			setError(err.message);
 		} finally {
@@ -161,8 +172,8 @@ function Detail({ appId, installed, onChange, onBack, onOpenApp }) {
 	}
 
 	function doUninstall() {
-		if (!window.confirm("Uninstall " + app.name + "? Its saved data on this device will be deleted too.")) return;
 		uninstallApp(app.id);
+		setConfirmUninstall(false);
 		onChange();
 	}
 
@@ -179,17 +190,52 @@ function Detail({ appId, installed, onChange, onBack, onOpenApp }) {
 						{status === "none" && <button className="st-btn st-btn--primary" onClick={doInstall}>Install</button>}
 						{status === "update" && <button className="st-btn st-btn--primary" onClick={doInstall}>Update to {app.version}</button>}
 						{status !== "none" && <button className="st-btn st-btn--primary" onClick={() => onOpenApp(app.id)}>Open</button>}
-						{status !== "none" && <button className="st-btn" onClick={doUninstall}>Uninstall</button>}
+						{status !== "none" && !confirmUninstall && (
+							<button className="st-btn" onClick={() => setConfirmUninstall(true)}>Uninstall</button>
+						)}
+						{status !== "none" && confirmUninstall && (
+							<span className="st-confirm" style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+								<span className="st-muted">Uninstall {app.name} and delete its saved data?</span>
+								<button className="st-btn st-btn--danger" onClick={doUninstall}>Confirm uninstall</button>
+								<button className="st-btn" onClick={() => setConfirmUninstall(false)}>Cancel</button>
+							</span>
+						)}
 					</div>
 					{isAdmin && (
 						<div className="st-actions st-admin">
 							<button className="st-btn" disabled={busy} onClick={() => adminAction("/feature", { featured: !app.featured })}>
 								{app.featured ? "Remove from featured" : "Feature this app"}
 							</button>
-							<button className="st-btn st-btn--danger" disabled={busy} onClick={() => {
-								const reason = window.prompt("Reason for removing " + app.name + " from the store:");
-								if (reason !== null) adminAction("/remove", { reason });
-							}}>Remove from store</button>
+							{!removePromptOpen ? (
+								<button className="st-btn st-btn--danger" disabled={busy} onClick={() => { setRemoveReason(""); setRemovePromptOpen(true); }}>
+									Remove from store
+								</button>
+							) : (
+								<form
+									className="st-confirm"
+									style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
+									onSubmit={(e) => {
+										e.preventDefault();
+										adminAction("/remove", { reason: removeReason.trim() });
+									}}
+								>
+									<input
+										type="text"
+										value={removeReason}
+										onChange={(e) => setRemoveReason(e.target.value)}
+										placeholder="Reason for removal"
+										aria-label={"Reason for removing " + app.name + " from the store"}
+										autoFocus
+										disabled={busy}
+									/>
+									<button type="submit" className="st-btn st-btn--danger" disabled={busy}>
+										{busy ? "Removing…" : "Confirm remove"}
+									</button>
+									<button type="button" className="st-btn" disabled={busy} onClick={() => setRemovePromptOpen(false)}>
+										Cancel
+									</button>
+								</form>
+							)}
 						</div>
 					)}
 				</div>
@@ -246,6 +292,7 @@ export default function StoreApp() {
 	const [apps, setApps] = useState(null);
 	const [error, setError] = useState("");
 	const [view, setView] = useState({ name: "home" }); // home | category | search | installed | detail
+	const [previousView, setPreviousView] = useState({ name: "home" });
 	const [query, setQuery] = useState("");
 	const [installed, setInstalledState] = useState(() => getInstalled());
 
@@ -265,6 +312,7 @@ export default function StoreApp() {
 	}
 
 	function openDetail(id) {
+		if (view.name !== "detail") setPreviousView(view);
 		setView({ name: "detail", id });
 	}
 
@@ -373,8 +421,15 @@ export default function StoreApp() {
 						appId={view.id}
 						installed={installed}
 						onChange={refreshInstalled}
-						onBack={() => setView({ name: "home" })}
+						onBack={() => setView(previousView)}
 						onOpenApp={(id) => openApp("store:" + id)}
+						onRemoveApp={(id) => {
+							setApps((prev) => (prev || []).filter((a) => a.id !== id));
+							setView(previousView);
+						}}
+						onUpdateApp={(updated) => {
+							setApps((prev) => (prev || []).map((a) => (a.id === updated.id ? { ...a, ...updated } : a)));
+						}}
 					/>
 				)}
 			</main>

@@ -1,12 +1,19 @@
 // Lock screen / account picker with password unlock.
 // Never stores the password anywhere.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export default function Lock({ account, onUnlock, onSignOut }) {
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
+	const inputRef = useRef(null);
+
+	useEffect(() => {
+		if (error && !busy) {
+			inputRef.current?.focus();
+		}
+	}, [error, busy]);
 
 	async function handleSubmit(e) {
 		e.preventDefault();
@@ -19,7 +26,7 @@ export default function Lock({ account, onUnlock, onSignOut }) {
 		setError("");
 
 		try {
-			const res = await fetch("/api/auth/login", {
+			const res = await fetch("/api/auth/verify", {
 				method: "POST",
 				credentials: "same-origin",
 				headers: { "Content-Type": "application/json" },
@@ -38,13 +45,17 @@ export default function Lock({ account, onUnlock, onSignOut }) {
 		}
 	}
 
+	const initial = (account || "G").charAt(0).toUpperCase();
+
 	return (
-		<div className="os-lock">
+		<div className="os-lock" role="dialog" aria-label="Lock screen">
 			<div className="os-lock-card">
+				<div className="os-lock-avatar" aria-hidden="true">{initial}</div>
 				<p className="os-lock-name">{account || "Guest"}</p>
 
 				<form className="os-lock-form" onSubmit={handleSubmit}>
 					<input
+						ref={inputRef}
 						type="password"
 						className="os-lock-pass"
 						placeholder="Password"

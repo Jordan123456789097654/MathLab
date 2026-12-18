@@ -51,8 +51,19 @@ function checkPackageContent(text) {
 	return { ok: true };
 }
 
-// Versions become file names, so only plain names are allowed: no slashes, no path tricks.
-const VALID_VERSION = /^[A-Za-z0-9._-]{1,40}$/;
+// Versions become file names, so only plain names are allowed: no slashes, no path tricks, no bare "." or "..".
+const VALID_VERSION = /^(?!\.+$)[A-Za-z0-9._-]{1,40}$/;
+
+function validateScreenshots(screenshots) {
+	if (screenshots === undefined || screenshots === null) return [];
+	if (!Array.isArray(screenshots) || screenshots.length > SCREENSHOTS_MAX) return null;
+	for (const s of screenshots) {
+		if (typeof s !== "string") return null;
+		if (!s.startsWith("data:image/png;base64,") && !s.startsWith("data:image/jpeg;base64,") && !s.startsWith("data:image/webp;base64,")) return null;
+		if (Buffer.byteLength(s, "utf8") > 300 * 1024) return null;
+	}
+	return screenshots;
+}
 
 // Packages live in the database (store.packages), not on disk: hosted disks are wiped on redeploy,
 // which left approved apps with no code. Packages saved before this change are still read from disk.
@@ -115,21 +126,23 @@ export function createStore(ctx) {
 			const store = data(getDb);
 			const app = store.apps[matchApp[1]];
 			if (!app) return sendJson(res, 404, { error: "App not found." });
-			// Only approved apps visible to public; admins see all
-			if (app.status !== "approved") {
-				if (!session || !isAdminAccount(session.email)) return sendJson(res, 404, { error: "App not found." });
+			const viewerIsAdmin = !!session && isAdminAccount(session.email);
+			const viewerIsOwner = !!session && app.submittedBy === session.email;
+			if (app.status !== "approved" && !viewerIsAdmin && !viewerIsOwner) {
+				return sendJson(res, 404, { error: "App not found." });
 			}
-			return sendJson(res, 200, { app });
+			return sendJson(res, 200, { app: viewerIsAdmin ? app : publicApp(app) });
 		}
 
-		// --- GET /api/store/apps/:id/package/:version  (approved only)
+		// --- GET /api/store/apps/:id/package/:version  (approved, or admin/owner)
 		const matchPkg = pathname.match(/^\/api\/store\/apps\/([a-f0-9]+)\/package\/([^\\/]+)$/);
 		if (req.method === "GET" && matchPkg) {
 			if (!session) return sendJson(res, 401, { error: "Sign in required." });
 			const store = data(getDb);
 			const app = store.apps[matchPkg[1]];
 			const viewerIsAdmin = isAdminAccount(session.email);
-			if (!app || (app.status !== "approved" && !viewerIsAdmin)) return sendJson(res, 404, { error: "App not found." });
+			const viewerIsOwner = app && app.submittedBy === session.email;
+			if (!app || (app.status !== "approved" && !viewerIsAdmin && !viewerIsOwner)) return sendJson(res, 404, { error: "App not found." });
 			const version = matchPkg[2];
 			const hasVer = app.versions && app.versions.some((v) => v.version === version);
 			if (!hasVer) return sendJson(res, 404, { error: "Version not found." });
@@ -144,6 +157,9 @@ export function createStore(ctx) {
 		if (req.method === "POST" && pathname === "/api/store/apps") {
 			if (!session) return sendJson(res, 401, { error: "Sign in required." });
 			if (session.status !== "approved") return sendJson(res, 403, { error: "Account pending approval." });
+			if (rateLimited("store-submit:" + session.email, 5, 60 * 60 * 1000)) {
+				return sendJson(res, 429, { error: "Too many app submissions. Please try again later." });
+			}
 			if (!body) return sendJson(res, 400, { error: "Body required." });
 
 			const { name, developer, category, summary, description, icon, screenshots, version, changelog, privacy, packageContent } = body;
@@ -157,13 +173,14 @@ export function createStore(ctx) {
 			if (!description || typeof description !== "string" || description.length > 4000) return sendJson(res, 400, { error: "Description required (max 4000 chars)." });
 			if (!developer || typeof developer !== "string" || developer.length > 100) return sendJson(res, 400, { error: "Developer name required (max 100 chars)." });
 
-			// Icon validation
+			// Icon validation (base64 is ~4/3 of raw bytes plus data URI prefix)
 			if (!icon || typeof icon !== "string") return sendJson(res, 400, { error: "Icon required." });
 			if (!icon.startsWith("data:image/png;base64,") && !icon.startsWith("data:image/jpeg;base64,")) return sendJson(res, 400, { error: "Icon must be a PNG or JPEG data URL." });
-			if (Buffer.byteLength(icon, "utf8") > ICON_MAX * 4) return sendJson(res, 400, { error: "Icon exceeds 64 KB." });
+			if (Buffer.byteLength(icon, "utf8") > Math.ceil(ICON_MAX * 4 / 3) + 64) return sendJson(res, 400, { error: "Icon exceeds 64 KB." });
 
 			// Screenshots
-			if (screenshots && (!Array.isArray(screenshots) || screenshots.length > SCREENSHOTS_MAX)) return sendJson(res, 400, { error: `Max ${SCREENSHOTS_MAX} screenshots.` });
+			const cleanScreenshots = validateScreenshots(screenshots);
+			if (cleanScreenshots === null) return sendJson(res, 400, { error: `Max ${SCREENSHOTS_MAX} valid PNG/JPEG/WebP screenshots (under 300 KB each).` });
 
 			// Privacy / permissions
 			const permCount = countPermissions(privacy);
@@ -181,9 +198,11 @@ export function createStore(ctx) {
 			if (!packageContent || typeof packageContent !== "string") return sendJson(res, 400, { error: "packageContent required." });
 			const pkgBytes = Buffer.byteLength(packageContent, "utf8");
 			if (pkgBytes > PKG_MAX) return sendJson(res, 413, { error: `Package exceeds ${PKG_MAX / 1024} KB.` });
+			try { JSON.parse(packageContent); } catch { return sendJson(res, 400, { error: "packageContent must be valid JSON." }); }
 			const check = checkPackageContent(packageContent);
 			if (!check.ok) return sendJson(res, 400, { error: check.reason });
 
+			const cleanChangelog = typeof changelog === "string" ? changelog.trim().slice(0, 1000) : "";
 			const id = newId();
 			const now = Date.now();
 			putPackage(store, id, version, packageContent);
@@ -196,9 +215,9 @@ export function createStore(ctx) {
 				summary,
 				description,
 				icon,
-				screenshots: screenshots || [],
+				screenshots: cleanScreenshots,
 				version,
-				versions: [{ version, createdAt: now, packageId: version, changelog: changelog || "" }],
+				versions: [{ version, createdAt: now, packageId: version, changelog: cleanChangelog }],
 				status: "pending",
 				privacy: {
 					usesCamera: !!(privacy && privacy.usesCamera),
@@ -221,29 +240,36 @@ export function createStore(ctx) {
 		if (req.method === "POST" && matchVer) {
 			if (!session) return sendJson(res, 401, { error: "Sign in required." });
 			if (session.status !== "approved") return sendJson(res, 403, { error: "Account pending approval." });
+			if (rateLimited("store-ver:" + session.email, 10, 60 * 60 * 1000)) {
+				return sendJson(res, 429, { error: "Too many version uploads. Please try again later." });
+			}
 			if (!body) return sendJson(res, 400, { error: "Body required." });
 			const store = data(getDb);
 			const app = store.apps[matchVer[1]];
 			if (!app) return sendJson(res, 404, { error: "App not found." });
 			if (app.submittedBy !== session.email && !isAdminAccount(session.email)) return sendJson(res, 403, { error: "Not your app." });
+			if (app.status === "removed" && !isAdminAccount(session.email)) return sendJson(res, 403, { error: "This app has been removed by an administrator." });
 
 			const { version, changelog, packageContent } = body;
 			if (!version || typeof version !== "string" || !VALID_VERSION.test(version)) return sendJson(res, 400, { error: "Version required: letters, numbers, dots, dashes or underscores (max 40 chars)." });
+			if ((app.versions || []).some((v) => v.version === version)) return sendJson(res, 409, { error: "That version already exists. Choose a new version number." });
 			if (!packageContent || typeof packageContent !== "string") return sendJson(res, 400, { error: "packageContent required." });
 			const pkgBytes = Buffer.byteLength(packageContent, "utf8");
 			if (pkgBytes > PKG_MAX) return sendJson(res, 413, { error: `Package exceeds ${PKG_MAX / 1024} KB.` });
+			try { JSON.parse(packageContent); } catch { return sendJson(res, 400, { error: "packageContent must be valid JSON." }); }
 			const check = checkPackageContent(packageContent);
 			if (!check.ok) return sendJson(res, 400, { error: check.reason });
 
+			const cleanChangelog = typeof changelog === "string" ? changelog.trim().slice(0, 1000) : "";
 			putPackage(store, app.id, version, packageContent);
 			app.versions ||= [];
-			app.versions.push({ version, createdAt: Date.now(), packageId: version, changelog: changelog || "" });
+			app.versions.push({ version, createdAt: Date.now(), packageId: version, changelog: cleanChangelog });
 			// New version resets to pending
 			app.version = version;
 			app.status = "pending";
 			saveDb();
 			audit(session.email, "store:new-version", app.id + "@" + version);
-			return sendJson(res, 200, { app });
+			return sendJson(res, 200, { app: isAdminAccount(session.email) ? app : publicApp(app) });
 		}
 
 		// --- POST /api/store/apps/:id/approve  (admin)

@@ -184,6 +184,8 @@ export function createDm(ctx) {
 			const action = msgMatch[2];
 
 			if (!action && req.method === "PUT") {
+				if (isBanned(me)) return sendJson(res, 403, { error: "You are banned from chat." });
+				if (mutedUntil(me)) return sendJson(res, 403, { error: "You are muted." });
 				if (message.author !== me) return sendJson(res, 403, { error: "You can only edit your own messages." });
 				if (message.deleted) return sendJson(res, 400, { error: "This message was deleted." });
 				const raw = typeof body?.text === "string" ? body.text.trim() : "";
@@ -208,6 +210,8 @@ export function createDm(ctx) {
 			}
 
 			if (action === "/react" && req.method === "POST") {
+				if (isBanned(me)) return sendJson(res, 403, { error: "You are banned from chat." });
+				if (mutedUntil(me)) return sendJson(res, 403, { error: "You are muted." });
 				const emoji = typeof body?.emoji === "string" ? body.emoji.trim() : "";
 				if (!emoji || emoji.length > 16) return sendJson(res, 400, { error: "Choose an emoji." });
 				if (message.deleted) return sendJson(res, 400, { error: "This message was deleted." });
@@ -230,11 +234,6 @@ export function createDm(ctx) {
 					return sendJson(res, 200, { ok: true, already: true });
 				}
 				d.reports.push({ id: newId(4), messageId: message.id, thread: thread.id, reporter: me, reason, createdAt: Date.now(), status: "open" });
-				const distinct = new Set(d.reports.filter((r) => r.messageId === message.id && r.status === "open").map((r) => r.reporter)).size;
-				if (distinct >= REPORTS_TO_HIDE && !message.hidden) {
-					message.hidden = true;
-					notifyBoth(thread, { type: "dm-hide", threadId: thread.id, id: message.id });
-				}
 				saveDb();
 				return sendJson(res, 201, { ok: true });
 			}
@@ -245,7 +244,7 @@ export function createDm(ctx) {
 			const q = (new URL(req.url, "http://x").searchParams.get("q") || "").trim().slice(0, 200);
 			const filters = { from: null, has: null, before: null, after: null };
 			const words = [];
-			for (const token of q.split(/s+/).filter(Boolean)) {
+			for (const token of q.split(/\s+/).filter(Boolean)) {
 				const m = token.match(/^(from|has|before|after):(.+)$/i);
 				if (m) filters[m[1].toLowerCase()] = m[2].toLowerCase();
 				else words.push(token.toLowerCase());

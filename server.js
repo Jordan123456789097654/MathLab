@@ -12,6 +12,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import dns from "node:dns";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
@@ -27,6 +28,10 @@ import {
 function refreshBlocklist() {
 	// A blocklist problem must never stop the server: log it and keep the last working list.
 	try {
+		wisp.options.allow_direct_ip = false;
+		wisp.options.allow_udp_streams = false;
+		wisp.options.stream_limit_per_host = 64;
+		wisp.options.stream_limit_total = 256;
 		wisp.options.hostname_blacklist = buildPatterns(BLOCKED_HOSTNAME_PATTERNS, db.blocklist || []);
 	} catch (err) {
 		console.error("[blocklist] could not apply the blocklist:", err);
@@ -39,13 +44,12 @@ import { validPage } from "./server/custom-pages.js";
 // The Wisp blacklist is set by refreshBlocklist() once the database is ready.
 import { createChat } from "./chat.js";
 import { openStore } from "./db.js";
-import { createDm } from "./dm.js";
 import { createAi } from "./ai.js";
 import { createFiles } from "./files.js";
 import { createStore } from "./store.js";
 
 import { createForum } from "./forum.js";
-import { createAdminTerminal } from "./adminTerminal.js";
+import { createAdminTerminal, addLog as addTerminalLog } from "./adminTerminal.js";
 import { createAdminTools } from "./adminTools.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -91,8 +95,10 @@ const TYPES = {
 // ---------- storage ----------
 
 // Fills in anything missing, so the rest of the server can rely on every part existing.
-function normalize(parsed) {
+// Preserves all top-level scopes (including chatV2, ai, browserState, blocklist, customPages) so Postgres never wipes them on restart.
+function normalize(parsed = {}) {
 	return {
+		...parsed,
 		users: parsed.users || {},
 		codes: parsed.codes || {},
 		sessions: parsed.sessions || {},
@@ -105,11 +111,38 @@ function normalize(parsed) {
 		blocklist: parsed.blocklist || [],
 		bypassCode: parsed.bypassCode || null,
 		customPages: parsed.customPages || [],
+		browserState: parsed.browserState || {},
 		// Empty lists are not stored, so each part starts from its full defaults.
 		chat: { messages: [], reports: [], filter: [], files: [], lastPurgeWeek: null, ...(parsed.chat || {}) },
+		chatV2: parsed.chatV2 ? {
+			channels: [],
+			messages: [],
+			dmMessages: [],
+			dms: {},
+			files: [],
+			friends: {},
+			friendRequests: [],
+			reports: [],
+			auditLog: [],
+			mutes: {},
+			bans: {},
+			readReceipts: {},
+			lastPurgeWeek: null,
+			...parsed.chatV2,
+		} : undefined,
 		dm: { threads: {}, messages: [], reports: [], ...(parsed.dm || {}) },
 		files: { items: {}, versions: {}, links: {}, ...(parsed.files || {}) },
-		store: { apps: {}, reviews: {}, ...(parsed.store || {}) },
+		store: { apps: {}, reviews: {}, packages: {}, ...(parsed.store || {}) },
+		ai: parsed.ai ? {
+			chats: {},
+			settings: {},
+			flags: [],
+			usage: {},
+			presets: {},
+			resources: {},
+			blocked: [],
+			...parsed.ai,
+		} : undefined,
 		forum: { topics: {}, posts: [], reports: [], ...(parsed.forum || {}) },
 		adminOs: { crashReports: [], accessLog: [], killList: [], userLimits: {}, ...(parsed.adminOs || {}) },
 		config: { ...defaultConfig(), ...(parsed.config || {}) },
@@ -160,25 +193,7 @@ const chat = createChat({
 	rateLimited,
 	sendJson,
 	dataDir: DATA_DIR,
-	dmMember: (threadId, user) => dm.isMember(threadId, user),
-});
-
-// Direct messages. They reuse the chat's word filter, mutes, bans, files and live connections.
-const dm = createDm({
-	getDb: () => db,
-	saveDb,
-	sessionFor,
-	isModerator: (name) => isAdminAccount(name) || db.users[name]?.role === "mod",
-	accessOf,
-	rateLimited,
-	sendJson,
-	notify: chat.notify,
-	claimDmFiles: chat.claimDmFiles,
-	dropFiles: chat.dropFiles,
-	filterText: chat.filterText,
-	mutedUntil: chat.mutedUntil,
-	isBanned: chat.isBanned,
-	audit,
+	dmMember: () => false,
 });
 
 // The AI friend: chat, photos, customization, safety checks and admin flags.
@@ -205,6 +220,20 @@ const osContext = {
 	},
 	deleteAccount: (name) => deleteUserData(name),
 	purgeChat: (by) => chat.purge(by, "by an administrator"),
+	flushStore: () => store.flush(),
+	disconnectUser: (name) => disconnectUserSockets(name),
+	muteUser: (name, durationMs) => {
+		const target = String(name || "").trim().toLowerCase();
+		const user = db.users[target];
+		if (!user || isAdminAccount(target)) return false;
+		const ms = Number.isFinite(durationMs) && durationMs > 0 ? Math.min(durationMs, 30 * 24 * 60 * 60 * 1000) : 0;
+		user.chatMutedUntil = ms > 0 ? Date.now() + ms : 0;
+		if (db.chatV2?.mutes) {
+			if (ms > 0) db.chatV2.mutes[target] = { until: Date.now() + ms, reason: "Muted by moderator", by: "mod", at: Date.now() };
+			else delete db.chatV2.mutes[target];
+		}
+		return true;
+	},
 	// Bans or unbans an account. A ban ends the account's sessions and blocks sign-in.
 	// Written to the access log and sent to the user as a notice.
 	setBanned: (admin, target, banned, reason) => {
@@ -213,10 +242,12 @@ const osContext = {
 		user.banned = banned;
 		if (banned) {
 			for (const [key, s] of Object.entries(db.sessions)) if (s.email === target) delete db.sessions[key];
+			disconnectUserSockets(target);
 		}
 		db.adminOs ??= {};
 		db.adminOs.accessLog ??= [];
 		db.adminOs.accessLog.unshift({ id: crypto.randomBytes(8).toString("hex"), admin, target, action: banned ? "ban" : "unban", reason, at: Date.now() });
+		if (db.adminOs.accessLog.length > 20000) db.adminOs.accessLog.length = 20000;
 		user.notices ??= [];
 		user.notices.unshift({
 			id: crypto.randomBytes(8).toString("hex"),
@@ -224,6 +255,7 @@ const osContext = {
 			text: "An administrator " + (banned ? "banned" : "unbanned") + " your account. Reason: " + reason,
 			at: Date.now(),
 		});
+		if (user.notices.length > 100) user.notices.length = 100;
 		saveDb();
 		return true;
 	},
@@ -248,6 +280,19 @@ const chatV2 = createChatV2({
 // Writes what changed to PostgreSQL. Callers don't wait for it; failures are logged and retried on the next save.
 function saveDb() {
 	return store.save(db);
+}
+
+function disconnectUserSockets(email) {
+	try { chatV2?.disconnectUser?.(email); } catch {}
+	try { chat?.disconnectUser?.(email); } catch {}
+}
+
+function safeDecode(value) {
+	try {
+		return decodeURIComponent(value);
+	} catch {
+		return null;
+	}
 }
 
 function sha256(text) {
@@ -279,25 +324,39 @@ function audit(actor, action, target = "") {
 // ---------- rate limiting (in memory) ----------
 
 const windows = new Map();
+const TRUST_PROXY = process.env.TRUST_PROXY === "true" || Boolean(PUBLIC_ORIGIN);
 
 function rateLimited(key, max, windowMs) {
 	const now = Date.now();
 	let entry = windows.get(key);
 	if (!entry || entry.reset < now) {
 		entry = { count: 0, reset: now + windowMs };
+		windows.delete(key);
 		windows.set(key, entry);
 	}
 	entry.count++;
-	// Over the size cap, drop only expired entries. Clearing everything would reset every active limit.
+	// Bound map size so spoofed keys cannot cause unbounded memory or O(N) scans.
 	if (windows.size > 10000) {
-		for (const [k, v] of windows) if (v.reset < now) windows.delete(k);
+		for (const [k, v] of windows) {
+			if (v.reset < now) windows.delete(k);
+		}
+		while (windows.size > 10000) {
+			const oldest = windows.keys().next().value;
+			if (oldest === undefined) break;
+			windows.delete(oldest);
+		}
 	}
 	return entry.count > max;
 }
 
 function clientIp(req) {
-	const forwarded = req.headers["x-forwarded-for"];
-	if (typeof forwarded === "string" && forwarded.length) return forwarded.split(",")[0].trim();
+	if (TRUST_PROXY) {
+		const forwarded = req.headers["x-forwarded-for"];
+		if (typeof forwarded === "string" && forwarded.length) {
+			const parts = forwarded.split(",").map((s) => s.trim()).filter(Boolean);
+			if (parts.length) return parts[parts.length - 1];
+		}
+	}
 	return req.socket.remoteAddress || "unknown";
 }
 
@@ -342,7 +401,10 @@ function parseCookies(header) {
 	for (const part of (header || "").split(";")) {
 		const index = part.indexOf("=");
 		if (index === -1) continue;
-		out[part.slice(0, index).trim()] = decodeURIComponent(part.slice(index + 1).trim());
+		const k = part.slice(0, index).trim();
+		const rawV = part.slice(index + 1).trim();
+		const decoded = safeDecode(rawV);
+		out[k] = decoded !== null ? decoded : rawV;
 	}
 	return out;
 }
@@ -357,7 +419,9 @@ function sessionFor(req) {
 	if (!token) return null;
 	const key = sha256(token);
 	const session = db.sessions[key];
-	if (!session || session.expires < Date.now() || isSuspended(session.email)) return null;
+	if (!session || session.expires < Date.now()) return null;
+	const user = db.users[session.email];
+	if (!user || user.suspended || user.banned) return null;
 	if (Date.now() - (session.lastSeen || 0) > SESSION_TOUCH_MS) {
 		session.lastSeen = Date.now();
 		saveDb();
@@ -374,12 +438,18 @@ function cookieFlags() {
 // Rejects cross-site writes. Our own pages always send a matching Origin header.
 function isAllowedWrite(req) {
 	const origin = req.headers.origin;
-	if (!origin) return true;
+	if (!origin) {
+		const fetchSite = req.headers["sec-fetch-site"];
+		if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return false;
+		return true;
+	}
 	if (ALLOWED_ORIGINS.has(origin)) return true;
 	// Behind a proxy (such as Railway) PUBLIC_ORIGIN may not match the address in the browser,
 	// so also accept an Origin whose host is the host this request was sent to.
 	try {
-		return new URL(origin).host === req.headers.host;
+		const parsed = new URL(origin);
+		if (SECURE_COOKIES && parsed.protocol !== "https:") return false;
+		return parsed.host === req.headers.host;
 	} catch {
 		return false;
 	}
@@ -390,6 +460,124 @@ function normalizeUsername(value) {
 	if (typeof value !== "string") return null;
 	const name = value.trim().toLowerCase();
 	return /^[a-z0-9_]{3,20}$/.test(name) ? name : null;
+}
+
+// Anti-impersonation: only the real admin account ("jordan" / ADMIN_EMAILS) may use "jordan" or lookalike/staff names.
+const RESERVED_IMPERSONATION_WORDS = ["admin", "administrator", "moderator", "owner", "staff", "mathlab"];
+function canonicalImpersonationCheck(name) {
+	return String(name || "")
+		.toLowerCase()
+		.replace(/0/g, "o")
+		.replace(/1/g, "i")
+		.replace(/3/g, "e")
+		.replace(/4/g, "a")
+		.replace(/5/g, "s")
+		.replace(/7/g, "t")
+		.replace(/_/g, "");
+}
+
+function isImpersonatingUsername(name) {
+	if (!name) return false;
+	const lower = name.toLowerCase();
+	if (ADMIN_EMAILS.includes(lower)) return false; // Real admin accounts are allowed
+	const stripped = canonicalImpersonationCheck(lower);
+	for (const adm of ADMIN_EMAILS) {
+		const admStripped = canonicalImpersonationCheck(adm);
+		if (admStripped && (lower.includes(adm) || stripped.includes(admStripped))) return true;
+	}
+	for (const word of RESERVED_IMPERSONATION_WORDS) {
+		if (lower.includes(word) || stripped.includes(word)) return true;
+	}
+	return false;
+}
+
+function renameUserAccount(oldName, newName) {
+	const user = db.users[oldName];
+	if (!user || db.users[newName]) return false;
+	delete db.users[oldName];
+	user.email = newName;
+	delete user.mustChangeUsername;
+	db.users[newName] = user;
+
+	if (db.codes?.[oldName]) {
+		db.codes[newName] = db.codes[oldName];
+		delete db.codes[oldName];
+	}
+	for (const s of Object.values(db.sessions || {})) {
+		if (s.email === oldName) s.email = newName;
+	}
+	for (const ext of Object.values(db.extensions || {})) {
+		if (ext.author === oldName) ext.author = newName;
+	}
+	if (db.browserState?.[oldName]) {
+		db.browserState[newName] = db.browserState[oldName];
+		delete db.browserState[oldName];
+	}
+	if (db.adminOs?.userLimits?.[oldName]) {
+		db.adminOs.userLimits[newName] = db.adminOs.userLimits[oldName];
+		delete db.adminOs.userLimits[oldName];
+	}
+	for (const t of db.contacts || []) {
+		if (t.user === oldName) t.user = newName;
+		for (const m of t.messages || []) {
+			if (m.author === oldName) m.author = newName;
+		}
+	}
+	if (db.ai) {
+		if (db.ai.chats?.[oldName]) { db.ai.chats[newName] = db.ai.chats[oldName]; delete db.ai.chats[oldName]; }
+		if (db.ai.settings?.[oldName]) { db.ai.settings[newName] = db.ai.settings[oldName]; delete db.ai.settings[oldName]; }
+		if (db.ai.usage?.[oldName]) { db.ai.usage[newName] = db.ai.usage[oldName]; delete db.ai.usage[oldName]; }
+	}
+	for (const item of Object.values(db.files?.items || {})) {
+		if (item.owner === oldName) item.owner = newName;
+		if (Array.isArray(item.sharedWith)) {
+			item.sharedWith = item.sharedWith.map((u) => (u === oldName ? newName : u));
+		}
+	}
+	for (const app of Object.values(db.store?.apps || {})) {
+		if (app.submittedBy === oldName) app.submittedBy = newName;
+	}
+	for (const t of Object.values(db.forum?.topics || {})) {
+		if (t.author === oldName) t.author = newName;
+	}
+	for (const p of db.forum?.posts || []) {
+		if (p.author === oldName) p.author = newName;
+	}
+	if (db.chatV2) {
+		const v2 = db.chatV2;
+		for (const m of v2.messages || []) {
+			if (m.author === oldName) m.author = newName;
+			if (m.replyTo?.author === oldName) m.replyTo.author = newName;
+			if (m.reactions) {
+				for (const list of Object.values(m.reactions)) {
+					const idx = list.indexOf(oldName);
+					if (idx !== -1) list[idx] = newName;
+				}
+			}
+		}
+		for (const m of v2.dmMessages || []) {
+			if (m.author === oldName) m.author = newName;
+			if (m.replyTo?.author === oldName) m.replyTo.author = newName;
+		}
+		for (const f of v2.files || []) {
+			if (f.ownerId === oldName) f.ownerId = newName;
+		}
+		if (v2.friends?.[oldName]) {
+			v2.friends[newName] = v2.friends[oldName];
+			delete v2.friends[oldName];
+		}
+		for (const list of Object.values(v2.friends || {})) {
+			const idx = list.indexOf(oldName);
+			if (idx !== -1) list[idx] = newName;
+		}
+		for (const r of v2.friendRequests || []) {
+			if (r.from === oldName) r.from = newName;
+			if (r.to === oldName) r.to = newName;
+		}
+		if (v2.mutes?.[oldName]) { v2.mutes[newName] = v2.mutes[oldName]; delete v2.mutes[oldName]; }
+		if (v2.bans?.[oldName]) { v2.bans[newName] = v2.bans[oldName]; delete v2.bans[oldName]; }
+	}
+	return true;
 }
 
 // Passwords are stored as salted scrypt hashes, never in plain text.
@@ -448,12 +636,49 @@ function describeDevice(ua = "") {
 const faviconCache = new Map();
 const FAVICON_TTL_MS = 24 * 60 * 60 * 1000;
 
+const ALLOWED_FAVICON_TYPES = new Set([
+	"image/x-icon",
+	"image/vnd.microsoft.icon",
+	"image/png",
+	"image/jpeg",
+	"image/gif",
+	"image/webp",
+	"image/avif",
+]);
+
 function isPrivateAddress(ip) {
+	if (!ip || typeof ip !== "string") return true;
+	const lower = ip.toLowerCase();
+	if (lower.startsWith("::ffff:")) return isPrivateAddress(lower.slice(7));
 	return (
-		/^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(ip) ||
-		ip === "::1" ||
-		/^(fc|fd|fe80)/i.test(ip)
+		/^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.)/.test(lower) ||
+		lower === "::1" ||
+		lower === "::" ||
+		/^(fc|fd|fe8|fe9|fea|feb)/i.test(lower)
 	);
+}
+
+async function readBoundedResponse(res, maxBytes) {
+	if (!res.body) return Buffer.alloc(0);
+	const reader = res.body.getReader();
+	const chunks = [];
+	let total = 0;
+	try {
+		for (;;) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			total += value.byteLength;
+			if (total > maxBytes) {
+				await reader.cancel().catch(() => {});
+				return null;
+			}
+			chunks.push(Buffer.from(value));
+		}
+		return Buffer.concat(chunks, total);
+	} catch {
+		await reader.cancel().catch(() => {});
+		return null;
+	}
 }
 
 async function getFavicon(host) {
@@ -462,14 +687,29 @@ async function getFavicon(host) {
 
 	let value = null;
 	try {
-		const { address } = await dns.promises.lookup(host);
-		if (!isPrivateAddress(address)) {
-			const res = await fetch(`https://${host}/favicon.ico`, { redirect: "follow", signal: AbortSignal.timeout(5000) });
-			const type = res.headers.get("content-type") || "";
-			if (res.ok && type.startsWith("image/")) {
-				const body = Buffer.from(await res.arrayBuffer());
-				if (body.length > 0 && body.length <= MAX_ICON_BYTES) value = { type, body };
+		let currentUrl = new URL(`https://${host}/favicon.ico`);
+		for (let hops = 0; hops < 4; hops++) {
+			if (currentUrl.protocol !== "https:" && currentUrl.protocol !== "http:") break;
+			if (net.isIP(currentUrl.hostname)) break;
+			const resolved = await dns.promises.lookup(currentUrl.hostname, { all: true });
+			if (!resolved.length || resolved.some((r) => isPrivateAddress(r.address))) break;
+
+			const res = await fetch(currentUrl.toString(), { redirect: "manual", signal: AbortSignal.timeout(5000) });
+			if (res.status >= 300 && res.status < 400) {
+				const loc = res.headers.get("location");
+				res.body?.cancel().catch(() => {});
+				if (!loc) break;
+				currentUrl = new URL(loc, currentUrl);
+				continue;
 			}
+			const rawType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+			if (res.ok && ALLOWED_FAVICON_TYPES.has(rawType)) {
+				const body = await readBoundedResponse(res, MAX_ICON_BYTES);
+				if (body && body.length > 0) value = { type: rawType, body };
+			} else {
+				res.body?.cancel().catch(() => {});
+			}
+			break;
 		}
 	} catch {}
 
@@ -547,8 +787,85 @@ function deleteUserData(email) {
 	for (const [key, value] of Object.entries(db.sessions)) {
 		if (value.email === email) delete db.sessions[key];
 	}
+	disconnectUserSockets(email);
 	for (const [id, ext] of Object.entries(db.extensions)) {
 		if (ext.author === email) delete db.extensions[id];
+	}
+	if (db.browserState) delete db.browserState[email];
+	if (db.adminOs?.userLimits) delete db.adminOs.userLimits[email];
+	if (Array.isArray(db.contacts)) {
+		db.contacts = db.contacts.filter((t) => t.user !== email);
+	}
+	if (db.ai) {
+		if (db.ai.chats) delete db.ai.chats[email];
+		if (db.ai.settings) delete db.ai.settings[email];
+		if (db.ai.usage) delete db.ai.usage[email];
+		if (db.ai.presets) {
+			for (const [code, p] of Object.entries(db.ai.presets)) {
+				if (p?.by === email || p?.author === email) delete db.ai.presets[code];
+			}
+		}
+	}
+	if (db.files?.items) {
+		const blobsDir = path.join(DATA_DIR, "os-files");
+		const versDir = path.join(blobsDir, "versions");
+		const ownedIds = new Set();
+		for (const [id, item] of Object.entries(db.files.items)) {
+			if (item.owner === email) {
+				ownedIds.add(id);
+				try { fs.unlinkSync(path.join(blobsDir, id)); } catch {}
+				for (const ver of (db.files.versions?.[id] || [])) {
+					try { fs.unlinkSync(path.join(versDir, `${id}-${ver.n}`)); } catch {}
+				}
+				if (db.files.versions) delete db.files.versions[id];
+				delete db.files.items[id];
+			} else if (Array.isArray(item.sharedWith)) {
+				item.sharedWith = item.sharedWith.filter((u) => u !== email);
+			}
+		}
+		if (db.files.links) {
+			for (const [token, link] of Object.entries(db.files.links)) {
+				if (ownedIds.has(link.itemId)) delete db.files.links[token];
+			}
+		}
+	}
+	if (db.store?.apps) {
+		for (const [id, app] of Object.entries(db.store.apps)) {
+			if (app.submittedBy === email) {
+				for (const key of Object.keys(db.store.packages || {}).filter((k) => k.startsWith(id + "@"))) {
+					delete db.store.packages[key];
+				}
+				delete db.store.apps[id];
+			}
+		}
+	}
+	if (db.chatV2) {
+		const v2 = db.chatV2;
+		if (v2.friends) {
+			delete v2.friends[email];
+			for (const list of Object.values(v2.friends)) {
+				if (Array.isArray(list)) {
+					const idx = list.indexOf(email);
+					if (idx !== -1) list.splice(idx, 1);
+				}
+			}
+		}
+		if (Array.isArray(v2.friendRequests)) {
+			v2.friendRequests = v2.friendRequests.filter((r) => r.from !== email && r.to !== email);
+		}
+		if (v2.dms) {
+			const goneDms = new Set(Object.values(v2.dms).filter((d) => d.members?.includes(email)).map((d) => d.id));
+			for (const id of goneDms) delete v2.dms[id];
+			if (Array.isArray(v2.dmMessages)) v2.dmMessages = v2.dmMessages.filter((m) => !goneDms.has(m.dmId));
+		}
+		if (Array.isArray(v2.files)) v2.files = v2.files.filter((f) => f.uploader !== email);
+		if (v2.mutes) delete v2.mutes[email];
+		if (v2.bans) delete v2.bans[email];
+		if (v2.readReceipts) {
+			for (const map of Object.values(v2.readReceipts)) {
+				if (map && typeof map === "object") delete map[email];
+			}
+		}
 	}
 	// Direct message conversations the account was part of are removed for both people.
 	if (db.dm) {
@@ -562,40 +879,41 @@ function deleteUserData(email) {
 
 // ---------- API ----------
 
+function isRawUploadRoute(method, pathname) {
+	if (method === "POST" && (pathname === "/api/chat/upload" || pathname === "/api/v2/chat/files" || pathname === "/api/files/upload")) return true;
+	if (method === "PUT" && /^\/api\/files\/item\/[a-f0-9]+\/content$/.test(pathname)) return true;
+	return false;
+}
+
+function bodyLimitFor(pathname) {
+	if (pathname === "/api/browser/state") return 4.5 * 1024 * 1024;
+	if (pathname.startsWith("/api/ai/")) return 2 * 1024 * 1024;
+	if (pathname.startsWith("/api/store/")) return 1.2 * 1024 * 1024;
+	if (pathname.startsWith("/api/forum")) return 2 * 1024 * 1024;
+	if (pathname.startsWith("/api/appdata/")) return 256 * 1024;
+	return MAX_CODE_BYTES + 64 * 1024;
+}
+
 async function handleApi(req, res, pathname) {
 	if (req.method !== "GET" && !isAllowedWrite(req)) {
 		return sendJson(res, 403, { error: "Cross-origin request blocked." });
 	}
 
-	if (req.method === "POST" && pathname === "/api/chat/upload") {
-		return chat.handleUpload(req, res);
-	}
-
-	if (req.method === "POST" && pathname === "/api/v2/chat/files") {
-		return chatV2.handleUpload(req, res);
-	}
-
-	let body = null;
-	if (req.method === "POST" || req.method === "PUT") {
-		try {
-			body = await readBody(req, MAX_CODE_BYTES + 64 * 1024);
-		} catch (err) {
-			return sendJson(res, 400, { error: err.message });
-		}
-	}
-
 	pruneExpired();
-	const OPEN_ROUTES = ["/api/config", "/api/auth/login", "/api/auth/signup", "/api/contact"];
-	const MUST_CHANGE_ROUTES = ["/api/me", "/api/auth/password", "/api/auth/logout"];
+	const OPEN_ROUTES = ["/api/config", "/api/auth/login", "/api/auth/signup", "/api/contact", "/api/favicon"];
+	const MUST_CHANGE_ROUTES = ["/api/me", "/api/auth/password", "/api/auth/username", "/api/auth/logout"];
 	const PENDING_ROUTES = [/^\/api\/contact(\/.*)?$/, /^\/api\/me$/, /^\/api\/auth\/logout$/, /^\/api\/auth\/password$/, /^\/api\/sessions(\/.*)?$/, /^\/api\/account$/];
 	const gate = OPEN_ROUTES.includes(pathname) ? null : sessionFor(req);
 	if (!OPEN_ROUTES.includes(pathname)) {
 		if (!gate) return sendJson(res, 401, { error: "Sign in to use MathLab." });
 		// After an admin reset or a temporary password, the only thing allowed is choosing a new password.
-			if (db.users[gate.email]?.mustChangePassword && !MUST_CHANGE_ROUTES.includes(pathname)) {
-				return sendJson(res, 403, { error: "Change your temporary password first.", mustChangePassword: true });
-			}
-			if (db.users[gate.email]?.banned) {
+		if (db.users[gate.email]?.mustChangePassword && !MUST_CHANGE_ROUTES.includes(pathname)) {
+			return sendJson(res, 403, { error: "Change your temporary password first.", mustChangePassword: true });
+		}
+		if ((db.users[gate.email]?.mustChangeUsername || isImpersonatingUsername(gate.email)) && !MUST_CHANGE_ROUTES.includes(pathname)) {
+			return sendJson(res, 403, { error: "This username is reserved. Choose a new username first.", mustChangeUsername: true });
+		}
+		if (db.users[gate.email]?.banned) {
 			return sendJson(res, 403, { error: "This account has been banned.", banned: true });
 		}
 		if (gate.status === "pending" && !PENDING_ROUTES.some((r) => r.test(pathname))) {
@@ -603,9 +921,26 @@ async function handleApi(req, res, pathname) {
 		}
 	}
 	// Maintenance blocks everyone except admins, including people who are already signed in.
-	const MAINTENANCE_EXEMPT = ["/api/config", "/api/auth/logout", "/api/auth/login", "/api/auth/signup"];
+	const MAINTENANCE_EXEMPT = ["/api/config", "/api/auth/logout", "/api/auth/login", "/api/auth/signup", "/api/favicon"];
 	if (db.config.maintenance && !MAINTENANCE_EXEMPT.includes(pathname) && !(gate && isAdminAccount(gate.email))) {
 		return sendJson(res, 503, { error: "MathLab is down for maintenance.", maintenance: true });
+	}
+
+	// Raw binary upload routes read their own stream (after the global auth/ban/maintenance gate above).
+	if (req.method === "POST" && pathname === "/api/chat/upload") {
+		return chat.handleUpload(req, res);
+	}
+	if (req.method === "POST" && pathname === "/api/v2/chat/files") {
+		return chatV2.handleUpload(req, res);
+	}
+
+	let body = null;
+	if ((req.method === "POST" || req.method === "PUT" || req.method === "DELETE") && !isRawUploadRoute(req.method, pathname)) {
+		try {
+			body = await readBody(req, bodyLimitFor(pathname));
+		} catch (err) {
+			return sendJson(res, 400, { error: err.message });
+		}
 	}
 
 	const ip = clientIp(req);
@@ -648,11 +983,6 @@ async function handleApi(req, res, pathname) {
 			if (handled !== false) return;
 		}
 
-	if (pathname.startsWith("/api/dm")) {
-		const handled = await dm.handle(req, res, pathname, body);
-		if (handled !== false) return;
-	}
-
 	// ----- site icons (public, so signed-out users see real icons too) -----
 
 	if (req.method === "GET" && pathname === "/api/favicon") {
@@ -661,7 +991,12 @@ async function handleApi(req, res, pathname) {
 		if (!HOST_RE.test(host) || host === "*" || net.isIP(host)) return sendJson(res, 400, { error: "Bad host." });
 		const icon = await getFavicon(host);
 		if (!icon) return sendJson(res, 404, { error: "No icon." });
-		res.writeHead(200, { "Content-Type": icon.type, "Cache-Control": "public, max-age=86400" });
+		res.writeHead(200, {
+			"Content-Type": icon.type,
+			"Cache-Control": "public, max-age=86400",
+			"X-Content-Type-Options": "nosniff",
+			"Content-Security-Policy": "default-src 'none'; sandbox",
+		});
 		return res.end(icon.body);
 	}
 
@@ -683,9 +1018,15 @@ async function handleApi(req, res, pathname) {
 // ----- accounts: username and password -----
 
 	if (req.method === "POST" && pathname === "/api/auth/signup") {
+		if (rateLimited("signup:" + ip, 10, 15 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many sign-up attempts from this network. Try again later." });
+		}
 		if (db.config.maintenance) return sendJson(res, 503, { error: "MathLab is down for maintenance. Try again later." });
 		const name = normalizeUsername(body?.username);
 		if (!name) return sendJson(res, 400, { error: "Usernames are 3 to 20 characters: letters, numbers and underscores." });
+		if (isImpersonatingUsername(name)) {
+			return sendJson(res, 403, { error: "That username is reserved and cannot be used." });
+		}
 		const password = typeof body?.password === "string" ? body.password : "";
 		if (password.length < 8 || password.length > 128) return sendJson(res, 400, { error: "Passwords must be 8 to 128 characters." });
 		if (db.users[name]) return sendJson(res, 409, { error: "That username is already taken." });
@@ -715,7 +1056,7 @@ async function handleApi(req, res, pathname) {
 		const name = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
 		const password = typeof body?.password === "string" ? body.password : "";
 		if (!name || !password) return sendJson(res, 400, { error: "Enter your username and password." });
-		if (rateLimited("login-user:" + name, 10, 15 * 60 * 1000)) {
+		if (rateLimited(`login-user:${ip}:${name}`, 10, 15 * 60 * 1000)) {
 			return sendJson(res, 429, { error: "Too many attempts for this account. Try again in 15 minutes." });
 		}
 		const user = db.users[name];
@@ -751,8 +1092,17 @@ async function handleApi(req, res, pathname) {
 		const deviceCookie = DEVICE_COOKIE + "=" + deviceId + "; " + cookieFlags() + "; Max-Age=31536000";
 		db.signIns.push(now);
 		audit(name, "sign-in", ip);
+		const mustChangeUsername = user.mustChangeUsername === true || isImpersonatingUsername(name);
+		if (mustChangeUsername) user.mustChangeUsername = true;
 		saveDb();
-		return sendJson(res, 200, { email: name, username: name, isAdmin: admin, status: accessOf(name), mustChangePassword: user.mustChangePassword === true }, { "Set-Cookie": [startSession(name, req, body?.remember !== false), deviceCookie] });
+		return sendJson(res, 200, {
+			email: name,
+			username: name,
+			isAdmin: admin,
+			status: accessOf(name),
+			mustChangePassword: user.mustChangePassword === true,
+			mustChangeUsername,
+		}, { "Set-Cookie": [startSession(name, req, body?.remember !== false), deviceCookie] });
 	}
 
 	// The signed-in account, checked when the page loads. Without this the app treats everyone as signed out.
@@ -794,21 +1144,83 @@ async function handleApi(req, res, pathname) {
 	if (req.method === "GET" && pathname === "/api/me") {
 		const me = sessionFor(req);
 		if (!me) return sendJson(res, 401, { error: "Not signed in." });
-		return sendJson(res, 200, { email: me.email, username: me.email, isAdmin: isAdminAccount(me.email), status: accessOf(me.email), mustChangePassword: db.users[me.email]?.mustChangePassword === true, notices: (db.users[me.email]?.notices || []).slice(0, 10) });
+		const mustChangeUsername = db.users[me.email]?.mustChangeUsername === true || isImpersonatingUsername(me.email);
+		return sendJson(res, 200, {
+			email: me.email,
+			username: me.email,
+			isAdmin: isAdminAccount(me.email),
+			status: accessOf(me.email),
+			mustChangePassword: db.users[me.email]?.mustChangePassword === true,
+			mustChangeUsername,
+			notices: (db.users[me.email]?.notices || []).slice(0, 10),
+		});
 	}
 
 	if (req.method === "POST" && pathname === "/api/auth/logout") {
 		const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
 		if (token) {
-			delete db.sessions[sha256(token)];
+			const key = sha256(token);
+			const s = db.sessions[key];
+			delete db.sessions[key];
+			if (s?.email) disconnectUserSockets(s.email);
 			saveDb();
 		}
 		return sendJson(res, 200, { ok: true }, { "Set-Cookie": `${SESSION_COOKIE}=; ${cookieFlags()}; Max-Age=0` });
 	}
 
+	// Verifies the signed-in user's password without minting a new session (used by the OS lock screen).
+	if (req.method === "POST" && pathname === "/api/auth/verify") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		if (rateLimited("verify:" + session.email, 10, 15 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many unlock attempts. Try again in 15 minutes." });
+		}
+		const user = db.users[session.email];
+		const password = typeof body?.password === "string" ? body.password : "";
+		if (!user || !checkPassword(password, user.password)) {
+			return sendJson(res, 401, { error: "Wrong password." });
+		}
+		return sendJson(res, 200, { ok: true });
+	}
+
+	// Allows a flagged user (or impersonator) to change their username on next sign-in.
+	if (req.method === "POST" && pathname === "/api/auth/username") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		if (rateLimited("username:" + session.email, 10, 15 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many username change attempts. Try again later." });
+		}
+		const nextName = normalizeUsername(body?.username);
+		if (!nextName) return sendJson(res, 400, { error: "Usernames are 3 to 20 characters: letters, numbers and underscores." });
+		if (isImpersonatingUsername(nextName) || ADMIN_EMAILS.includes(nextName)) {
+			return sendJson(res, 403, { error: "That username is reserved. Please pick a different username." });
+		}
+		if (nextName === session.email) {
+			return sendJson(res, 400, { error: "Choose a different username." });
+		}
+		if (db.users[nextName]) {
+			return sendJson(res, 409, { error: "That username is already taken." });
+		}
+		const oldName = session.email;
+		disconnectUserSockets(oldName);
+		renameUserAccount(oldName, nextName);
+		audit(nextName, "username-changed", `${oldName} -> ${nextName}`);
+		saveDb();
+		return sendJson(res, 200, {
+			ok: true,
+			username: nextName,
+			email: nextName,
+			isAdmin: isAdminAccount(nextName),
+			status: accessOf(nextName),
+		});
+	}
+
 	if (req.method === "POST" && pathname === "/api/auth/password") {
 		const session = sessionFor(req);
 		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		if (rateLimited("password:" + session.email, 10, 15 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many password change attempts. Try again later." });
+		}
 		const user = db.users[session.email];
 		if (!checkPassword(typeof body?.current === "string" ? body.current : "", user.password)) {
 			return sendJson(res, 401, { error: "Your current password is wrong." });
@@ -1070,6 +1482,7 @@ async function handleApi(req, res, pathname) {
 		unlockHost(host);
 		refreshBlocklist();
 		audit(session.email, "blocklist-bypass", host);
+		saveDb();
 		return sendJson(res, 200, { ok: true, minutes: 30 });
 	}
 
@@ -1084,6 +1497,9 @@ async function handleApi(req, res, pathname) {
 			if (req.method === "POST") {
 				const v = validPage(body);
 				if (v.error) return sendJson(res, 400, { error: v.error });
+				if (db.customPages.length >= 100 && !db.customPages.some((p) => p.slug === v.slug)) {
+					return sendJson(res, 400, { error: "Maximum of 100 custom pages reached." });
+				}
 				db.customPages = db.customPages.filter((p) => p.slug !== v.slug);
 				db.customPages.push({ ...v, addedBy: actor, addedAt: Date.now() });
 				saveDb();
@@ -1093,7 +1509,9 @@ async function handleApi(req, res, pathname) {
 		}
 		if (req.method === "DELETE" && pathname.startsWith("/api/admin/pages/")) {
 			db.customPages ||= [];
-			const slug = decodeURIComponent(pathname.slice("/api/admin/pages/".length)).toLowerCase();
+			const rawSlug = safeDecode(pathname.slice("/api/admin/pages/".length));
+			if (!rawSlug) return sendJson(res, 400, { error: "Bad page name." });
+			const slug = rawSlug.toLowerCase();
 			db.customPages = db.customPages.filter((p) => p.slug !== slug);
 			saveDb();
 			audit(actor, "page-remove", slug);
@@ -1123,7 +1541,8 @@ async function handleApi(req, res, pathname) {
 		}
 		if (req.method === "DELETE" && pathname.startsWith("/api/admin/blocklist/")) {
 			db.blocklist ||= [];
-			const host = normalizeHost(decodeURIComponent(pathname.slice("/api/admin/blocklist/".length)));
+			const rawHost = safeDecode(pathname.slice("/api/admin/blocklist/".length));
+			const host = rawHost ? normalizeHost(rawHost) : null;
 			if (!host) return sendJson(res, 400, { error: "Unknown host." });
 			db.blocklist = db.blocklist.filter((e) => e.host !== host);
 			saveDb();
@@ -1171,12 +1590,16 @@ async function handleApi(req, res, pathname) {
 
 		const resetMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/reset-password$/);
 		if (req.method === "POST" && resetMatch) {
-			const target = decodeURIComponent(resetMatch[1]).toLowerCase();
+			const rawTarget = safeDecode(resetMatch[1]);
+			if (!rawTarget) return sendJson(res, 400, { error: "Bad username." });
+			const target = rawTarget.toLowerCase();
 			if (!db.users[target]) return sendJson(res, 404, { error: "No such user." });
+			if (isAdminAccount(target)) return sendJson(res, 403, { error: "Administrator passwords cannot be reset from here." });
 			const temporary = randomPassword();
 			db.users[target].password = hashPassword(temporary);
-				db.users[target].mustChangePassword = true;
+			db.users[target].mustChangePassword = true;
 			for (const [key, s] of Object.entries(db.sessions)) if (s.email === target) delete db.sessions[key];
+			disconnectUserSockets(target);
 			audit(actor, "password-reset", target);
 			saveDb();
 			return sendJson(res, 200, { temporaryPassword: temporary });
@@ -1237,12 +1660,15 @@ async function handleApi(req, res, pathname) {
 
 		const decisionMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/(approve|reject)$/);
 		if (req.method === "POST" && decisionMatch) {
-			const target = decodeURIComponent(decisionMatch[1]).toLowerCase();
+			const rawTarget = safeDecode(decisionMatch[1]);
+			if (!rawTarget) return sendJson(res, 400, { error: "Bad username." });
+			const target = rawTarget.toLowerCase();
 			if (!db.users[target]) return sendJson(res, 404, { error: "No such user." });
 			if (decisionMatch[2] === "approve") {
 				db.users[target].status = "approved";
 				audit(actor, "account-approved", target);
 			} else {
+				if (isAdminAccount(target)) return sendJson(res, 403, { error: "You cannot delete an administrator account." });
 				deleteUserData(target);
 				audit(actor, "account-rejected", target);
 			}
@@ -1298,7 +1724,9 @@ async function handleApi(req, res, pathname) {
 
 		const userMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)(\/suspend|\/sign-out)?$/);
 		if (userMatch) {
-			const email = decodeURIComponent(userMatch[1]).toLowerCase();
+			const rawEmail = safeDecode(userMatch[1]);
+			if (!rawEmail) return sendJson(res, 400, { error: "Bad username." });
+			const email = rawEmail.toLowerCase();
 			const action = userMatch[2] || "";
 			if (!db.users[email]) return sendJson(res, 404, { error: "No such user." });
 			if (isAdminAccount(email) && email !== actor) return sendJson(res, 400, { error: "You cannot change another admin." });
@@ -1306,13 +1734,17 @@ async function handleApi(req, res, pathname) {
 			if (req.method === "POST" && action === "/suspend") {
 				const suspended = !!body?.suspended;
 				db.users[email].suspended = suspended;
-				if (suspended) for (const [key, s] of Object.entries(db.sessions)) if (s.email === email) delete db.sessions[key];
+				if (suspended) {
+					for (const [key, s] of Object.entries(db.sessions)) if (s.email === email) delete db.sessions[key];
+					disconnectUserSockets(email);
+				}
 				audit(actor, suspended ? "user-suspended" : "user-unsuspended", email);
 				saveDb();
 				return sendJson(res, 200, { ok: true });
 			}
 			if (req.method === "POST" && action === "/sign-out") {
 				for (const [key, s] of Object.entries(db.sessions)) if (s.email === email) delete db.sessions[key];
+				disconnectUserSockets(email);
 				audit(actor, "user-signed-out-everywhere", email);
 				saveDb();
 				return sendJson(res, 200, { ok: true });
@@ -1364,6 +1796,52 @@ async function handleApi(req, res, pathname) {
 			return sendJson(res, 200, { entries: db.audit.slice(0, 200) });
 		}
 
+		// Manual chat purge (Chat v2 + legacy chat & DMs).
+		if (req.method === "POST" && pathname === "/api/admin/purge-chat") {
+			const scope = body?.scope || "channels"; // "channels" | "dms" | "all" | "legacy"
+			const keepPinned = body?.keepPinned === true;
+			let removed = 0;
+
+			if (scope === "channels" || scope === "all") {
+				if (db.chatV2) {
+					const kept = keepPinned ? (db.chatV2.messages || []).filter((m) => m.pinned) : [];
+					const drop = keepPinned ? (db.chatV2.messages || []).filter((m) => !m.pinned) : (db.chatV2.messages || []);
+					removed += drop.length;
+					const dropIds = new Set(drop.map((m) => m.id));
+					db.chatV2.messages = kept;
+					db.chatV2.files = (db.chatV2.files || []).filter((f) => !(f.messageId && dropIds.has(f.messageId)));
+				}
+				chat.purge(actor, "manual admin purge");
+			}
+			if (scope === "dms" || scope === "all") {
+				if (db.chatV2) {
+					const dropIds = new Set((db.chatV2.dmMessages || []).map((m) => m.id));
+					removed += dropIds.size;
+					db.chatV2.dmMessages = [];
+					db.chatV2.dms = {};
+					db.chatV2.readReceipts = {};
+					db.chatV2.files = (db.chatV2.files || []).filter((f) => !(f.messageId && dropIds.has(f.messageId)));
+				}
+				if (db.dm) {
+					removed += (db.dm.messages || []).length;
+					for (const m of db.dm.messages || []) chat.dropFiles(m.attachments);
+					db.dm.messages = [];
+					db.dm.threads = {};
+					db.dm.reports = [];
+				}
+			}
+			if (scope === "legacy") {
+				chat.purge(actor, "manual admin purge");
+			}
+			if (scope === "all" && db.chatV2) {
+				db.chatV2.reports = [];
+			}
+			chatV2?.notifyChannel?.({ type: "purge" });
+			audit(actor, "manual-chat-purge", `${scope} (${removed} removed)`);
+			saveDb();
+			return sendJson(res, 200, { ok: true, removed });
+		}
+
 		return sendJson(res, 404, { error: "Not found." });
 	}
 
@@ -1372,24 +1850,111 @@ async function handleApi(req, res, pathname) {
 
 // ---------- static files ----------
 
+const PUBLIC_ROOT = path.resolve(PUBLIC);
+const COMPRESSIBLE_EXTS = new Set([".js", ".mjs", ".css", ".html", ".svg", ".json", ".wasm", ".txt"]);
+const STATIC_COMPRESS_CACHE = new Map();
+const STATIC_COMPRESS_CACHE_MAX = 64;
+
+function cacheControlFor(pathname) {
+	if (pathname.startsWith("/assets/")) return "public, max-age=31536000, immutable";
+	if (
+		pathname.startsWith("/scramjet/") ||
+		pathname.startsWith("/baremux/") ||
+		pathname.startsWith("/epoxy/") ||
+		pathname.startsWith("/controller/")
+	) {
+		return "public, max-age=86400";
+	}
+	return "no-cache";
+}
+
+function preferredEncoding(req, ext) {
+	if (!COMPRESSIBLE_EXTS.has(ext)) return null;
+	const accept = String(req.headers["accept-encoding"] || "").toLowerCase();
+	if (accept.includes("br")) return "br";
+	if (accept.includes("gzip")) return "gzip";
+	return null;
+}
+
+function etagMatches(headerValue, etag) {
+	if (!headerValue) return false;
+	if (headerValue === etag) return true;
+	return headerValue.split(",").some((part) => part.trim() === etag);
+}
+
+function cacheCompressed(key, buf) {
+	if (STATIC_COMPRESS_CACHE.size >= STATIC_COMPRESS_CACHE_MAX) {
+		const oldestKey = STATIC_COMPRESS_CACHE.keys().next().value;
+		if (oldestKey !== undefined) STATIC_COMPRESS_CACHE.delete(oldestKey);
+	}
+	STATIC_COMPRESS_CACHE.set(key, buf);
+}
+
 function serveStatic(req, res, pathname) {
-	let rel = pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(1));
+	const decoded = pathname === "/" ? "index.html" : safeDecode(pathname.slice(1));
+	if (decoded === null) {
+		res.writeHead(400, { "Content-Type": "text/plain" }).end("Bad request");
+		return;
+	}
+	let rel = decoded;
 	if (rel.endsWith("/")) rel += "index.html";
-	const file = path.join(PUBLIC, rel);
-	if (!file.startsWith(PUBLIC)) {
+	const file = path.resolve(PUBLIC_ROOT, rel);
+	if (file !== PUBLIC_ROOT && !file.startsWith(PUBLIC_ROOT + path.sep)) {
 		res.writeHead(403).end();
 		return;
 	}
-	fs.readFile(file, (err, data) => {
-		if (err) {
+	fs.stat(file, (statErr, stat) => {
+		if (statErr || !stat.isFile()) {
 			res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
 			return;
 		}
-		res.writeHead(200, {
-			"Content-Type": TYPES[path.extname(file)] || "application/octet-stream",
-			"Cache-Control": "no-cache",
+		const ext = path.extname(file).toLowerCase();
+		const contentType = TYPES[ext] || "application/octet-stream";
+		const cacheControl = cacheControlFor(pathname);
+		const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+		const compressible = COMPRESSIBLE_EXTS.has(ext);
+		if (etagMatches(req.headers["if-none-match"], etag)) {
+			const headers304 = {
+				ETag: etag,
+				"Cache-Control": cacheControl,
+			};
+			if (compressible) headers304.Vary = "Accept-Encoding";
+			res.writeHead(304, headers304).end();
+			return;
+		}
+		const encoding = preferredEncoding(req, ext);
+		const headers = {
+			"Content-Type": contentType,
+			"Cache-Control": cacheControl,
+			ETag: etag,
+			"X-Content-Type-Options": "nosniff",
+		};
+		if (compressible) headers.Vary = "Accept-Encoding";
+		if (encoding) {
+			const cacheKey = `${file}:${stat.mtimeMs}:${encoding}`;
+			const cached = STATIC_COMPRESS_CACHE.get(cacheKey);
+			if (cached) {
+				headers["Content-Encoding"] = encoding;
+				res.writeHead(200, headers);
+				res.end(req.method === "HEAD" ? undefined : cached);
+				return;
+			}
+		}
+		fs.readFile(file, (err, data) => {
+			if (err) {
+				res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
+				return;
+			}
+			let body = data;
+			if (encoding) {
+				const cacheKey = `${file}:${stat.mtimeMs}:${encoding}`;
+				body = encoding === "br" ? zlib.brotliCompressSync(data) : zlib.gzipSync(data);
+				cacheCompressed(cacheKey, body);
+				headers["Content-Encoding"] = encoding;
+			}
+			res.writeHead(200, headers);
+			res.end(req.method === "HEAD" ? undefined : body);
 		});
-		res.end(data);
 	});
 }
 
@@ -1400,17 +1965,29 @@ const errorLog = [];
 
 function logError(err, where) {
 	console.error(err);
-	errorLog.unshift({ at: Date.now(), where, message: String(err && err.message ? err.message : err) });
+	const message = String(err && err.message ? err.message : err);
+	errorLog.unshift({ at: Date.now(), where, message });
 	if (errorLog.length > 200) errorLog.length = 200;
+	try { addTerminalLog({ level: "error", message: `[${where}] ${message}` }); } catch {}
 }
 
 const server = http.createServer((req, res) => {
 	requestCount++;
-	const { pathname } = new URL(req.url, "http://x");
+	let pathname;
+	try {
+		({ pathname } = new URL(req.url || "/", "http://x"));
+	} catch {
+		res.writeHead(400, { "Content-Type": "text/plain" }).end("Bad request");
+		return;
+	}
 	if (pathname.startsWith("/api/")) {
 		handleApi(req, res, pathname).catch((err) => {
 			logError(err, pathname);
-			sendJson(res, 500, { error: "Server error." });
+			if (!res.headersSent) {
+				sendJson(res, 500, { error: "Server error." });
+			} else if (!res.writableEnded) {
+				res.end();
+			}
 		});
 		return;
 	}
@@ -1418,16 +1995,49 @@ const server = http.createServer((req, res) => {
 	serveStatic(req, res, pathname === "/os" ? "/" : pathname);
 });
 
+function rejectUpgrade(socket, code, reason) {
+	try {
+		socket.write(`HTTP/1.1 ${code} ${reason}\r\nConnection: close\r\n\r\n`);
+	} catch {}
+	socket.destroy();
+}
+
+function authorizeUpgrade(req, socket) {
+	if (!isAllowedWrite(req)) {
+		rejectUpgrade(socket, 403, "Forbidden");
+		return null;
+	}
+	const session = sessionFor(req);
+	if (!session) {
+		rejectUpgrade(socket, 401, "Unauthorized");
+		return null;
+	}
+	const user = db.users[session.email];
+	if (!user || user.banned || user.suspended || user.mustChangePassword) {
+		rejectUpgrade(socket, 403, "Forbidden");
+		return null;
+	}
+	if (db.config.maintenance && !isAdminAccount(session.email)) {
+		rejectUpgrade(socket, 503, "Service Unavailable");
+		return null;
+	}
+	return session;
+}
+
 server.on("upgrade", (req, socket, head) => {
-	if (req.url.startsWith("/ws/chat")) {
+	const url = req.url || "";
+	if (url.startsWith("/ws/chat")) {
+		if (!authorizeUpgrade(req, socket)) return;
 		chatV2.wss.handleUpgrade(req, socket, head, (ws) => chatV2.wss.emit("connection", ws, req));
 		return;
 	}
-	if (req.url.startsWith("/chat-ws")) {
+	if (url.startsWith("/chat-ws")) {
+		if (!authorizeUpgrade(req, socket)) return;
 		chat.wss.handleUpgrade(req, socket, head, (ws) => chat.wss.emit("connection", ws, req));
 		return;
 	}
-	if (req.url.startsWith("/wisp/")) {
+	if (url.startsWith("/wisp/")) {
+		if (!authorizeUpgrade(req, socket)) return;
 		wisp.routeRequest(req, socket, head);
 	} else {
 		socket.destroy();
@@ -1437,7 +2047,8 @@ server.on("upgrade", (req, socket, head) => {
 // Let pending saves finish before the process exits, so a deploy or restart doesn't lose the last change.
 for (const signal of ["SIGTERM", "SIGINT"]) {
 	process.once(signal, async () => {
-		await store.flush();
+		server.close();
+		await store.close().catch(() => {});
 		process.exit(0);
 	});
 }

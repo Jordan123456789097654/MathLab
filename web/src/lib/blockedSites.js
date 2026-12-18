@@ -48,7 +48,7 @@ export function isBlockedHostname(hostname) {
 let adminEntries = [];
 // Why a host is blocked: which rule matched and the reason to show.
 export function blockInfo(hostname) {
-	const host = String(hostname || "").toLowerCase();
+	const host = String(hostname || "").toLowerCase().replace(/\.$/, "");
 	const hit = adminEntries.find((e) => host === e.host || host.endsWith("." + e.host));
 	if (hit) return { reason: hit.reason, policyName: hit.policyName || "MathLab blocklist", ruleType: hit.ruleType || "Standard filtering", category: hit.category || "" };
 	if (BLOCKED_HOSTNAME_PATTERNS.some((re) => re.test(host))) return { reason: "Adult content", policyName: "Built-in blocklist", ruleType: "Standard filtering", category: "Adult content" };
@@ -59,13 +59,15 @@ export function setAdminBlocklist(entries) {
 }
 export async function refreshBlocklist() {
 	try {
-		const res = await fetch("/api/blocklist");
-		if (!res.ok) return;
+		const res = await fetch("/api/blocklist", { credentials: "same-origin" });
+		if (!res.ok) return false;
 		const data = await res.json();
 		setAdminBlocklist(data.entries || []);
 		unlocked = data.unlocked || [];
+		return true;
 	} catch {
 		/* keep the last list */
+		return false;
 	}
 }
 if (typeof window !== "undefined") {

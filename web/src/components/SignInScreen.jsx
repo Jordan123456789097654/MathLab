@@ -60,13 +60,22 @@ export default function SignInScreen({ onSignedIn }) {
 	const [dialogMode, setDialogMode] = useState(null); // null | "signin" | "signup"
 	const [chosen, setChosen] = useState(false); // username entered, password step next
 	const [now, setNow] = useState(() => new Date());
+	const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
 	const [accounts, setAccounts] = useState(() => loadAccounts());
 	const passwordRef = useRef(null);
 
-	// Clock in the corner, updated every 15 seconds.
+	// Clock in the corner, updated every 15 seconds, plus live online/offline listener.
 	useEffect(() => {
 		const timer = setInterval(() => setNow(new Date()), 15000);
-		return () => clearInterval(timer);
+		const onOn = () => setOnline(true);
+		const onOff = () => setOnline(false);
+		window.addEventListener("online", onOn);
+		window.addEventListener("offline", onOff);
+		return () => {
+			clearInterval(timer);
+			window.removeEventListener("online", onOn);
+			window.removeEventListener("offline", onOff);
+		};
 	}, []);
 
 	const name = username.trim().toLowerCase();
@@ -80,13 +89,15 @@ export default function SignInScreen({ onSignedIn }) {
 			const data = await api("POST", "/api/auth/login", { username: name, password, remember });
 			setPassword("");
 			try {
-				if (remember) localStorage.setItem("mathlabos-last-user", name);
-				else localStorage.removeItem("mathlabos-last-user");
+				if (remember) {
+					localStorage.setItem("mathlabos-last-user", name);
+					addToAccounts(name);
+					setAccounts(loadAccounts());
+				} else {
+					localStorage.removeItem("mathlabos-last-user");
+				}
 			} catch {}
-			// Remember this username for the accounts tile list.
-			addToAccounts(name);
-			setAccounts(loadAccounts());
-			onSignedIn(data.username ?? data.email, data.isAdmin, data.status, data.mustChangePassword === true);
+			onSignedIn(data.username ?? data.email, data.isAdmin, data.status, data.mustChangePassword === true, data.mustChangeUsername === true);
 		} catch (err) {
 			setPassword("");
 			setError(err.message);
@@ -227,19 +238,19 @@ export default function SignInScreen({ onSignedIn }) {
 				<span className="signin-spacer" aria-hidden="true" />
 				<div className="signin-status" aria-label="System status">
 					<span>{now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
-					<span>{navigator.onLine ? "Online" : "Offline"}</span>
+					<span>{online ? "Online" : "Offline"}</span>
 				</div>
 			</div>
 
 			{dialogMode && (
 				<Account
-					gate
+					gate={false}
 					open
 					startMode={dialogMode}
 					account={null}
 					isAdmin={false}
 					onClose={() => setDialogMode(null)}
-					onSignedIn={(email, admin, status) => onSignedIn(email, admin, status)}
+					onSignedIn={(email, admin, status, mustChange, mustChangeUsername) => onSignedIn(email, admin, status, mustChange, mustChangeUsername === true)}
 					onSignedOut={() => {}}
 					onOpenAdmin={() => {}}
 				/>

@@ -26,7 +26,19 @@ export function verseForToday(date = new Date()) {
 	return VERSES[dayOfYear(date) % VERSES.length];
 }
 
+function readShowDailyVerse() {
+	try {
+		const raw = localStorage.getItem("mathlabos-shell-v1");
+		if (!raw) return true;
+		const parsed = JSON.parse(raw);
+		return parsed?.showDailyVerse !== false;
+	} catch {
+		return true;
+	}
+}
+
 export default function DailyVerse() {
+	const [visible, setVisible] = useState(readShowDailyVerse);
 	const reference = verseForToday();
 	const key = "mathlabos-verse-" + new Date().toISOString().slice(0, 10);
 	const [text, setText] = useState(() => {
@@ -38,7 +50,19 @@ export default function DailyVerse() {
 	});
 
 	useEffect(() => {
-		if (text) return;
+		function syncVisible() {
+			setVisible(readShowDailyVerse());
+		}
+		window.addEventListener("mathlabos-shell", syncVisible);
+		window.addEventListener("storage", syncVisible);
+		return () => {
+			window.removeEventListener("mathlabos-shell", syncVisible);
+			window.removeEventListener("storage", syncVisible);
+		};
+	}, []);
+
+	useEffect(() => {
+		if (!visible || text) return;
 		let live = true;
 		fetch("https://bible-api.com/" + encodeURIComponent(reference) + "?translation=kjv")
 			.then((r) => (r.ok ? r.json() : Promise.reject(new Error("verse"))))
@@ -56,7 +80,9 @@ export default function DailyVerse() {
 		return () => {
 			live = false;
 		};
-	}, [reference, key, text]);
+	}, [reference, key, text, visible]);
+
+	if (visible === false) return null;
 
 	return (
 		<aside className="os-daily-verse" aria-label="Verse of the day">

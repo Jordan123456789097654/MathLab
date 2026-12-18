@@ -1,5 +1,5 @@
 // Runs installed extensions on a page once it has loaded. Scripts run inside the page, with a small API object.
-import { hostOf } from "./state.js";
+import { hostOf, saveState } from "./state.js";
 
 export const PERMISSION_TEXT = {
 	"run-script": "run scripts on matching sites",
@@ -8,7 +8,13 @@ export const PERMISSION_TEXT = {
 };
 
 export function hostMatches(hostname, patterns) {
-	return patterns.some((p) => p === "*" || hostname === p || hostname.endsWith("." + p));
+	const host = String(hostname || "").toLowerCase().replace(/\.$/, "");
+	if (!host || !Array.isArray(patterns)) return false;
+	return patterns.some((raw) => {
+		const p = String(raw || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+		if (!p) return false;
+		return p === "*" || host === p || host.endsWith("." + p);
+	});
 }
 
 // Applies enabled extensions that match this page. Errors are reported through onError.
@@ -29,6 +35,9 @@ export function runExtensions({ iframe, url, state, onError }) {
 		if (!ext.enabled || !hostMatches(host, ext.matches)) continue;
 		try {
 			if (ext.css && ext.permissions.includes("inject-css")) {
+				doc.querySelectorAll("style[data-extension]").forEach((el) => {
+					if (el.dataset.extension === ext.id) el.remove();
+				});
 				const style = doc.createElement("style");
 				style.textContent = ext.css;
 				style.dataset.extension = ext.id;
@@ -61,9 +70,11 @@ function makeApi(ext, url, state, onError) {
 			get: (key) => store()[String(key)] ?? null,
 			set: (key, value) => {
 				store()[String(key)] = value;
+				saveState(state);
 			},
 			remove: (key) => {
 				delete store()[String(key)];
+				saveState(state);
 			},
 		},
 	};

@@ -76,16 +76,45 @@ export function createChat(ctx) {
 		broadcast({ type: "presence", online: onlineList(), visitors: [...clients].filter((c) => !c.user).length });
 	}
 
+	function disconnectUser(email) {
+		let changed = false;
+		for (const c of [...clients]) {
+			if (c.user === email) {
+				clients.delete(c);
+				changed = true;
+				try { c.ws.close(4403, "Session ended."); } catch {}
+			}
+		}
+		if (changed) presenceChanged();
+	}
+
+	const heartbeat = setInterval(() => {
+		let changed = false;
+		for (const c of [...clients]) {
+			if (!c.alive) {
+				clients.delete(c);
+				changed = true;
+				try { c.ws.terminate(); } catch {}
+				continue;
+			}
+			c.alive = false;
+			try { c.ws.ping(); } catch {}
+		}
+		if (changed) presenceChanged();
+	}, 30_000);
+	heartbeat.unref();
+
 	wss.on("connection", (ws, req) => {
 		const session = sessionFor(req);
 		if (!session || session.status === "pending") {
 			ws.close(4401, "Sign in to join the chat.");
 			return;
 		}
-		const client = { ws, user: session.email };
+		const client = { ws, user: session.email, alive: true };
 		clients.add(client);
 		let lastTyping = 0;
 
+		ws.on("pong", () => { client.alive = true; });
 		send(client, { type: "presence", online: onlineList(), visitors: [...clients].filter((c) => !c.user).length });
 
 		ws.on("message", (raw) => {
@@ -95,6 +124,7 @@ export function createChat(ctx) {
 			} catch {
 				return;
 			}
+			if (!msg || typeof msg !== "object") return;
 			if (msg.type === "typing" && client.user && !chatMuted(client.user)) {
 				const now = Date.now();
 				if (now - lastTyping < 3000) return;
@@ -108,8 +138,11 @@ export function createChat(ctx) {
 		});
 
 		ws.on("close", () => {
-			clients.delete(client);
-			presenceChanged();
+			if (clients.delete(client)) presenceChanged();
+		});
+
+		ws.on("error", () => {
+			if (clients.delete(client)) presenceChanged();
 		});
 	});
 
@@ -659,5 +692,6 @@ export function createChat(ctx) {
 		filterText: (text) => filterMessage(text).text,
 		mutedUntil: chatMuted,
 		isBanned,
+		disconnectUser,
 	};
 }

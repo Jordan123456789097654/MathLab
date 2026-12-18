@@ -29,17 +29,31 @@ export function kindOf(mime) {
 export function readRaw(req, limit) {
 	return new Promise((resolve, reject) => {
 		let size = 0;
+		let done = false;
 		const chunks = [];
+		const fail = (err) => {
+			if (done) return;
+			done = true;
+			reject(err);
+		};
 		req.on("data", (chunk) => {
+			if (done) return;
 			size += chunk.length;
 			if (size > limit) {
-				reject(new Error("File too large."));
-				req.destroy();
+				fail(new Error("File too large."));
+				req.destroy?.();
 				return;
 			}
 			chunks.push(chunk);
 		});
-		req.on("end", () => resolve(Buffer.concat(chunks)));
-		req.on("error", reject);
+		req.on("end", () => {
+			if (done) return;
+			done = true;
+			resolve(Buffer.concat(chunks));
+		});
+		req.on("error", fail);
+		req.on("close", () => {
+			if (!done && req.complete === false) fail(new Error("Upload aborted."));
+		});
 	});
 }

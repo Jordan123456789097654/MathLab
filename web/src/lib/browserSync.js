@@ -55,8 +55,8 @@ export function startBrowserSync(controller) {
 	let stopped = false;
 	let debounceTimer = null;
 
-	async function save({ keepalive = false } = {}) {
-		if (stopped) return;
+	async function save({ keepalive = false, force = false } = {}) {
+		if (stopped && !force) return;
 		const body = {
 			cookies: controller.cookieJar.dump(),
 			appNetCookies: appNetCookieJar.dump(),
@@ -64,15 +64,15 @@ export function startBrowserSync(controller) {
 		};
 		const text = JSON.stringify(body);
 		if (text === last) return;
-		last = text;
 		try {
-			await fetch("/api/browser/state", {
+			const res = await fetch("/api/browser/state", {
 				method: "PUT",
 				credentials: "same-origin",
 				headers: { "Content-Type": "application/json" },
 				body: text,
 				keepalive,
 			});
+			if (res.ok) last = text;
 		} catch {}
 	}
 
@@ -86,20 +86,23 @@ export function startBrowserSync(controller) {
 	setCookieChangeCallback(onCookieChange);
 
 	const timer = setInterval(() => save(), SAVE_EVERY_MS);
-	const onHide = () => {
+	const onVisibility = () => {
 		if (document.visibilityState === "hidden") save({ keepalive: true });
 	};
-	document.addEventListener("visibilitychange", onHide);
-	window.addEventListener("pagehide", onHide);
+	const onPageHide = () => {
+		save({ keepalive: true });
+	};
+	document.addEventListener("visibilitychange", onVisibility);
+	window.addEventListener("pagehide", onPageHide);
 
 	return () => {
 		stopped = true;
 		clearTimeout(debounceTimer);
 		setCookieChangeCallback(null);
 		clearInterval(timer);
-		document.removeEventListener("visibilitychange", onHide);
-		window.removeEventListener("pagehide", onHide);
-		save({ keepalive: true });
+		document.removeEventListener("visibilitychange", onVisibility);
+		window.removeEventListener("pagehide", onPageHide);
+		return save({ keepalive: true, force: true });
 	};
 }
 
@@ -110,4 +113,7 @@ export function clearBrowserState(controller) {
 	} catch {}
 	appNetCookieJar.clear();
 	clearProxyStorage();
+	try {
+		localStorage.removeItem("mathlabos-browser-downloads-v1");
+	} catch {}
 }

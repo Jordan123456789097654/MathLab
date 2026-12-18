@@ -270,7 +270,9 @@ export function createAdminCommands(ctx) {
 			const appId = m[1];
 			const reason = m[2].trim().slice(0, REASON_MAX);
 			const d = db();
+			d.adminOs.killList = d.adminOs.killList.filter((k) => k.appId !== appId);
 			d.adminOs.killList.push({ id: crypto.randomBytes(8).toString("hex"), appId, reason, killedBy: currentActor, at: Date.now() });
+			if (d.adminOs.killList.length > 200) d.adminOs.killList.splice(0, d.adminOs.killList.length - 200);
 			writeAccess(currentActor, "app:" + appId, "kill", reason);
 			saveDb();
 			return `${appId} is force-closed for everyone.`;
@@ -398,7 +400,7 @@ export function createAdminCommands(ctx) {
 
 			feedback: (arg) => {
 				const n = countArg(arg, 10, 50);
-				return (getDb().feedback || []).slice(0, n)
+				return (getDb().feedback || []).slice(-n).reverse()
 					.map((f) => `${when(f.createdAt)}  ${f.from || "?"}  ${String(f.message || "").replace(/\s+/g, " ").slice(0, 200)}`)
 					.join("\n") || "No feedback.";
 			},
@@ -406,16 +408,30 @@ export function createAdminCommands(ctx) {
 			contacts: (arg) => {
 				const n = countArg(arg, 10, 50);
 				return (getDb().contacts || []).slice(0, n)
-					.map((c) => `${when(c.createdAt || c.at)}  ${c.from || c.email || c.name || "?"}  ${String(c.message || "").replace(/\s+/g, " ").slice(0, 200)}`)
+					.map((c) => {
+						const who = c.user || c.from || c.email || c.name || "?";
+						const preview = c.subject ? `[${c.subject}] ${c.messages?.[0]?.text || ""}` : (c.messages?.[0]?.text || c.message || "");
+						return `${when(c.createdAt || c.at)}  ${who}  ${String(preview).replace(/\s+/g, " ").slice(0, 200)}`;
+					})
 					.join("\n") || "No contact messages.";
 			},
 
 			reports: () => {
 				const d = getDb();
-				const chatOpen = (d.chat?.reports || []).filter((r) => !r.resolved).length;
-				const dmOpen = (d.dm?.reports || []).filter((r) => !r.resolved).length;
+				const chatOpen = (d.chat?.reports || []).filter((r) => r.status === "open" || (!r.status && !r.resolved)).length;
+				const chatV2Open = (d.chatV2?.reports || []).filter((r) => r.status === "open").length;
+				const dmOpen = (d.dm?.reports || []).filter((r) => r.status === "open" || (!r.status && !r.resolved)).length;
+				const extOpen = (d.reports || []).filter((r) => r.status === "open").length;
+				const forumOpen = (d.forum?.reports || []).filter((r) => r.status !== "dismissed").length;
 				const waiting = Object.values(d.store?.apps || {}).filter((a) => a.status === "pending").length;
-				return [`chat reports open:       ${chatOpen}`, `direct message reports:  ${dmOpen}`, `store apps waiting:       ${waiting}`].join("\n");
+				return [
+					`chat v2 reports open:    ${chatV2Open}`,
+					`legacy chat reports:     ${chatOpen}`,
+					`direct message reports:  ${dmOpen}`,
+					`extension reports open:  ${extOpen}`,
+					`forum reports:           ${forumOpen}`,
+					`store apps waiting:      ${waiting}`,
+				].join("\n");
 			},
 
 			store: (arg) => {
@@ -434,11 +450,12 @@ export function createAdminCommands(ctx) {
 					return `${apps[appId].name} is ${choice === "on" ? "featured" : "no longer featured"}.`;
 				}
 				if (sub === "remove") {
-					const reason = rest.join(" ").trim().slice(0, REASON_MAX);
+					const reason = [choice, ...rest].filter(Boolean).join(" ").trim().slice(0, REASON_MAX);
 					if (!APP_ID_RE.test(appId) || !apps[appId]) throw new Error("Usage: store remove <appId> <reason>");
 					if (!reason) throw new Error("A reason is required.");
 					apps[appId].status = "removed";
 					apps[appId].featured = false;
+					apps[appId].rejectionReason = reason;
 					writeAccess(currentActor, "app:" + appId, "store-remove", reason);
 					saveDb();
 					return `${apps[appId].name} is removed from the store.`;

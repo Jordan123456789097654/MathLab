@@ -7,48 +7,74 @@ import { isKilled } from "../apps/killed.js";
 const WindowsContext = createContext(null);
 
 const STORAGE_KEY = "mathlabos-windows-v1";
+const DESKS_KEY = "mathlabos-desks-v1";
+const MAX_DESKS = 4;
 
-// Module-level counters; fine because only one provider mounts at a time.
 let gId = 1;
-let gZ  = 1;
 
-function clampPos(x, y) {
-	const vw = globalThis.innerWidth  || 1280;
-	const vh = globalThis.innerHeight || 800;
+function normalizeZ(ws) {
+	const sorted = [...ws].sort((a, b) => a.z - b.z);
+	const rank = new Map();
+	sorted.forEach((w, i) => rank.set(w.id, i + 1));
+	return ws.map((w) => ({ ...w, z: rank.get(w.id) || 1 }));
+}
+
+function bringToFront(ws, id) {
+	const target = ws.find((w) => w.id === id);
+	if (!target) return ws;
+	const maxZ = ws.reduce((m, w) => Math.max(m, w.z), 0);
+	if (target.z === maxZ && maxZ <= 200) return ws;
+	const next = ws.map((w) => (w.id === id ? { ...w, z: maxZ + 1 } : w));
+	return normalizeZ(next);
+}
+
+export function clampWindowPos(x, y, w = 800) {
+	const wa = workArea();
 	return {
-		x: Math.max(-200, Math.min(vw - 120, x)),
-		y: Math.max(0,    Math.min(workArea().h - 40, y)),
+		x: Math.max(-(w - 100), Math.min(wa.w - 100, x)),
+		y: Math.max(0, Math.min(wa.h - 40, y)),
 	};
+}
+
+function loadDesks() {
+	try {
+		const saved = JSON.parse(localStorage.getItem(DESKS_KEY) || "null");
+		if (Array.isArray(saved) && saved.length > 0) return saved.slice(0, MAX_DESKS);
+	} catch {}
+	return [{ id: "desk-1", name: "Desk 1" }];
 }
 
 function loadFromStorage() {
 	try {
 		const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
 		if (!Array.isArray(saved)) return [];
+		const wa = workArea();
 		const wins = saved.map((s, i) => {
 			const app = appById(s.appId);
 			if (!app) return null;
-			const { x, y } = clampPos(s.x ?? 100, s.y ?? 60);
+			const w = Math.min(Math.max(320, s.w ?? 860), Math.max(320, wa.w - 16));
+			const h = Math.min(Math.max(220, s.h ?? 600), Math.max(220, wa.h - 16));
+			const { x, y } = clampWindowPos(s.x ?? 100, s.y ?? 48, w);
 			return {
-				id:        s.id ?? String(gId++),
+				id:        String(s.id ?? gId++),
 				appId:     s.appId,
 				title:     app.title,
+				deskId:    s.deskId || "desk-1",
 				x,
 				y,
-				w:         Math.max(320, s.w ?? 800),
-				h:         Math.max(200, s.h ?? 600),
-				minimized: false,
-				maximized: false,
-				snap:      null,
+				w,
+				h,
+				minimized: Boolean(s.minimized),
+				maximized: Boolean(s.maximized),
+				snap:      s.snap || null,
 				z:         i + 1,
 				props:     s.props ?? {},
 			};
 		}).filter(Boolean);
 		if (wins.length) {
-			gId = Math.max(...wins.map(w => parseInt(w.id, 10) || 0)) + 1;
-			gZ  = wins.length + 1;
+			gId = Math.max(...wins.map((w) => parseInt(w.id, 10) || 0)) + 1;
 		}
-		return wins;
+		return normalizeZ(wins);
 	} catch {
 		return [];
 	}
@@ -57,85 +83,226 @@ function loadFromStorage() {
 function saveToStorage(windows) {
 	try {
 		localStorage.setItem(STORAGE_KEY, JSON.stringify(
-			windows.map(w => ({ id: w.id, appId: w.appId, x: w.x, y: w.y, w: w.w, h: w.h, props: w.props }))
+			windows.map((w) => ({
+				id: w.id, appId: w.appId, deskId: w.deskId || "desk-1",
+				x: w.x, y: w.y, w: w.w, h: w.h,
+				minimized: w.minimized, maximized: w.maximized, snap: w.snap,
+				props: w.props,
+			}))
 		));
 	} catch {}
 }
 
-// ---------------------------------------------------------------------------
+function defaultSizeFor(appId, wa) {
+	const map = {
+		browser: { w: Math.min(1160, wa.w - 36), h: Math.min(760, wa.h - 24) },
+		chat: { w: Math.min(980, wa.w - 40), h: Math.min(680, wa.h - 28) },
+		settings: { w: Math.min(920, wa.w - 40), h: Math.min(660, wa.h - 28) },
+		files: { w: Math.min(900, wa.w - 40), h: Math.min(620, wa.h - 28) },
+		vsstudio: { w: Math.min(1040, wa.w - 40), h: Math.min(700, wa.h - 28) },
+		calculator: { w: 380, h: 540 },
+		clock: { w: 460, h: 520 },
+		terminal: { w: 740, h: 480 },
+	};
+	const pref = map[appId] || { w: 860, h: 600 };
+	return {
+		w: Math.max(320, Math.min(pref.w, wa.w - 20)),
+		h: Math.max(220, Math.min(pref.h, wa.h - 20)),
+	};
+}
 
 export function WindowManagerProvider({ children }) {
+	const [desks, setDesks] = useState(loadDesks);
+	const [activeDeskId, setActiveDeskId] = useState(() => loadDesks()[0].id);
 	const [windows, setWindows] = useState(loadFromStorage);
+	const [viewportTick, setViewportTick] = useState(0);
+	const [switcher, setSwitcher] = useState(null);
 
 	useEffect(() => { saveToStorage(windows); }, [windows]);
+	useEffect(() => {
+		try { localStorage.setItem(DESKS_KEY, JSON.stringify(desks)); } catch {}
+	}, [desks]);
+
+	useEffect(() => {
+		function onResize() {
+			setViewportTick((t) => t + 1);
+			setWindows((ws) => ws.map((w) => {
+				const { x, y } = clampWindowPos(w.x, w.y, w.w);
+				if (x === w.x && y === w.y) return w;
+				return { ...w, x, y };
+			}));
+		}
+		window.addEventListener("resize", onResize);
+		window.addEventListener("mathlabos-shell", onResize);
+		return () => {
+			window.removeEventListener("resize", onResize);
+			window.removeEventListener("mathlabos-shell", onResize);
+		};
+	}, []);
+
+	const addDesk = useCallback(() => {
+		setDesks((prev) => {
+			if (prev.length >= MAX_DESKS) return prev;
+			const num = prev.length + 1;
+			const id = "desk-" + Date.now().toString(36);
+			const next = [...prev, { id, name: `Desk ${num}` }];
+			setActiveDeskId(id);
+			return next;
+		});
+	}, []);
+
+	const removeDesk = useCallback((deskId) => {
+		setDesks((prev) => {
+			if (prev.length <= 1) return prev;
+			const remaining = prev.filter((d) => d.id !== deskId);
+			const fallbackId = remaining[0].id;
+			setWindows((ws) => ws.map((w) => (w.deskId === deskId ? { ...w, deskId: fallbackId } : w)));
+			setActiveDeskId((cur) => (cur === deskId ? fallbackId : cur));
+			return remaining;
+		});
+	}, []);
+
+	const switchDesk = useCallback((deskId) => {
+		setActiveDeskId(deskId);
+	}, []);
+
+	const moveWindowToDesk = useCallback((winId, deskId) => {
+		setWindows((ws) => ws.map((w) => (w.id === winId ? { ...w, deskId } : w)));
+	}, []);
 
 	const openApp = useCallback((appId, props = {}) => {
 		const app = appById(appId);
 		if (!app) return null;
-		// Locked apps (COMING SOON) cannot be opened.
 		if (isComingSoon(appId) || isKilled(appId)) return null;
-		const id  = String(gId++);
-		const z   = gZ++;
-		const vw  = globalThis.innerWidth  || 1280;
-		const vh  = workArea().h;
-		const w   = 800, h = 600;
-		const off = (gId % 8) * 24;
-		const x   = Math.max(0, Math.floor((vw - w) / 2) + off);
-		const y   = Math.max(0, Math.floor((vh - h) / 2) + off);
-		const win = { id, appId, title: app.title, x, y, w, h, minimized: false, maximized: false, snap: null, z, props };
-		setWindows(ws => [...ws, win]);
+		const id = String(gId++);
+		const wa = workArea();
+		const { w, h } = defaultSizeFor(appId, wa);
+		const off = ((parseInt(id, 10) || 1) % 7) * 22;
+		const x = Math.max(8, Math.min(wa.w - w - 8, Math.floor((wa.w - w) / 2) + off - 44));
+		const y = Math.max(8, Math.min(wa.h - h - 8, Math.floor((wa.h - h) / 2) + off - 30));
+		const startMax = appId === "browser" && wa.w <= 1024;
+		setWindows((ws) => {
+			const maxZ = ws.reduce((m, item) => Math.max(m, item.z), 0);
+			const win = {
+				id, appId, title: app.title, deskId: activeDeskId,
+				x, y, w, h,
+				minimized: false, maximized: startMax, snap: null,
+				z: maxZ + 1, props,
+			};
+			return normalizeZ([...ws, win]);
+		});
 		return id;
-	}, []);
+	}, [activeDeskId]);
 
 	const focusWindow = useCallback((id) => {
-		setWindows(ws => ws.map(w => w.id === id ? { ...w, z: gZ++ } : w));
-	}, []);
+		setWindows((ws) => {
+			const target = ws.find((w) => w.id === id);
+			if (!target) return ws;
+			if (target.deskId && target.deskId !== activeDeskId) {
+				setActiveDeskId(target.deskId);
+			}
+			const next = target.minimized
+				? ws.map((w) => (w.id === id ? { ...w, minimized: false } : w))
+				: ws;
+			return bringToFront(next, id);
+		});
+	}, [activeDeskId]);
 
 	const closeWindow = useCallback((id) => {
-		setWindows(ws => ws.filter(w => w.id !== id));
+		setWindows((ws) => normalizeZ(ws.filter((w) => w.id !== id)));
 	}, []);
 
 	const minimizeWindow = useCallback((id) => {
-		setWindows(ws => ws.map(w => w.id === id ? { ...w, minimized: true } : w));
+		setWindows((ws) => ws.map((w) => (w.id === id ? { ...w, minimized: true } : w)));
 	}, []);
 
 	const restoreWindow = useCallback((id) => {
-		setWindows(ws => ws.map(w => w.id === id ? { ...w, minimized: false, maximized: false, snap: null, z: gZ++ } : w));
+		setWindows((ws) => {
+			const next = ws.map((w) => (w.id === id ? { ...w, minimized: false } : w));
+			return bringToFront(next, id);
+		});
 	}, []);
 
 	const toggleMaximize = useCallback((id) => {
-		setWindows(ws => ws.map(w => w.id === id ? { ...w, maximized: !w.maximized, snap: null, z: gZ++ } : w));
+		setWindows((ws) => {
+			const next = ws.map((w) => (w.id === id ? { ...w, maximized: !w.maximized, snap: null, minimized: false } : w));
+			return bringToFront(next, id);
+		});
 	}, []);
 
 	const moveWindow = useCallback((id, x, y) => {
-		setWindows(ws => ws.map(w => w.id === id ? { ...w, x, y, snap: null, maximized: false } : w));
+		setWindows((ws) => ws.map((w) => {
+			if (w.id !== id) return w;
+			const clamped = clampWindowPos(x, y, w.w);
+			return { ...w, x: clamped.x, y: clamped.y, snap: null, maximized: false };
+		}));
 	}, []);
 
 	const resizeWindow = useCallback((id, nw, nh) => {
-		setWindows(ws => ws.map(w => w.id === id ? { ...w, w: Math.max(320, nw), h: Math.max(200, nh) } : w));
+		setWindows((ws) => ws.map((w) => (w.id === id ? { ...w, w: Math.max(320, nw), h: Math.max(220, nh) } : w)));
 	}, []);
 
 	const snapWindow = useCallback((id, zone) => {
-		setWindows(ws => ws.map(w => w.id === id ? { ...w, snap: zone, maximized: zone === "max", z: gZ++ } : w));
-	}, []);
-
-	const cycleFocus = useCallback(() => {
-		setWindows(ws => {
-			const visible = [...ws].filter(w => !w.minimized).sort((a, b) => b.z - a.z);
-			if (visible.length < 2) return ws;
-			const next = visible[1]; // second-most-recent → bring to front
-			return ws.map(w => w.id === next.id ? { ...w, z: gZ++ } : w);
+		setWindows((ws) => {
+			const next = ws.map((w) => (w.id === id ? { ...w, snap: zone, maximized: zone === "max", minimized: false } : w));
+			return bringToFront(next, id);
 		});
 	}, []);
+
+	const cycleFocus = useCallback((reverse = false) => {
+		setWindows((ws) => {
+			const deskWins = ws.filter((w) => (w.deskId || "desk-1") === activeDeskId);
+			if (deskWins.length < 2) return ws;
+			const mru = [...deskWins].sort((a, b) => b.z - a.z);
+			setSwitcher((cur) => {
+				if (!cur) {
+					const ids = mru.map((w) => w.id);
+					return { ids, index: reverse ? ids.length - 1 : 1 };
+				}
+				const len = cur.ids.length;
+				const nextIdx = (cur.index + (reverse ? -1 : 1) + len) % len;
+				return { ...cur, index: nextIdx };
+			});
+			return ws;
+		});
+	}, [activeDeskId]);
+
+	const commitSwitcher = useCallback(() => {
+		setSwitcher((cur) => {
+			if (!cur) return null;
+			const chosenId = cur.ids[cur.index];
+			if (chosenId) focusWindow(chosenId);
+			return null;
+		});
+	}, [focusWindow]);
+
+	const cancelSwitcher = useCallback(() => setSwitcher(null), []);
 
 	const endTask = closeWindow;
 
 	const ctx = {
 		windows,
-		openApp, focusWindow, closeWindow,
-		minimizeWindow, restoreWindow, toggleMaximize,
-		moveWindow, resizeWindow, snapWindow,
-		cycleFocus, endTask,
+		desks,
+		activeDeskId,
+		viewportTick,
+		switcher,
+		addDesk,
+		removeDesk,
+		switchDesk,
+		moveWindowToDesk,
+		openApp,
+		focusWindow,
+		closeWindow,
+		minimizeWindow,
+		restoreWindow,
+		toggleMaximize,
+		moveWindow,
+		resizeWindow,
+		snapWindow,
+		cycleFocus,
+		commitSwitcher,
+		cancelSwitcher,
+		endTask,
 	};
 
 	return (
@@ -151,17 +318,66 @@ export function useWindows() {
 	return ctx;
 }
 
-/** Attach Alt+Tab → cycleFocus listener. Call inside any component under the provider. */
 export function useWindowShortcuts() {
-	const { cycleFocus } = useWindows();
+	const {
+		windows, desks, activeDeskId, switcher,
+		cycleFocus, commitSwitcher, cancelSwitcher,
+		snapWindow, toggleMaximize, minimizeWindow, switchDesk,
+	} = useWindows();
+
 	useEffect(() => {
-		function onKey(e) {
-			if (e.altKey && e.key === "Tab") {
+		function onKeyDown(e) {
+			if (e.altKey && !e.ctrlKey && e.key === "Tab") {
 				e.preventDefault();
-				cycleFocus();
+				cycleFocus(e.shiftKey);
+				return;
+			}
+			if (e.key === "Escape" && switcher) {
+				e.preventDefault();
+				cancelSwitcher();
+				return;
+			}
+			if (e.ctrlKey && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+				if (desks.length > 1) {
+					e.preventDefault();
+					const idx = desks.findIndex((d) => d.id === activeDeskId);
+					const next = desks[(idx + (e.key === "ArrowRight" ? 1 : -1) + desks.length) % desks.length];
+					if (next) switchDesk(next.id);
+				}
+				return;
+			}
+			if (e.altKey && !e.ctrlKey && !e.shiftKey) {
+				const tag = e.target?.tagName;
+				if (tag === "INPUT" || tag === "TEXTAREA" || e.target?.isContentEditable) return;
+				const activeWins = windows.filter((w) => !w.minimized && (w.deskId || "desk-1") === activeDeskId);
+				if (!activeWins.length) return;
+				const top = [...activeWins].sort((a, b) => b.z - a.z)[0];
+				if (e.key === "[" || e.key === "ArrowLeft") {
+					e.preventDefault();
+					snapWindow(top.id, "left");
+				} else if (e.key === "]" || e.key === "ArrowRight") {
+					e.preventDefault();
+					snapWindow(top.id, "right");
+				} else if (e.key === "=" || e.key === "ArrowUp") {
+					e.preventDefault();
+					toggleMaximize(top.id);
+				} else if (e.key === "-" || e.key === "ArrowDown") {
+					e.preventDefault();
+					if (top.maximized || top.snap) toggleMaximize(top.id);
+					else minimizeWindow(top.id);
+				}
 			}
 		}
-		globalThis.addEventListener("keydown", onKey);
-		return () => globalThis.removeEventListener("keydown", onKey);
-	}, [cycleFocus]);
+		function onKeyUp(e) {
+			if (e.key === "Alt" && switcher) {
+				commitSwitcher();
+			}
+		}
+		globalThis.addEventListener("keydown", onKeyDown);
+		globalThis.addEventListener("keyup", onKeyUp);
+		return () => {
+			globalThis.removeEventListener("keydown", onKeyDown);
+			globalThis.removeEventListener("keyup", onKeyUp);
+		};
+	}, [windows, desks, activeDeskId, switcher, cycleFocus, commitSwitcher, cancelSwitcher, snapWindow, toggleMaximize, minimizeWindow, switchDesk]);
 }

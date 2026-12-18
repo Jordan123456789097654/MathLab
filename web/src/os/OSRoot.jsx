@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { WindowManagerProvider, useWindows, useWindowShortcuts } from "./windows/WindowManager.jsx";
 import WindowFrame from "./windows/WindowFrame.jsx";
-import Overview from "./windows/Overview.jsx";
+import Overview, { WindowSwitcher } from "./windows/Overview.jsx";
 import { NotificationsProvider, useNotifications } from "./shell/Notifications.jsx";
 import { setKilled } from "./apps/killed.js";
 import { toggleDictation } from "./dictation.js";
@@ -26,10 +26,87 @@ import { initCloseWarning } from "./closeWarning.js";
 
 // Safe mode starts on request (?safe=1) or after three crashes in a row.
 const CRASH_LIMIT = 3;
+const CRASH_WINDOW_MS = 10 * 60 * 1000;
+
+const ACCENT_HEX = {
+	blue:   { dark: "#8ab4f8", light: "#1a73e8" },
+	green:  { dark: "#81c995", light: "#1e8e3e" },
+	purple: { dark: "#c58af9", light: "#9334e6" },
+	red:    { dark: "#f28b82", light: "#d93025" },
+};
+
+function resolveEffectiveTheme() {
+	let pref = "system";
+	try {
+		const raw = localStorage.getItem("mathlabos-theme-v1");
+		if (raw) pref = JSON.parse(raw);
+	} catch {}
+	if (pref === "light" || pref === "dark") return pref;
+	return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function applyAllShellPrefs() {
+	const theme = resolveEffectiveTheme();
+	const root = document.documentElement;
+	root.setAttribute("data-theme", theme);
+
+	let shell = {};
+	try { shell = JSON.parse(localStorage.getItem("mathlabos-shell-v1") ?? "{}") || {}; } catch {}
+
+	const accentId = shell.accent || "blue";
+	const pair = ACCENT_HEX[accentId] || ACCENT_HEX.blue;
+	root.style.setProperty("--os-accent", theme === "light" ? pair.light : pair.dark);
+
+	const vol = Number(shell.volume ?? 80);
+	window.mathlabosVolume = Math.max(0, Math.min(1, vol / 100));
+
+	const bright = Number(shell.brightness ?? 100);
+	root.style.setProperty("--os-brightness", (bright / 100).toFixed(2));
+
+	const nightLight = Boolean(shell.nightLight);
+	root.classList.toggle("os-night-light", nightLight);
+	root.style.setProperty(
+		"--os-night-filter",
+		nightLight ? "sepia(0.25) saturate(1.1) brightness(0.9) hue-rotate(-8deg)" : "opacity(1)"
+	);
+
+	const highContrast = Boolean(shell.highContrast);
+	root.classList.toggle("os-high-contrast", highContrast);
+	root.style.setProperty(
+		"--os-contrast-filter",
+		highContrast ? "contrast(1.4) saturate(0.7)" : "opacity(1)"
+	);
+
+	root.classList.toggle("os-magnifier", Boolean(shell.magnifier));
+
+	if (shell.fontScale) root.style.setProperty("--os-font-scale", String(shell.fontScale));
+	else root.style.removeProperty("--os-font-scale");
+
+	if (shell.showSeconds) root.setAttribute("data-show-seconds", "1");
+	else root.removeAttribute("data-show-seconds");
+
+	if (shell.use24h) root.setAttribute("data-use24h", "1");
+	else root.removeAttribute("data-use24h");
+
+	if (shell.cursorSize) root.setAttribute("data-cursor-size", String(shell.cursorSize));
+	else root.removeAttribute("data-cursor-size");
+
+	let a11y = {};
+	try { a11y = JSON.parse(localStorage.getItem("mathlabos-a11y-v1") ?? "{}") || {}; } catch {}
+	root.classList.toggle("os-reduce-motion", Boolean(a11y.reduceMotion));
+
+	return theme;
+}
 
 function crashCount() {
 	try {
-		return JSON.parse(localStorage.getItem("mathlabos-crashes-v1") ?? "[]").length;
+		const raw = JSON.parse(localStorage.getItem("mathlabos-crashes-v1") ?? "[]");
+		if (!Array.isArray(raw)) return 0;
+		const now = Date.now();
+		return raw.filter(c => {
+			const ts = typeof c === "number" ? c : c?.ts;
+			return typeof ts === "number" && (now - ts) < CRASH_WINDOW_MS;
+		}).length;
 	} catch {
 		return 0;
 	}
@@ -67,13 +144,14 @@ function saveWallpaperIndex(index) {
 // Desktop layer — must live inside WindowManagerProvider to use useWindows()
 // ---------------------------------------------------------------------------
 
-function DesktopLayer({ account }) {
-	const { windows, openApp, closeWindow } = useWindows();
+function DesktopLayer({ account, onLock, hidden }) {
+	const { windows, openApp, closeWindow, switcher = null } = useWindows();
 	const { notify } = useNotifications();
-	useWindowShortcuts(); // wires Alt+Tab → cycleFocus
+	useWindowShortcuts(); // wires Alt+Tab → cycleFocus / switcher
 
 	// Dictation shortcut: Ctrl+Shift+Space starts or stops speaking into the focused field.
 	useEffect(() => {
+		if (hidden) return undefined;
 		function onKey(e) {
 			if (e.ctrlKey && e.shiftKey && e.code === "Space") {
 				e.preventDefault();
@@ -82,7 +160,7 @@ function DesktopLayer({ account }) {
 		}
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [notify]);
+	}, [notify, hidden]);
 
 	// Account notices (sign-in alerts and admin actions). Each one is shown once, as a notification.
 	useEffect(() => {
@@ -148,17 +226,34 @@ function DesktopLayer({ account }) {
 	const [tourOpen, setTourOpen] = useState(() => !tourSeen(account));
 	const [overviewOpen, setOverviewOpen] = useState(false);
 	const [wallpaper, setWallpaper] = useState(loadWallpaper);
+	const wallpaperUrlRef = useRef(null);
+
+	useEffect(() => {
+		wallpaperUrlRef.current = wallpaper.type === "image" ? wallpaper.url : null;
+	}, [wallpaper]);
+
+	// Revoke any blob URL on unmount.
+	useEffect(() => {
+		return () => {
+			if (wallpaperUrlRef.current && wallpaperUrlRef.current.startsWith("blob:")) {
+				try { URL.revokeObjectURL(wallpaperUrlRef.current); } catch {}
+			}
+		};
+	}, []);
 
 	function changeWallpaper(wp) {
-		if (wallpaper.type === "image" && wp.type !== "image") {
-			try { URL.revokeObjectURL(wallpaper.url); } catch {}
-		}
+		setWallpaper(prev => {
+			if (prev.type === "image" && prev.url && prev.url !== wp.url && prev.url.startsWith("blob:")) {
+				try { URL.revokeObjectURL(prev.url); } catch {}
+			}
+			return wp;
+		});
 		if (wp.type === "gradient") saveWallpaperIndex(wp.index);
-		setWallpaper(wp);
 	}
 
 	// Keyboard shortcuts: Task Manager, close launcher
 	useEffect(() => {
+		if (hidden) return undefined;
 		function onKey(e) {
 			if (e.ctrlKey && e.shiftKey && e.key === "Escape") {
 				e.preventDefault();
@@ -170,7 +265,7 @@ function DesktopLayer({ account }) {
 		}
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [openApp, launcherOpen]);
+	}, [openApp, launcherOpen, hidden]);
 
 	function handleOpenApp(id, props) {
 		openApp(id, props);
@@ -178,8 +273,12 @@ function DesktopLayer({ account }) {
 	}
 
 	return (
-			<>
-				<Desktop
+		<div
+			className="os-desktop-layer"
+			style={hidden ? { display: "none" } : { display: "contents" }}
+			aria-hidden={hidden || undefined}
+		>
+			<Desktop
 				openApp={handleOpenApp}
 				wallpaper={wallpaper}
 				onChangeWallpaper={changeWallpaper}
@@ -195,6 +294,8 @@ function DesktopLayer({ account }) {
 				onToggleOverview={() => setOverviewOpen(v => !v)}
 				wallpaper={wallpaper}
 				onChangeWallpaper={changeWallpaper}
+				account={account}
+				onLock={onLock}
 			/>
 
 			{launcherOpen && (
@@ -204,15 +305,15 @@ function DesktopLayer({ account }) {
 				/>
 			)}
 
-			{overviewOpen && (
-				<Overview onClose={() => setOverviewOpen(false)} />
-			)}
+			<Overview open={overviewOpen} onClose={() => setOverviewOpen(false)} />
+
+			{switcher && <WindowSwitcher />}
 
 			<StorageWatch />
 
 			{tourOpen && <Tour account={account} onDone={() => setTourOpen(false)} />}
-		</>
-		);
+		</div>
+	);
 }
 
 // ---------------------------------------------------------------------------
@@ -224,6 +325,27 @@ function OSRootInner({ account, isAdmin, onExit }) {
 	useEffect(() => initCloseWarning(), []);
 	const [safeNeeded] = useState(() => new URLSearchParams(window.location.search).get("safe") === "1" || crashCount() >= CRASH_LIMIT);
 	const [phase, setPhase] = useState(() => (safeNeeded ? "safe" : "boot")); // "safe" | "boot" | "lock" | "desktop"
+	const [effectiveTheme, setEffectiveTheme] = useState(() => applyAllShellPrefs());
+
+	// Sync shell, theme, a11y, and system color-scheme preferences.
+	useEffect(() => {
+		const sync = () => setEffectiveTheme(applyAllShellPrefs());
+		sync();
+
+		const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+		window.addEventListener("mathlabos-theme", sync);
+		window.addEventListener("mathlabos-shell", sync);
+		window.addEventListener("mathlabos-a11y", sync);
+		window.addEventListener("storage", sync);
+		mq?.addEventListener?.("change", sync);
+		return () => {
+			window.removeEventListener("mathlabos-theme", sync);
+			window.removeEventListener("mathlabos-shell", sync);
+			window.removeEventListener("mathlabos-a11y", sync);
+			window.removeEventListener("storage", sync);
+			mq?.removeEventListener?.("change", sync);
+		};
+	}, []);
 
 	// Idle auto-lock: after 10 minutes with no mouse, keyboard or touch input, the desktop locks.
 	useEffect(() => {
@@ -260,6 +382,11 @@ function OSRootInner({ account, isAdmin, onExit }) {
 		};
 	}, [account, isAdmin, onExit]);
 
+	// The registry hides admin apps from everyone who isn't an admin.
+	useEffect(() => {
+		setViewerIsAdmin(isAdmin === true);
+	}, [isAdmin]);
+
 	// If the account is signed out, suspended or banned while the desktop is open, return to the sign-in screen.
 	useEffect(() => {
 		let cancelled = false;
@@ -276,18 +403,16 @@ function OSRootInner({ account, isAdmin, onExit }) {
 		};
 	}, [onExit]);
 
-	// The registry hides admin apps from everyone who isn't an admin, and safe mode hides the store.
-	setViewerIsAdmin(isAdmin === true);
-
 	const rootClass = ["os-root", perfMode === "low" ? "os-low-perf" : ""].filter(Boolean).join(" ");
 
 	function startWithMode(mode) {
+		try { localStorage.removeItem("mathlabos-crashes-v1"); } catch {}
 		setSafeMode(mode === "safe");
 		setPhase("boot");
 	}
 
 	return (
-		<div className={rootClass} data-theme="dark">
+		<div className={rootClass} data-theme={effectiveTheme}>
 			<NotificationsProvider>
 			<WindowManagerProvider>
 				{phase === "safe" && (
@@ -296,15 +421,19 @@ function OSRootInner({ account, isAdmin, onExit }) {
 				{phase === "boot" && (
 					<Boot onDone={() => setPhase("desktop")} />
 				)}
+				{(phase === "desktop" || phase === "lock") && (
+					<DesktopLayer
+						account={account}
+						onLock={() => setPhase("lock")}
+						hidden={phase === "lock"}
+					/>
+				)}
 				{phase === "lock" && (
 					<Lock
 						account={account}
 						onUnlock={() => setPhase("desktop")}
 						onSignOut={onExit}
 					/>
-				)}
-				{phase === "desktop" && (
-					<DesktopLayer account={account} />
 				)}
 			</WindowManagerProvider>
 			</NotificationsProvider>

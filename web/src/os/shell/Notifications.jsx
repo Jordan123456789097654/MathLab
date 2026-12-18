@@ -3,22 +3,34 @@
 
 import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from "react";
 import { Icon } from "../icons/OsIcon.jsx";
+import { appById } from "../apps/registry.js";
 import "./notifications.css";
 
 const SHELL_KEY = "mathlabos-shell-v1";
+const MAX_TOASTS = 4;
+const TOAST_MS = 5000;
 
-function readDnd() {
+function readShell() {
 	try {
-		const all = JSON.parse(localStorage.getItem(SHELL_KEY) ?? "{}");
-		return Boolean(all.dnd);
-	} catch { return false; }
+		return JSON.parse(localStorage.getItem(SHELL_KEY) ?? "{}") || {};
+	} catch { return {}; }
+}
+
+function getNotifPrefs() {
+	const all = readShell();
+	return {
+		dnd: Boolean(all.dnd),
+		toasts: all.toasts !== false,
+		grouping: all.grouping !== false,
+	};
 }
 
 function saveDnd(value) {
 	try {
-		const all = JSON.parse(localStorage.getItem(SHELL_KEY) ?? "{}");
+		const all = readShell();
 		all.dnd = value;
 		localStorage.setItem(SHELL_KEY, JSON.stringify(all));
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { dnd: value } }));
 	} catch {}
 }
 
@@ -68,15 +80,58 @@ export function NotificationsProvider({ children }) {
 	const nextId = useRef(1);
 	const [state, dispatch] = useReducer(reducer, { items: [], unread: 0 });
 	const [toasts, setToasts] = useState([]);
-	const [dnd, setDnd] = useState(readDnd);
+	const [dnd, setDnd] = useState(() => getNotifPrefs().dnd);
+	const toastTimersRef = useRef(new Map());
 
-	// Sync DND from storage events (cross-tab / other shell components)
+	const dismissToast = useCallback((id) => {
+		const timer = toastTimersRef.current.get(id);
+		if (timer) {
+			clearTimeout(timer);
+			toastTimersRef.current.delete(id);
+		}
+		setToasts(prev => prev.filter(t => t.id !== id));
+	}, []);
+
+	const scheduleToastDismiss = useCallback((id) => {
+		const existing = toastTimersRef.current.get(id);
+		if (existing) clearTimeout(existing);
+		const timer = setTimeout(() => {
+			toastTimersRef.current.delete(id);
+			setToasts(prev => prev.filter(t => t.id !== id));
+		}, TOAST_MS);
+		toastTimersRef.current.set(id, timer);
+	}, []);
+
+	const pauseToastDismiss = useCallback((id) => {
+		const timer = toastTimersRef.current.get(id);
+		if (timer) {
+			clearTimeout(timer);
+			toastTimersRef.current.delete(id);
+		}
+	}, []);
+
+	// Sync DND from storage and shell events
 	useEffect(() => {
+		function syncDnd() {
+			setDnd(getNotifPrefs().dnd);
+		}
 		function onStorage(e) {
-			if (e.key === SHELL_KEY) setDnd(readDnd());
+			if (e.key === SHELL_KEY) syncDnd();
 		}
 		window.addEventListener("storage", onStorage);
-		return () => window.removeEventListener("storage", onStorage);
+		window.addEventListener("mathlabos-shell", syncDnd);
+		return () => {
+			window.removeEventListener("storage", onStorage);
+			window.removeEventListener("mathlabos-shell", syncDnd);
+		};
+	}, []);
+
+	useEffect(() => {
+		const timers = toastTimersRef.current;
+		return () => {
+			for (const t of timers.values()) clearTimeout(t);
+			timers.clear();
+		};
 	}, []);
 
 	const toggleDnd = useCallback((val) => {
@@ -95,20 +150,43 @@ export function NotificationsProvider({ children }) {
 		};
 		dispatch({ type: "add", item });
 
-		// Read DND fresh on every call so setting takes effect immediately
-		if (!readDnd()) {
-			setToasts(prev => [...prev, { id, title: item.title, body: item.body }]);
-			setTimeout(() => {
-				setToasts(prev => prev.filter(t => t.id !== id));
-			}, 5000);
+		const prefs = getNotifPrefs();
+		if (!prefs.dnd && prefs.toasts) {
+			setToasts(prev => {
+				const next = [...prev, { id, title: item.title, body: item.body }];
+				while (next.length > MAX_TOASTS) {
+					const evicted = next.shift();
+					const oldTimer = toastTimersRef.current.get(evicted.id);
+					if (oldTimer) {
+						clearTimeout(oldTimer);
+						toastTimersRef.current.delete(evicted.id);
+					}
+				}
+				return next;
+			});
+			scheduleToastDismiss(id);
 		}
-	}, []);
+	}, [scheduleToastDismiss]);
+
+	// Listen for AppRunner's sj.notify() custom event on document.
+	useEffect(() => {
+		function onRunnerNotify(e) {
+			const detail = e.detail;
+			if (!detail || typeof detail !== "object") return;
+			notify({
+				appId: detail.appId ?? null,
+				title: detail.title ?? "",
+				body: detail.body ?? "",
+			});
+		}
+		document.addEventListener("os-runner-notify", onRunnerNotify);
+		return () => document.removeEventListener("os-runner-notify", onRunnerNotify);
+	}, [notify]);
 
 	const dismissOne = useCallback((id) => dispatch({ type: "dismiss", id }), []);
 	const clearGroup = useCallback((appId) => dispatch({ type: "clearGroup", appId }), []);
 	const clearAll = useCallback(() => dispatch({ type: "clearAll" }), []);
 	const markRead = useCallback(() => dispatch({ type: "markRead" }), []);
-	const dismissToast = useCallback((id) => setToasts(prev => prev.filter(t => t.id !== id)), []);
 
 	return (
 		<NotificationsContext.Provider value={{
@@ -126,7 +204,13 @@ export function NotificationsProvider({ children }) {
 			{toasts.length > 0 && (
 				<div className="os-toast-layer" aria-live="polite" aria-atomic="false">
 					{toasts.map(t => (
-						<div key={t.id} className="os-toast" role="status">
+						<div
+							key={t.id}
+							className="os-toast"
+							role="status"
+							onMouseEnter={() => pauseToastDismiss(t.id)}
+							onMouseLeave={() => scheduleToastDismiss(t.id)}
+						>
 							<div className="os-toast-content">
 								{t.title && <div className="os-toast-title">{t.title}</div>}
 								{t.body && <div className="os-toast-body">{t.body}</div>}
@@ -166,10 +250,23 @@ function RelTime({ timestamp }) {
 
 export function NotificationsPanel({ onClose }) {
 	const { items, clearAll, clearGroup, dismissOne, markRead, dnd, toggleDnd } = useNotifications();
+	const [grouping, setGrouping] = useState(() => getNotifPrefs().grouping);
 
 	useEffect(() => {
 		markRead();
 	}, [markRead]);
+
+	useEffect(() => {
+		function sync() {
+			setGrouping(getNotifPrefs().grouping);
+		}
+		window.addEventListener("mathlabos-shell", sync);
+		window.addEventListener("storage", sync);
+		return () => {
+			window.removeEventListener("mathlabos-shell", sync);
+			window.removeEventListener("storage", sync);
+		};
+	}, []);
 
 	const groups = groupByApp(items);
 
@@ -201,40 +298,60 @@ export function NotificationsPanel({ onClose }) {
 
 			{items.length === 0 ? (
 				<div className="os-notifications-empty">You're all caught up</div>
-			) : (
+			) : grouping ? (
 				<div className="os-notifications-list">
-					{groups.map(({ appId, notifications }) => (
-						<div key={appId} className="os-notif-group">
-							<div className="os-notif-group-header">
-								<span className="os-notif-group-title">{appId}</span>
-								<span className="os-notif-group-count">{notifications.length}</span>
-								<button
-									className="os-notif-group-clear"
-									onClick={() => clearGroup(appId)}
-									aria-label={"Clear " + appId + " notifications"}
-								>
-									Clear
-								</button>
+					{groups.map(({ appId, notifications }) => {
+						const appTitle = appId === "System" ? "System" : (appById(appId)?.title || appId);
+						return (
+							<div key={appId} className="os-notif-group">
+								<div className="os-notif-group-header">
+									<span className="os-notif-group-title">{appTitle}</span>
+									<span className="os-notif-group-count">{notifications.length}</span>
+									<button
+										className="os-notif-group-clear"
+										onClick={() => clearGroup(appId)}
+										aria-label={"Clear " + appTitle + " notifications"}
+									>
+										Clear
+									</button>
+								</div>
+								<ul className="os-notif-group-items" role="list">
+									{notifications.map(n => (
+										<li key={n.id} className="os-notification-item">
+											<div className="os-notification-content">
+												{n.title && <div className="os-notification-title">{n.title}</div>}
+												{n.body && <div className="os-notification-body">{n.body}</div>}
+												<RelTime timestamp={n.timestamp} />
+											</div>
+											<button
+												className="os-notification-dismiss"
+												onClick={() => dismissOne(n.id)}
+												aria-label="Dismiss"
+											><Icon name="close" size={14} /></button>
+										</li>
+									))}
+								</ul>
 							</div>
-							<ul className="os-notif-group-items" role="list">
-								{notifications.map(n => (
-									<li key={n.id} className="os-notification-item">
-										<div className="os-notification-content">
-											{n.title && <div className="os-notification-title">{n.title}</div>}
-											{n.body && <div className="os-notification-body">{n.body}</div>}
-											<RelTime timestamp={n.timestamp} />
-										</div>
-										<button
-											className="os-notification-dismiss"
-											onClick={() => dismissOne(n.id)}
-											aria-label="Dismiss"
-										><Icon name="close" size={14} /></button>
-									</li>
-								))}
-							</ul>
-						</div>
-					))}
+						);
+					})}
 				</div>
+			) : (
+				<ul className="os-notifications-list os-notif-group-items" role="list">
+					{items.map(n => (
+						<li key={n.id} className="os-notification-item">
+							<div className="os-notification-content">
+								{n.title && <div className="os-notification-title">{n.title}</div>}
+								{n.body && <div className="os-notification-body">{n.body}</div>}
+								<RelTime timestamp={n.timestamp} />
+							</div>
+							<button
+								className="os-notification-dismiss"
+								onClick={() => dismissOne(n.id)}
+								aria-label="Dismiss"
+							><Icon name="close" size={14} /></button>
+						</li>
+					))}
+				</ul>
 			)}
 		</div>
 	);

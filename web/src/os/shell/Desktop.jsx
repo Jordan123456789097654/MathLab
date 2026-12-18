@@ -1,8 +1,9 @@
 // Desktop surface: wallpaper, icons for pinned launcher apps, and right-click menu.
 
-import { useRef, useState } from "react";
-import { APPS, visibleApps } from "../apps/registry.js";
+import { useEffect, useRef, useState } from "react";
+import { visibleApps } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
+import { workArea } from "../windows/workArea.js";
 import DailyVerse from "./DailyVerse.jsx";
 
 function AppIcon({ icon, size = 36 }) {
@@ -83,6 +84,44 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 	const [ctxMenu, setCtxMenu] = useState(null);
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const [sortAsc, setSortAsc] = useState(() => loadShellPref("sortIcons", false));
+	const [showVerse, setShowVerse] = useState(() => loadShellPref("showDailyVerse", true));
+
+	useEffect(() => {
+		function syncVerse() {
+			setShowVerse(loadShellPref("showDailyVerse", true));
+		}
+		window.addEventListener("mathlabos-shell", syncVerse);
+		window.addEventListener("storage", syncVerse);
+		return () => {
+			window.removeEventListener("mathlabos-shell", syncVerse);
+			window.removeEventListener("storage", syncVerse);
+		};
+	}, []);
+
+	// Close context menu or wallpaper picker on Escape.
+	useEffect(() => {
+		if (!ctxMenu && !pickerOpen) return;
+		function onKey(e) {
+			if (e.key === "Escape") {
+				setCtxMenu(null);
+				setPickerOpen(false);
+			}
+		}
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [ctxMenu, pickerOpen]);
+
+	// Live wallpaper updates from SettingsApp.
+	useEffect(() => {
+		function onWallpaper(e) {
+			const idx = Number(e.detail);
+			if (Number.isFinite(idx)) {
+				onChangeWallpaper?.({ type: "gradient", index: idx });
+			}
+		}
+		window.addEventListener("mathlabos-wallpaper", onWallpaper);
+		return () => window.removeEventListener("mathlabos-wallpaper", onWallpaper);
+	}, [onChangeWallpaper]);
 
 	const desktopApps = visibleApps().filter(a => a.launcher && a.pinned);
 	const sortedApps = sortAsc
@@ -97,7 +136,10 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 	function onContextMenu(e) {
 		if (e.target.closest(".os-window, .os-desktop-icon, .os-shelf")) return;
 		e.preventDefault();
-		setCtxMenu({ x: Math.min(e.clientX, window.innerWidth - 180), y: Math.min(e.clientY, window.innerHeight - 140) });
+		setCtxMenu({
+			x: Math.max(8, Math.min(e.clientX, window.innerWidth - 190)),
+			y: Math.max(8, Math.min(e.clientY, workArea().h - 200)),
+		});
 	}
 
 	function handleFile(e) {
@@ -121,6 +163,14 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 		setCtxMenu(null);
 	}
 
+	function toggleVerse() {
+		const next = !showVerse;
+		setShowVerse(next);
+		saveShellPref("showDailyVerse", next);
+		window.dispatchEvent(new Event("mathlabos-shell"));
+		setCtxMenu(null);
+	}
+
 	return (
 		<div
 			className="os-desktop"
@@ -135,8 +185,20 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 						key={app.id}
 						className="os-desktop-icon"
 						onDoubleClick={() => openApp(app.id)}
+						onKeyDown={e => {
+							if (e.key === "Enter" || e.key === " ") {
+								e.preventDefault();
+								setCtxMenu(null);
+								setPickerOpen(false);
+								openApp(app.id);
+							}
+						}}
 						title={app.title}
-						onClick={e => e.stopPropagation()}
+						onClick={e => {
+							e.stopPropagation();
+							setCtxMenu(null);
+							setPickerOpen(false);
+						}}
 					>
 						<span className="os-icon-graphic">
 							<AppIcon icon={app.icon} size={36} />
@@ -164,6 +226,9 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 					<button className="os-ctx-item" onClick={toggleSort}>
 						{sortAsc ? "Unsort icons" : "Sort icons A–Z"}
 					</button>
+					<button className="os-ctx-item" onClick={toggleVerse}>
+						{showVerse ? "Hide Verse of the Day" : "Show Verse of the Day"}
+					</button>
 					<button
 						className="os-ctx-item"
 						onClick={() => { openApp("settings"); setCtxMenu(null); }}
@@ -188,9 +253,21 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 			{pickerOpen && (
 				<div
 					className="os-wallpaper-picker"
+					role="dialog"
+					aria-label="Choose wallpaper"
 					onClick={e => e.stopPropagation()}
 				>
-					<div className="os-wallpaper-heading">Choose wallpaper</div>
+					<div className="os-wallpaper-header">
+						<div className="os-wallpaper-heading">Choose wallpaper</div>
+						<button
+							type="button"
+							className="os-wallpaper-close"
+							onClick={() => setPickerOpen(false)}
+							aria-label="Close wallpaper picker"
+						>
+							<Icon name="close" size={16} />
+						</button>
+					</div>
 					<div className="os-wallpaper-swatches">
 						{GRADIENTS.map((g, i) => (
 							<button

@@ -198,6 +198,7 @@ export function UsersTab() {
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState("all");
 	const [selected, setSelected] = useState(null);
+	const [deleting, setDeleting] = useState(null);
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");
 
@@ -205,6 +206,23 @@ export function UsersTab() {
 		api("GET", "/api/admin/os/users")
 			.then((d) => setUsers(d.users || []))
 			.catch((e) => setError(e.message));
+	}
+
+	async function handleQuickDelete(e, username) {
+		e.stopPropagation();
+		setDeleting(username);
+		setError("");
+		try {
+			await api("DELETE", `/api/admin/users/${encodeURIComponent(username)}`);
+			if (selected === username) setSelected(null);
+			setNotice(`Deleted ${username}.`);
+			load();
+		} catch (err) {
+			setNotice("");
+			setError(err.message);
+		} finally {
+			setDeleting(null);
+		}
 	}
 
 	useEffect(load, []);
@@ -259,6 +277,7 @@ export function UsersTab() {
 									<th>Last sign-in</th>
 									<th>Sessions</th>
 									<th>Storage</th>
+									<th></th>
 								</tr>
 							</thead>
 							<tbody>
@@ -271,6 +290,18 @@ export function UsersTab() {
 										<td>{u.lastSignInAt ? timeAgo(u.lastSignInAt) : "never"}</td>
 										<td>{u.sessions}</td>
 										<td>{formatBytes(u.storageBytes)}{u.storageLimit ? " / " + formatBytes(u.storageLimit) : ""}</td>
+										<td>
+											{u.role !== "admin" && (
+												<button
+													type="button"
+													className="os-adminOs-btn os-adminOs-btn-sm os-adminOs-btn-danger"
+													disabled={deleting === u.username}
+													onClick={(e) => handleQuickDelete(e, u.username)}
+												>
+													{deleting === u.username ? "Deleting…" : "Delete"}
+												</button>
+											)}
+										</td>
 									</tr>
 								))}
 							</tbody>

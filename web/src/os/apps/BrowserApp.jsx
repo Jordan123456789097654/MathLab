@@ -9,7 +9,7 @@ export default function BrowserApp({ windowId, props }) {
 			<iframe
 				title="Browser"
 				src="/?embed=browser"
-				sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-downloads"
+				sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-downloads allow-modals"
 				style={{ flex: "1 1 auto", minHeight: 0, minWidth: 0, border: "none", width: "100%", height: "100%", display: "block" }}
 			/>
 		</div>

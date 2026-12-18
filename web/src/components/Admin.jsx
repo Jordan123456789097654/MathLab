@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, timeAgo } from "../lib/api.js";
 
 const TABS = ["overview", "pending", "contacts", "users", "extensions", "reports", "feedback", "settings", "errors", "audit"];
@@ -9,11 +9,16 @@ export default function Admin({ isAdmin }) {
 	const [data, setData] = useState(null);
 	const [error, setError] = useState("");
 	const [reloads, setReloads] = useState(0);
+	const prevTabRef = useRef(tab);
 	const reload = () => setReloads((n) => n + 1);
 
 	useEffect(() => {
 		if (!isAdmin) return;
-		setData(null);
+		let cancelled = false;
+		if (prevTabRef.current !== tab) {
+			prevTabRef.current = tab;
+			setData(null);
+		}
 		setError("");
 		const paths = {
 			overview: "/api/admin/overview",
@@ -28,8 +33,9 @@ export default function Admin({ isAdmin }) {
 			errors: "/api/admin/errors",
 		};
 		api("GET", paths[tab])
-			.then(setData)
-			.catch((e) => setError(e.message));
+			.then((d) => { if (!cancelled) setData(d); })
+			.catch((e) => { if (!cancelled) setError(e.message); });
+		return () => { cancelled = true; };
 	}, [tab, isAdmin, reloads]);
 
 	if (!isAdmin) {
@@ -115,7 +121,7 @@ function Overview({ s }) {
 // Users: search and CSV export on top of the list.
 function Users({ users, reload }) {
 	const [q, setQ] = useState("");
-	const shown = users.filter((u) => !q.trim() || u.email.includes(q.trim().toLowerCase()));
+	const shown = users.filter((u) => !q.trim() || (u.email || "").toLowerCase().includes(q.trim().toLowerCase()));
 
 	function exportCsv() {
 		const rows = [
@@ -130,7 +136,12 @@ function Users({ users, reload }) {
 				u.extensions,
 			]),
 		];
-		const csv = rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\n");
+		const csvCell = (v) => {
+			let s = String(v ?? "");
+			if (/^[=+\-@]/.test(s)) s = "'" + s;
+			return '"' + s.replace(/"/g, '""') + '"';
+		};
+		const csv = rows.map((r) => r.map(csvCell).join(",")).join("\n");
 		const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
 		const link = document.createElement("a");
 		link.href = url;
@@ -190,10 +201,7 @@ function UsersList({ users, reload }) {
 								</button>
 								<button
 									className="button danger"
-									onClick={() => {
-										if (!confirm(`Delete ${u.email} and everything they saved or published? This cannot be undone.`)) return;
-										run(() => api("DELETE", `/api/admin/users/${email}`));
-									}}
+									onClick={() => run(() => api("DELETE", `/api/admin/users/${email}`))}
 								>
 									Delete
 								</button>
@@ -339,8 +347,18 @@ function Settings({ config, reload }) {
 
 	async function deleteInvite(code) {
 		try {
-			await api("DELETE", "/api/admin/invites/" + code);
+			await api("DELETE", "/api/admin/invites/" + encodeURIComponent(code));
 			reload();
+		} catch (err) {
+			setStatus(err.message);
+		}
+	}
+
+	async function purgeChat(body) {
+		try {
+			const res = await api("POST", "/api/admin/purge-chat", body);
+			const count = res.purged ?? res.deleted ?? res.count ?? 0;
+			setStatus(`Purged ${count} message(s).`);
 		} catch (err) {
 			setStatus(err.message);
 		}
@@ -397,6 +415,23 @@ function Settings({ config, reload }) {
 				<div className="setting">
 					<div className="label">Banner message</div>
 					<textarea rows={2} value={announcement} onChange={(e) => setAnnouncement(e.target.value)} placeholder="Leave empty to hide the banner" />
+				</div>
+			</section>
+			<section className="internal-section">
+				<h2>Chat Management / Manual Purge</h2>
+				<div className="setting">
+					<div className="label">Manually clear chat history</div>
+					<span className="row-actions">
+						<button type="button" className="button" onClick={() => purgeChat({ scope: "channels", keepPinned: true })}>
+							Purge Channels (keep pinned)
+						</button>
+						<button type="button" className="button" onClick={() => purgeChat({ scope: "dms" })}>
+							Purge All DMs
+						</button>
+						<button type="button" className="button danger" onClick={() => purgeChat({ scope: "all", keepPinned: false })}>
+							Purge Everything
+						</button>
+					</span>
 				</div>
 			</section>
 			<div className="row save-row">

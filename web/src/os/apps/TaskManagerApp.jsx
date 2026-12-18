@@ -26,8 +26,7 @@ function getMemoryInfo() {
 }
 
 export default function TaskManagerApp({ windowId, props }) {
-	const { windows, endTask } = useWindows();
-	const [tick, setTick] = useState(0);
+	const { windows, endTask, focusWindow, restoreWindow } = useWindows();
 	const [browserTabs, setBrowserTabs] = useState([]);
 	const [mem, setMem] = useState(getMemoryInfo());
 
@@ -35,7 +34,6 @@ export default function TaskManagerApp({ windowId, props }) {
 		setBrowserTabs(readScramjetTabs());
 		setMem(getMemoryInfo());
 		const id = setInterval(() => {
-			setTick((t) => t + 1);
 			setBrowserTabs(readScramjetTabs());
 			setMem(getMemoryInfo());
 		}, 2000);
@@ -43,6 +41,15 @@ export default function TaskManagerApp({ windowId, props }) {
 	}, []);
 
 	const sorted = [...(windows ?? [])].sort((a, b) => (b.z ?? 0) - (a.z ?? 0));
+	const btnStyle = {
+		padding: "3px 10px",
+		cursor: "pointer",
+		fontSize: "0.85em",
+		background: "var(--os-btn-bg, rgba(255, 255, 255, 0.08))",
+		color: "var(--os-text, inherit)",
+		border: "1px solid var(--os-border, rgba(255, 255, 255, 0.16))",
+		borderRadius: 6,
+	};
 
 	return (
 		<div className="os-taskmanager" style={{ height: "100%", width: "100%", overflow: "auto", padding: 16, boxSizing: "border-box", fontFamily: "inherit" }}>
@@ -70,10 +77,16 @@ export default function TaskManagerApp({ windowId, props }) {
 								<tr key={w.id} style={{ borderBottom: "1px solid var(--os-border, #e2e8f0)" }}>
 									<td style={{ padding: "6px 8px 6px 0" }}>{w.title ?? w.appId ?? w.id}</td>
 									<td style={{ padding: "6px 8px" }}>{w.minimized ? "Minimised" : "Running"}</td>
-									<td style={{ padding: "6px 0 6px 8px" }}>
+									<td style={{ padding: "6px 0 6px 8px", display: "flex", gap: 6 }}>
+										<button
+											onClick={() => (w.minimized ? restoreWindow(w.id) : focusWindow(w.id))}
+											style={btnStyle}
+										>
+											{w.minimized ? "Restore" : "Focus"}
+										</button>
 										<button
 											onClick={() => endTask(w.id)}
-											style={{ padding: "2px 10px", cursor: "pointer", fontSize: "0.85em" }}
+											style={btnStyle}
 										>
 											End task
 										</button>

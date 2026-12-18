@@ -53,14 +53,14 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 		setSuccess(false);
 		try {
 			const user = await api("PUT", `${BASE}/me/profile`, {
-				displayName: displayName.trim() || undefined,
-				status: status.trim() || undefined,
-				pronouns: pronouns.trim() || undefined,
-				avatarFileId: avatarFileId || undefined,
+				displayName: displayName.trim(),
+				status: status.trim(),
+				pronouns: pronouns.trim(),
+				avatarFileId: avatarFileId ?? null,
 			});
 			setSuccess(true);
 			onSaved?.(user.user || user);
-			setTimeout(() => setSuccess(false), 2000);
+			setTimeout(() => setSuccess(false), 2500);
 		} catch (e) {
 			setError(e.message);
 		} finally {
@@ -142,7 +142,7 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 					value={status}
 					onChange={(e) => setStatus(e.target.value)}
 					placeholder="What are you up to?"
-					maxLength={128}
+					maxLength={80}
 				/>
 			</div>
 
@@ -153,9 +153,22 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 					value={pronouns}
 					onChange={(e) => setPronouns(e.target.value)}
 					placeholder="e.g. they/them"
-					maxLength={32}
+					maxLength={20}
 				/>
 			</div>
+
+			{avatarFileId && (
+				<div>
+					<button
+						type="button"
+						className="c2-btn-secondary"
+						style={{ fontSize: 12, padding: "4px 10px" }}
+						onClick={() => setAvatarFileId(null)}
+					>
+						Remove avatar
+					</button>
+				</div>
+			)}
 
 			{error && <div className="c2-banner error">{error}</div>}
 			{success && <div className="c2-banner info">Profile saved!</div>}

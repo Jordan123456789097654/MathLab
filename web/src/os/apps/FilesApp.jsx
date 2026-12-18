@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "../icons/OsIcon.jsx";
 import "./files.css";
 
@@ -149,7 +150,10 @@ function FilePreview({ item, onClose }) {
 
 	function handleDownload() {
 		fetch("/api/files/item/" + item.id)
-			.then((r) => r.blob())
+			.then((r) => {
+				if (!r.ok) throw new Error("Download failed (" + r.status + ")");
+				return r.blob();
+			})
 			.then((b) => {
 				const u = URL.createObjectURL(b);
 				const a = document.createElement("a");
@@ -158,7 +162,7 @@ function FilePreview({ item, onClose }) {
 				a.click();
 				setTimeout(() => URL.revokeObjectURL(u), 10000);
 			})
-			.catch(() => {});
+			.catch((e) => setError(e.message));
 	}
 
 	return (
@@ -271,6 +275,16 @@ function VersionHistory({ item, onClose }) {
 
 function ContextMenu({ x, y, items, onClose }) {
 	const ref = useRef(null);
+	const [pos, setPos] = useState({ left: x, top: y });
+
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		const rect = el.getBoundingClientRect();
+		const left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+		const top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8));
+		setPos({ left, top });
+	}, [x, y, items]);
 
 	useEffect(() => {
 		function handler(e) {
@@ -280,11 +294,11 @@ function ContextMenu({ x, y, items, onClose }) {
 		return () => document.removeEventListener("mousedown", handler);
 	}, [onClose]);
 
-	return (
+	return createPortal(
 		<ul
 			ref={ref}
 			className="os-files-ctxmenu"
-			style={{ left: x, top: y }}
+			style={{ left: pos.left, top: pos.top }}
 			role="menu"
 		>
 			{items.map((item, i) =>
@@ -303,7 +317,8 @@ function ContextMenu({ x, y, items, onClose }) {
 					</li>
 				)
 			)}
-		</ul>
+		</ul>,
+		document.body
 	);
 }
 
@@ -341,6 +356,7 @@ export default function FilesApp({ windowId, props }) {
 	const [previewItem, setPreviewItem] = useState(null);
 	const [versionsItem, setVersionsItem] = useState(null);
 	const [ctxMenu, setCtxMenu] = useState(null);
+	const [emptyTrashConfirm, setEmptyTrashConfirm] = useState(false);
 
 	const fileInputRef = useRef(null);
 	const dropRef = useRef(null);
@@ -434,27 +450,25 @@ export default function FilesApp({ windowId, props }) {
 		}
 	}
 
-	async function uploadFile(file) {
-		setError(null);
-		try {
-			const params = new URLSearchParams({ parent: folder, name: file.name });
-			await apiFetch("/api/files/upload?" + params.toString(), {
-				method: "POST",
-				headers: { "Content-Type": file.type || "application/octet-stream" },
-				body: file,
-			});
-			await loadItems(folder);
-			await loadUsage();
-		} catch (e) {
-			setError(e.message);
-		}
-	}
-
 	async function uploadFiles(files) {
 		setUploading(true);
+		setError(null);
+		const errs = [];
 		for (const f of files) {
-			await uploadFile(f);
+			try {
+				const params = new URLSearchParams({ parent: folder, name: f.name });
+				await apiFetch("/api/files/upload?" + params.toString(), {
+					method: "POST",
+					headers: { "Content-Type": f.type || "application/octet-stream" },
+					body: f,
+				});
+			} catch (e) {
+				errs.push(`${f.name}: ${e.message}`);
+			}
 		}
+		await loadItems(folder);
+		await loadUsage();
+		if (errs.length > 0) setError(errs.join(" • "));
 		setUploading(false);
 	}
 
@@ -518,13 +532,17 @@ export default function FilesApp({ windowId, props }) {
 	}
 
 	async function doEmptyTrash() {
+		setBusy(true);
 		setError(null);
 		try {
 			await apiJson("/api/files/trash/empty", { method: "POST" });
+			setEmptyTrashConfirm(false);
 			await loadTrash();
 			await loadUsage();
 		} catch (e) {
 			setError(e.message);
+		} finally {
+			setBusy(false);
 		}
 	}
 
@@ -572,17 +590,20 @@ export default function FilesApp({ windowId, props }) {
 	// ---- Drag and drop ----
 
 	function onDragOver(e) {
+		if (showTrash) return;
 		e.preventDefault();
 		setDragging(true);
 	}
 
 	function onDragLeave(e) {
+		if (showTrash) return;
 		if (dropRef.current && !dropRef.current.contains(e.relatedTarget)) {
 			setDragging(false);
 		}
 	}
 
 	function onDrop(e) {
+		if (showTrash) return;
 		e.preventDefault();
 		setDragging(false);
 		const files = Array.from(e.dataTransfer.files);
@@ -611,7 +632,7 @@ export default function FilesApp({ windowId, props }) {
 			},
 			{
 				label: "Move…",
-				action: () => { setMoveTarget(item); setMoveFolder(folder === item.id ? "root" : folder); },
+				action: () => { setMoveTarget(item); setMoveFolder("root"); },
 			},
 			"sep",
 			{
@@ -665,9 +686,9 @@ export default function FilesApp({ windowId, props }) {
 		return sortItems(arr, sortBy, sortDir);
 	})();
 
-	// Folders in the current view, for the Move dropdown
+	// Folders in the current view, for the Move dropdown (non-trashed, excluding self)
 	const foldersForMove = items.filter(
-		(i) => i.type === "folder" && (!moveTarget || i.id !== moveTarget.id)
+		(i) => i.type === "folder" && !i.trashedAt && (!moveTarget || (i.id !== moveTarget.id && i.parent !== moveTarget.id))
 	);
 
 	// ---- Usage ----
@@ -747,7 +768,7 @@ export default function FilesApp({ windowId, props }) {
 					{showTrash && trashItems.length > 0 && (
 						<button
 							className="os-files-btn os-files-btn-danger"
-							onClick={doEmptyTrash}
+							onClick={() => setEmptyTrashConfirm(true)}
 						>
 							Empty trash
 						</button>
@@ -873,10 +894,12 @@ export default function FilesApp({ windowId, props }) {
 								tabIndex={0}
 								title={item.name}
 								onDoubleClick={() => {
+									if (showTrash) return;
 									item.type === "folder" ? navigate(item) : setPreviewItem(item);
 								}}
 								onContextMenu={(e) => !showTrash && showCtxMenu(e, item)}
 								onKeyDown={(e) => {
+									if (showTrash) return;
 									if (e.key === "Enter") {
 										item.type === "folder" ? navigate(item) : setPreviewItem(item);
 									}
@@ -1134,6 +1157,27 @@ export default function FilesApp({ windowId, props }) {
 			{/* File preview */}
 			{previewItem && (
 				<FilePreview item={previewItem} onClose={() => setPreviewItem(null)} />
+			)}
+
+			{/* Empty trash confirmation dialog */}
+			{emptyTrashConfirm && (
+				<Dialog title="Empty trash" onClose={() => setEmptyTrashConfirm(false)}>
+					<p className="os-files-label">
+						Permanently delete all {trashItems.length} item{trashItems.length === 1 ? "" : "s"} in Trash? This cannot be undone.
+					</p>
+					<div className="os-files-dialog-footer">
+						<button className="os-files-btn" onClick={() => setEmptyTrashConfirm(false)} disabled={busy}>
+							Cancel
+						</button>
+						<button
+							className="os-files-btn os-files-btn-danger"
+							onClick={doEmptyTrash}
+							disabled={busy}
+						>
+							{busy ? "Emptying…" : "Empty trash"}
+						</button>
+					</div>
+				</Dialog>
 			)}
 
 			{/* Version history */}

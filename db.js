@@ -66,9 +66,38 @@ export const SHAPE = {
 	"chatV2.bans": "map",
 	"chatV2.readReceipts": "map",
 	"chatV2.lastPurgeWeek": "single",
+	blocklist: "list",
+	bypassCode: "single",
+	customPages: "list",
 };
 
 const SEP = "\u0000";
+
+// PostgreSQL jsonb rejects NUL bytes (\u0000). Strip them defensively so one bad input can never wedge all saves.
+function stripNul(v) {
+	if (typeof v === "string") return v.includes("\u0000") ? v.replace(/\u0000/g, "") : v;
+	if (Array.isArray(v)) {
+		let changed = false;
+		const out = v.map((x) => {
+			const c = stripNul(x);
+			if (c !== x) changed = true;
+			return c;
+		});
+		return changed ? out : v;
+	}
+	if (v && typeof v === "object") {
+		let changed = false;
+		const out = {};
+		for (const [k, val] of Object.entries(v)) {
+			const ck = k.includes("\u0000") ? k.replace(/\u0000/g, "") : k;
+			const cv = stripNul(val);
+			if (ck !== k || cv !== val) changed = true;
+			out[ck] = cv;
+		}
+		return changed ? out : v;
+	}
+	return v;
+}
 
 function getAt(obj, dotted) {
 	return dotted.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
@@ -101,11 +130,14 @@ function listKey(item, seen) {
 	return "h:" + h + ":" + n;
 }
 
-// Turns the in-memory object into a flat map of records, each with a fingerprint for change detection.
+// Turns the in-memory object into a flat map of records, each with a fingerprint and frozen JSON snapshot.
 function flatten(db) {
 	const out = new Map();
 	const add = (scope, key, pos, data) => {
-		out.set(scope + SEP + key, { scope, key, pos, data: data ?? null, fp: canonical([pos, data ?? null]) });
+		const safeKey = String(key).replace(/\u0000/g, "");
+		const clean = stripNul(data ?? null);
+		const json = JSON.stringify(clean);
+		out.set(scope + SEP + safeKey, { scope, key: safeKey, pos, json, fp: canonical([pos, clean]) });
 	};
 	for (const [scope, shape] of Object.entries(SHAPE)) {
 		const value = getAt(db, scope);
@@ -126,10 +158,48 @@ export async function openStore(connectionString) {
 	if (!connectionString) {
 		throw new Error("DATABASE_URL is not set. Add a PostgreSQL database and set DATABASE_URL (see README).");
 	}
+	// Optional local JSON file backend when DATABASE_URL=file:<path> (useful for local development/testing).
+	if (connectionString.startsWith("file:")) {
+		const fs = await import("node:fs");
+		const path = await import("node:path");
+		const filePath = connectionString.slice(5);
+		const store = { empty: true };
+		let chain = Promise.resolve();
+		let dirty = false;
+		let latestDb = null;
+		store.load = async function load() {
+			if (!fs.existsSync(filePath)) {
+				store.empty = true;
+				return {};
+			}
+			const raw = fs.readFileSync(filePath, "utf8");
+			store.empty = !raw.trim();
+			return store.empty ? {} : JSON.parse(raw);
+		};
+		async function writeFileOnce(dbObj) {
+			fs.mkdirSync(path.dirname(filePath), { recursive: true });
+			const tmp = filePath + ".tmp";
+			fs.writeFileSync(tmp, JSON.stringify(stripNul(dbObj)), "utf8");
+			fs.renameSync(tmp, filePath);
+		}
+		store.save = function save(dbObj) {
+			latestDb = dbObj;
+			if (dirty) return chain;
+			dirty = true;
+			chain = chain.then(async () => {
+				dirty = false;
+				if (latestDb) await writeFileOnce(latestDb);
+			}).catch((err) => console.error("File database save failed:", err.message));
+			return chain;
+		};
+		store.flush = () => chain;
+		store.close = async () => { await chain; };
+		return store;
+	}
 	const pool = new pg.Pool({
 		connectionString,
 		max: 4,
-		ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined,
+		ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED === "true" } : undefined,
 	});
 	pool.on("error", (err) => console.error("Database connection error:", err.message));
 	await pool.query(`
@@ -144,6 +214,8 @@ export async function openStore(connectionString) {
 	// Fingerprints of what is currently stored, so save() can tell what changed.
 	let saved = new Map();
 	let chain = Promise.resolve();
+	let dirty = false;
+	let latestDb = null;
 	const store = { empty: true };
 
 	// Reads everything back into one object. Missing parts are left for the caller to fill in.
@@ -183,11 +255,13 @@ export async function openStore(connectionString) {
 				await client.query(
 					`INSERT INTO records (scope, key, pos, data) VALUES ($1, $2, $3, $4::jsonb)
 					 ON CONFLICT (scope, key) DO UPDATE SET pos = EXCLUDED.pos, data = EXCLUDED.data`,
-					[rec.scope, rec.key, rec.pos, JSON.stringify(rec.data)]
+					[rec.scope, rec.key, rec.pos, rec.json]
 				);
 			}
 			for (const id of deletes) {
-				const [scope, key] = id.split(SEP);
+				const sepIdx = id.indexOf(SEP);
+				const scope = id.slice(0, sepIdx);
+				const key = id.slice(sepIdx + 1);
 				await client.query("DELETE FROM records WHERE scope = $1 AND key = $2", [scope, key]);
 			}
 			await client.query("COMMIT");
@@ -201,9 +275,15 @@ export async function openStore(connectionString) {
 		for (const id of deletes) saved.delete(id);
 	}
 
-	// Queues a save. Saves run one after another, and each one writes whatever differs at that point.
+	// Coalesces rapid save() calls so bursts don't queue redundant full-DB walks.
 	store.save = function save(db) {
-		chain = chain.then(() => flushOnce(db)).catch((err) => console.error("Database save failed:", err.message));
+		latestDb = db;
+		if (dirty) return chain;
+		dirty = true;
+		chain = chain.then(async () => {
+			dirty = false;
+			if (latestDb) await flushOnce(latestDb);
+		}).catch((err) => console.error("Database save failed:", err.message));
 		return chain;
 	};
 
