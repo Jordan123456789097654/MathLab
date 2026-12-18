@@ -11,6 +11,12 @@ export function createRealtime({ sessionFor, getDb, getPublicUser }) {
 	const clients = new Set();
 	// Map<roomId, Map<userId, { user, muted, screenSharing }>>
 	const voiceRooms = new Map(VOICE_ROOM_IDS.map((id) => [id, new Map()]));
+	// Map<roomId, strokes[]> (max 300 strokes per room)
+	const whiteboards = new Map();
+
+	function getWhiteboardStrokes(roomId) {
+		return whiteboards.get(roomId) || [];
+	}
 
 	function resolvePublicUser(userId) {
 		if (typeof getPublicUser === "function") return getPublicUser(userId);
@@ -252,6 +258,29 @@ export function createRealtime({ sessionFor, getDb, getPublicUser }) {
 					action,
 					payload: msg.payload ?? null,
 				}, (u) => u === toUserId);
+				return;
+			}
+
+			if (msg.type === "whiteboard-draw") {
+				const roomId = typeof msg.roomId === "string" ? msg.roomId.trim().slice(0, 64) : "";
+				if (!roomId || !msg.stroke || typeof msg.stroke !== "object") return;
+				let strokes = whiteboards.get(roomId);
+				if (!strokes) {
+					strokes = [];
+					whiteboards.set(roomId, strokes);
+				}
+				const stroke = { ...msg.stroke, userId: client.user, ts: Date.now() };
+				strokes.push(stroke);
+				if (strokes.length > 300) strokes.splice(0, strokes.length - 300);
+				notify({ type: "whiteboard-draw", roomId, stroke });
+				return;
+			}
+
+			if (msg.type === "whiteboard-clear") {
+				const roomId = typeof msg.roomId === "string" ? msg.roomId.trim().slice(0, 64) : "";
+				if (!roomId) return;
+				whiteboards.set(roomId, []);
+				notify({ type: "whiteboard-clear", roomId, userId: client.user });
 			}
 		});
 
@@ -267,5 +296,5 @@ export function createRealtime({ sessionFor, getDb, getPublicUser }) {
 		ws.on("error", cleanupClient);
 	});
 
-	return { wss, notify, notifyChannel, notifyDm, onlineUsers, disconnectUser, getVoiceRoomsSnapshot };
+	return { wss, notify, notifyChannel, notifyDm, onlineUsers, disconnectUser, getVoiceRoomsSnapshot, getWhiteboardStrokes };
 }

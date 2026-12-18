@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from "react";
 import { Icon } from "../icons/OsIcon.jsx";
 import { appById } from "../apps/registry.js";
+import { playNotificationSound } from "../sounds.js";
 import "./notifications.css";
 
 const SHELL_KEY = "mathlabos-shell-v1";
@@ -194,6 +195,9 @@ export function NotificationsProvider({ children }) {
 		dispatch({ type: "add", item });
 
 		const prefs = getNotifPrefs();
+		if (!prefs.dnd) {
+			playNotificationSound(item.appId === "chat" ? "dm" : "notif");
+		}
 		if (!prefs.dnd && prefs.toasts) {
 			setToasts(prev => {
 				const next = [...prev, { id, title: item.title, body: item.body }];

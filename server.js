@@ -30,9 +30,10 @@ function refreshBlocklist() {
 	try {
 		wisp.options.allow_direct_ip = false;
 		wisp.options.allow_udp_streams = false;
-		wisp.options.stream_limit_per_host = 64;
-		wisp.options.stream_limit_total = 256;
-		wisp.options.hostname_blacklist = buildPatterns(BLOCKED_HOSTNAME_PATTERNS, db.blocklist || []);
+		wisp.options.stream_limit_per_host = 128;
+		wisp.options.stream_limit_total = 512;
+		const extraDomains = (db.proxyThrottles?.domains || []).map((d) => ({ host: d }));
+		wisp.options.hostname_blacklist = buildPatterns(BLOCKED_HOSTNAME_PATTERNS, [...(db.blocklist || []), ...extraDomains]);
 	} catch (err) {
 		console.error("[blocklist] could not apply the blocklist:", err);
 	}
@@ -146,6 +147,9 @@ function normalize(parsed = {}) {
 		} : undefined,
 		forum: { topics: {}, posts: [], reports: [], ...(parsed.forum || {}) },
 		adminOs: { crashReports: [], accessLog: [], killList: [], userLimits: {}, ...(parsed.adminOs || {}) },
+		leaderboards: { snake: [], "2048": [], minesweeper: [], typing: [], ...(parsed.leaderboards || {}) },
+		autoBackups: Array.isArray(parsed.autoBackups) ? parsed.autoBackups : [],
+		proxyThrottles: { users: {}, domains: [], ...(parsed.proxyThrottles || {}) },
 		config: { ...defaultConfig(), ...(parsed.config || {}) },
 	};
 }
@@ -281,6 +285,76 @@ const chatV2 = createChatV2({
 // Writes what changed to PostgreSQL. Callers don't wait for it; failures are logged and retried on the next save.
 function saveDb() {
 	return store.save(db);
+}
+
+// ---------- achievements, auto-backups, and proxy stats ----------
+
+const GAME_NAMES = new Set(["snake", "2048", "minesweeper", "typing"]);
+
+function awardAchievement(user, badge) {
+	if (!user) return false;
+	user.achievements ||= [];
+	if (user.achievements.includes(badge)) return false;
+	user.achievements.push(badge);
+	return true;
+}
+
+function backupSummaryFor(database) {
+	const usersList = Object.values(database?.users || {});
+	const users = usersList.length;
+	const legacy = usersList.filter((u) => (u.accountVersion || 1) < 2).length;
+	const apps = Object.keys(database?.store?.apps || {}).length;
+	const messages = (database?.chatV2?.messages || []).filter((m) => !m.deleted).length
+		+ (database?.chat?.messages || []).length;
+	return { users, legacy, apps, messages };
+}
+
+function createAutoBackupSnapshot(by = "system") {
+	const { sessions: _sessions, autoBackups: _autoBackups, ...rest } = db;
+	const snapshot = JSON.parse(JSON.stringify(rest));
+	const entry = {
+		id: crypto.randomBytes(8).toString("hex"),
+		at: Date.now(),
+		by,
+		summary: backupSummaryFor(db),
+		snapshot,
+	};
+	db.autoBackups ||= [];
+	db.autoBackups.unshift(entry);
+	if (db.autoBackups.length > 7) db.autoBackups.length = 7;
+	saveDb();
+	return entry;
+}
+
+setInterval(() => {
+	try {
+		createAutoBackupSnapshot("system");
+	} catch (err) {
+		logError(err, "auto-backup");
+	}
+}, 24 * 60 * 60 * 1000).unref();
+
+const proxyStats = {
+	totalBytes: 0,
+	activeStreams: 0,
+	users: {},
+};
+
+function recordProxyUsage(username, bytes = 0, isNewRequest = false) {
+	const now = Date.now();
+	proxyStats.totalBytes += bytes;
+	if (username) {
+		const u = (proxyStats.users[username] ||= { bytes: 0, requests: 0, lastAt: now });
+		u.bytes += bytes;
+		if (isNewRequest) u.requests += 1;
+		u.lastAt = now;
+	}
+}
+
+function isDomainThrottled(host) {
+	const list = db.proxyThrottles?.domains || [];
+	const h = String(host || "").toLowerCase();
+	return list.some((d) => h === d || h.endsWith("." + d));
 }
 
 function disconnectUserSockets(email) {
@@ -1059,7 +1133,10 @@ async function handleApi(req, res, pathname) {
 		if (rateLimited("favicon:" + ip, 300, 60 * 1000)) return sendJson(res, 429, { error: "Slow down." });
 		const host = (url.searchParams.get("host") || "").toLowerCase();
 		if (!HOST_RE.test(host) || host === "*" || net.isIP(host)) return sendJson(res, 400, { error: "Bad host." });
+		if (isDomainThrottled(host)) return sendJson(res, 403, { error: "Domain is blocked." });
 		const icon = await getFavicon(host);
+		const favSession = sessionFor(req);
+		recordProxyUsage(favSession?.email || null, icon ? icon.body.length : 0, true);
 		if (!icon) return sendJson(res, 404, { error: "No icon." });
 		res.writeHead(200, {
 			"Content-Type": icon.type,
@@ -1313,6 +1390,9 @@ async function handleApi(req, res, pathname) {
 		const mustChangeUsername = user.mustChangeUsername === true || isImpersonatingUsername(me.email);
 		const accountVersion = user.accountVersion || 1;
 		const isLegacy = accountVersion < 2;
+		if (!isLegacy && user.migratedAt && awardAchievement(user, "Early Migrator")) {
+			saveDb();
+		}
 		return sendJson(res, 200, {
 			email: me.email,
 			username: me.email,
@@ -1329,6 +1409,7 @@ async function handleApi(req, res, pathname) {
 			recoveryCodesRemaining: (user.recoveryCodes || []).filter((c) => !c.usedAt).length,
 			createdAt: user.createdAt,
 			migratedAt: user.migratedAt || null,
+			achievements: user.achievements || [],
 			securityLog: (user.securityLog || []).slice(0, 20),
 			notices: (user.notices || []).slice(0, 10),
 		});
@@ -1482,6 +1563,7 @@ async function handleApi(req, res, pathname) {
 		delete migratedUser.mustChangeUsername;
 		migratedUser.accountVersion = 2;
 		migratedUser.migratedAt = Date.now();
+		awardAchievement(migratedUser, "Early Migrator");
 		if (displayName !== undefined) {
 			migratedUser.displayName = displayName;
 			migratedUser.chatV2DisplayName = displayName;
@@ -1803,6 +1885,90 @@ async function handleApi(req, res, pathname) {
 			saveDb();
 			return sendJson(res, 200, { ok: true });
 		}
+	}
+
+	// ----- account export -----
+
+	if (req.method === "GET" && pathname === "/api/account/export") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const user = db.users[session.email];
+		if (!user) return sendJson(res, 404, { error: "Account not found." });
+		const { password: _pw, recoveryCodes, securityLog, devices, ...profileRest } = user;
+		const profile = {
+			username: session.email,
+			...profileRest,
+			recoveryCodesRemaining: (recoveryCodes || []).filter((c) => !c.usedAt).length,
+		};
+		const exportPayload = {
+			exportedAt: Date.now(),
+			profile,
+			securityLog: securityLog || [],
+			devices: devices || {},
+			osSync: db.osSync?.[session.email] || null,
+			browserState: db.browserState?.[session.email] || null,
+			files: Object.values(db.files?.items || {}).filter(
+				(it) => it.owner === session.email || (it.sharedWith || []).includes(session.email)
+			),
+			aiChats: db.ai?.chats?.[session.email] || [],
+			chatHistory: {
+				channels: (db.chatV2?.messages || []).filter(
+					(m) => !m.deleted && (m.sender === session.email || m.author === session.email || m.from === session.email)
+				),
+				dms: (db.chatV2?.dmMessages || []).filter(
+					(m) => !m.deleted && (m.sender === session.email || m.to === session.email || m.from === session.email)
+				),
+				legacy: (db.chat?.messages || []).filter(
+					(m) => m.sender === session.email || m.user === session.email || m.from === session.email
+				),
+			},
+		};
+		const safeUser = session.email.replace(/[^a-z0-9._-]/gi, "_");
+		return sendJson(res, 200, exportPayload, {
+			"Content-Disposition": `attachment; filename="mathlab-export-${safeUser}.json"`,
+		});
+	}
+
+	// ----- game leaderboards & achievements -----
+
+	if (req.method === "GET" && pathname === "/api/games/leaderboard") {
+		const game = (url.searchParams.get("game") || "").toLowerCase();
+		db.leaderboards ||= { snake: [], "2048": [], minesweeper: [], typing: [] };
+		if (game) {
+			if (!GAME_NAMES.has(game)) return sendJson(res, 400, { error: "Invalid game." });
+			return sendJson(res, 200, { game, scores: db.leaderboards[game] || [], leaderboards: db.leaderboards });
+		}
+		return sendJson(res, 200, { leaderboards: db.leaderboards });
+	}
+
+	if (req.method === "POST" && pathname === "/api/games/score") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const user = db.users[session.email];
+		if (!user) return sendJson(res, 404, { error: "Account not found." });
+		const game = typeof body?.game === "string" ? body.game.trim().toLowerCase() : "";
+		if (!GAME_NAMES.has(game)) return sendJson(res, 400, { error: "Game must be snake, 2048, minesweeper, or typing." });
+		const score = Number(body?.score);
+		if (!Number.isFinite(score) || score < 0) return sendJson(res, 400, { error: "Valid non-negative score required." });
+
+		db.leaderboards ||= { snake: [], "2048": [], minesweeper: [], typing: [] };
+		db.leaderboards[game] ||= [];
+		db.leaderboards[game].push({ username: session.email, score, at: Date.now() });
+		db.leaderboards[game].sort((a, b) => b.score - a.score || a.at - b.at);
+		if (db.leaderboards[game].length > 20) db.leaderboards[game].length = 20;
+
+		awardAchievement(user, "Gamer");
+		if (game === "typing" && score >= 60) awardAchievement(user, "Speed Typer");
+		if ((game === "2048" && score >= 2048) || (game === "minesweeper" && score >= 100)) {
+			awardAchievement(user, "Puzzle Master");
+		}
+		saveDb();
+		return sendJson(res, 200, {
+			ok: true,
+			game,
+			leaderboard: db.leaderboards[game],
+			achievements: user.achievements || [],
+		});
 	}
 
 	// ----- account deletion -----
@@ -2205,6 +2371,113 @@ async function handleApi(req, res, pathname) {
 			audit(actor, "db-restored", `users=${Object.keys(db.users).length}`);
 			saveDb();
 			return sendJson(res, 200, { ok: true });
+		}
+
+		// --- Auto-backups & diff viewer ---
+		if (req.method === "GET" && pathname === "/api/admin/backups") {
+			const backups = (db.autoBackups || []).map(({ id, at, by, summary }) => ({ id, at, by, summary }));
+			return sendJson(res, 200, { backups });
+		}
+
+		if (req.method === "POST" && pathname === "/api/admin/backups/now") {
+			const entry = createAutoBackupSnapshot(actor);
+			audit(actor, "admin-backup-now", entry.id);
+			return sendJson(res, 201, {
+				ok: true,
+				backup: { id: entry.id, at: entry.at, by: entry.by, summary: entry.summary },
+			});
+		}
+
+		const backupDiffMatch = pathname.match(/^\/api\/admin\/backups\/([a-f0-9]+)\/diff$/);
+		if (req.method === "GET" && backupDiffMatch) {
+			const backup = (db.autoBackups || []).find((b) => b.id === backupDiffMatch[1]);
+			if (!backup) return sendJson(res, 404, { error: "Backup snapshot not found." });
+			const currentSummary = backupSummaryFor(db);
+			const snapshotSummary = backup.summary || backupSummaryFor(backup.snapshot);
+			const diff = {
+				users: currentSummary.users - snapshotSummary.users,
+				legacy: currentSummary.legacy - snapshotSummary.legacy,
+				apps: currentSummary.apps - snapshotSummary.apps,
+				messages: currentSummary.messages - snapshotSummary.messages,
+			};
+			return sendJson(res, 200, {
+				id: backup.id,
+				at: backup.at,
+				by: backup.by,
+				snapshotSummary,
+				currentSummary,
+				diff,
+			});
+		}
+
+		const backupRestoreMatch = pathname.match(/^\/api\/admin\/backups\/([a-f0-9]+)\/restore$/);
+		if (req.method === "POST" && backupRestoreMatch) {
+			const backup = (db.autoBackups || []).find((b) => b.id === backupRestoreMatch[1]);
+			if (!backup || !backup.snapshot) return sendJson(res, 404, { error: "Backup snapshot not found." });
+			const now = Date.now();
+			const currentSessions = {};
+			for (const [token, s] of Object.entries(db.sessions || {})) {
+				if (s && s.email === session.email && s.expires > now) {
+					currentSessions[token] = s;
+				}
+			}
+			const existingBackups = db.autoBackups || [];
+			const restored = normalize(JSON.parse(JSON.stringify(backup.snapshot)));
+			restored.sessions = { ...(restored.sessions || {}), ...currentSessions };
+			restored.autoBackups = existingBackups;
+			db = restored;
+			refreshBlocklist();
+			audit(actor, "auto-backup-restored", backup.id);
+			saveDb();
+			return sendJson(res, 200, { ok: true, restoredId: backup.id });
+		}
+
+		// --- Real-time proxy bandwidth & rate-limit dashboard ---
+		if (req.method === "GET" && pathname === "/api/admin/proxy-stats") {
+			db.proxyThrottles ??= { users: {}, domains: [] };
+			return sendJson(res, 200, {
+				totalBytes: proxyStats.totalBytes,
+				activeStreams: proxyStats.activeStreams,
+				users: proxyStats.users,
+				throttles: db.proxyThrottles,
+			});
+		}
+
+		if (req.method === "POST" && pathname === "/api/admin/proxy-throttle") {
+			db.proxyThrottles ??= { users: {}, domains: [] };
+			db.proxyThrottles.users ??= {};
+			db.proxyThrottles.domains ??= [];
+
+			if (body?.domain !== undefined) {
+				const host = normalizeHost(body.domain);
+				if (!host) return sendJson(res, 400, { error: "Invalid domain." });
+				const shouldBlock = body.action ? body.action === "block" : body.blocked !== false;
+				if (shouldBlock) {
+					if (!db.proxyThrottles.domains.includes(host)) db.proxyThrottles.domains.push(host);
+				} else {
+					db.proxyThrottles.domains = db.proxyThrottles.domains.filter((d) => d !== host);
+				}
+				refreshBlocklist();
+				audit(actor, shouldBlock ? "proxy-domain-blocked" : "proxy-domain-unblocked", host);
+				saveDb();
+				return sendJson(res, 200, { ok: true, throttles: db.proxyThrottles });
+			}
+
+			if (body?.username !== undefined) {
+				const target = String(body.username || "").trim().toLowerCase();
+				if (!target || !db.users?.[target]) return sendJson(res, 404, { error: "User not found." });
+				const shouldThrottle = body.action ? body.action === "throttle" : body.throttled !== false;
+				if (shouldThrottle) {
+					db.proxyThrottles.users[target] = { throttled: true, by: actor, at: Date.now() };
+				} else {
+					delete db.proxyThrottles.users[target];
+				}
+				audit(actor, shouldThrottle ? "proxy-user-throttled" : "proxy-user-unthrottled", target);
+				saveDb();
+				return sendJson(res, 200, { ok: true, throttles: db.proxyThrottles });
+			}
+
+			return sendJson(res, 400, { error: "Provide domain or username to throttle." });
 		}
 
 		if (req.method === "GET" && pathname === "/api/admin/overview") {
@@ -2676,6 +2949,7 @@ function authorizeUpgrade(req, socket) {
 }
 
 server.on("upgrade", (req, socket, head) => {
+	socket.on("error", () => {});
 	const url = req.url || "";
 	if (url.startsWith("/ws/chat")) {
 		if (!authorizeUpgrade(req, socket)) return;
@@ -2688,11 +2962,39 @@ server.on("upgrade", (req, socket, head) => {
 		return;
 	}
 	if (url.startsWith("/wisp/")) {
-		if (!authorizeUpgrade(req, socket)) return;
+		const session = authorizeUpgrade(req, socket);
+		if (!session) return;
+		if (db.proxyThrottles?.users?.[session.email]?.throttled) {
+			rejectUpgrade(socket, 429, "Too Many Requests");
+			return;
+		}
+		proxyStats.activeStreams += 1;
+		recordProxyUsage(session.email, 0, true);
+		socket.on("data", (chunk) => {
+			recordProxyUsage(session.email, chunk.length, false);
+		});
+		const origWrite = socket.write.bind(socket);
+		socket.write = (chunk, ...args) => {
+			if (chunk) {
+				const len = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk));
+				recordProxyUsage(session.email, len, false);
+			}
+			return origWrite(chunk, ...args);
+		};
+		socket.once("close", () => {
+			proxyStats.activeStreams = Math.max(0, proxyStats.activeStreams - 1);
+		});
 		wisp.routeRequest(req, socket, head);
 	} else {
 		socket.destroy();
 	}
+});
+
+process.on("uncaughtException", (err) => {
+	logError(err, "uncaughtException");
+});
+process.on("unhandledRejection", (reason) => {
+	logError(reason instanceof Error ? reason : new Error(String(reason)), "unhandledRejection");
 });
 
 // Let pending saves finish before the process exits, so a deploy or restart doesn't lose the last change.

@@ -18,6 +18,20 @@ export const ACCENTS = {
 	red: { name: "Red", accent: "#f28b82", primary: "#c5221f" },
 };
 
+export const DNS_PROVIDERS = {
+	system: { name: "System Default", url: "" },
+	cloudflare: { name: "Cloudflare (1.1.1.1)", url: "https://cloudflare-dns.com/dns-query" },
+	quad9: { name: "Quad9 (9.9.9.9)", url: "https://dns.quad9.net/dns-query" },
+	adguard: { name: "AdGuard DNS", url: "https://dns.adguard-dns.com/dns-query" },
+};
+
+export const DEFAULT_WORKSPACES = [
+	{ id: "default", name: "Default", tabs: [] },
+	{ id: "school", name: "School", tabs: [] },
+	{ id: "research", name: "Research", tabs: [] },
+	{ id: "gaming", name: "Gaming", tabs: [] },
+];
+
 export const DEFAULT_SETTINGS = {
 	searchEngine: "duckduckgo",
 	homepage: "",
@@ -30,29 +44,68 @@ export const DEFAULT_SETTINGS = {
 	rememberTabs: true,
 	searchSuggestions: true,
 	adBlock: true,
+	dnsProvider: "cloudflare",
+	customBlockDomains: [],
 };
 
 export function defaultState() {
 	return {
-		settings: { ...DEFAULT_SETTINGS },
+		settings: { ...DEFAULT_SETTINGS, customBlockDomains: [] },
 		bookmarks: [],
 		history: [],
 		session: [],
+		workspaces: DEFAULT_WORKSPACES.map((w) => ({ ...w, tabs: [] })),
+		activeWorkspace: "default",
 		installed: {},
 		extensionData: {},
 		zoom: {},
 	};
 }
 
+function normalizeWorkspaces(rawWorkspaces) {
+	if (!Array.isArray(rawWorkspaces) || rawWorkspaces.length === 0) {
+		return DEFAULT_WORKSPACES.map((w) => ({ ...w, tabs: [] }));
+	}
+	const seen = new Set();
+	const out = [];
+	for (const w of rawWorkspaces) {
+		if (!w || typeof w !== "object" || !w.id) continue;
+		const id = String(w.id);
+		if (seen.has(id)) continue;
+		seen.add(id);
+		out.push({
+			id,
+			name: String(w.name || id),
+			tabs: Array.isArray(w.tabs) ? w.tabs : [],
+		});
+	}
+	return out.length > 0 ? out : DEFAULT_WORKSPACES.map((w) => ({ ...w, tabs: [] }));
+}
+
 export function mergeState(raw) {
 	const base = defaultState();
 	if (!raw || typeof raw !== "object") return base;
 	const obj = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
+	const rawSettings = obj(raw.settings);
+	const settings = {
+		...base.settings,
+		...rawSettings,
+		customBlockDomains: Array.isArray(rawSettings.customBlockDomains)
+			? rawSettings.customBlockDomains.map((d) => String(d).trim().toLowerCase()).filter(Boolean)
+			: [],
+	};
+	const workspaces = normalizeWorkspaces(raw.workspaces);
+	const activeWorkspace =
+		typeof raw.activeWorkspace === "string" && workspaces.some((w) => w.id === raw.activeWorkspace)
+			? raw.activeWorkspace
+			: workspaces[0].id;
 	return {
-		settings: { ...base.settings, ...obj(raw.settings) },
+		settings,
 		bookmarks: Array.isArray(raw.bookmarks) ? raw.bookmarks : [],
 		history: Array.isArray(raw.history) ? raw.history.slice(0, MAX_HISTORY) : [],
 		session: Array.isArray(raw.session) ? raw.session : [],
+		workspaces,
+		activeWorkspace,
 		installed: obj(raw.installed),
 		extensionData: obj(raw.extensionData),
 		zoom: obj(raw.zoom),

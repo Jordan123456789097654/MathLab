@@ -5,6 +5,7 @@ import { visibleApps } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
 import { workArea } from "../windows/workArea.js";
 import DailyVerse from "./DailyVerse.jsx";
+import DesktopWidgets, { WIDGET_DEFS, loadWidgetsConfig, saveWidgetsConfig } from "./DesktopWidgets.jsx";
 
 function AppIcon({ icon, size = 36 }) {
 	if (!icon) return null;
@@ -85,6 +86,19 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const [sortAsc, setSortAsc] = useState(() => loadShellPref("sortIcons", false));
 	const [showVerse, setShowVerse] = useState(() => loadShellPref("showDailyVerse", true));
+	const [widgetsCfg, setWidgetsCfg] = useState(loadWidgetsConfig);
+
+	useEffect(() => {
+		function syncWidgets() {
+			setWidgetsCfg(loadWidgetsConfig());
+		}
+		window.addEventListener("mathlabos-widgets", syncWidgets);
+		window.addEventListener("storage", syncWidgets);
+		return () => {
+			window.removeEventListener("mathlabos-widgets", syncWidgets);
+			window.removeEventListener("storage", syncWidgets);
+		};
+	}, []);
 
 	useEffect(() => {
 		function syncVerse() {
@@ -134,11 +148,11 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 		: { background: GRADIENTS[wp.index % GRADIENTS.length] };
 
 	function onContextMenu(e) {
-		if (e.target.closest(".os-window, .os-desktop-icon, .os-shelf")) return;
+		if (e.target.closest(".os-window, .os-desktop-icon, .os-shelf, .os-widget-card")) return;
 		e.preventDefault();
 		setCtxMenu({
-			x: Math.max(8, Math.min(e.clientX, window.innerWidth - 190)),
-			y: Math.max(8, Math.min(e.clientY, workArea().h - 200)),
+			x: Math.max(8, Math.min(e.clientX, window.innerWidth - 210)),
+			y: Math.max(8, Math.min(e.clientY, workArea().h - 360)),
 		});
 	}
 
@@ -179,6 +193,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 			onClick={() => { setCtxMenu(null); setPickerOpen(false); }}
 		>
 			<DailyVerse />
+			<DesktopWidgets />
 			<div className="os-desktop-icons">
 				{sortedApps.map(app => (
 					<button
@@ -247,6 +262,21 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 					>
 						New folder (in Files)
 					</button>
+					<div className="os-ctx-sep" />
+					<div className="os-ctx-label">Desktop Widgets</div>
+					{WIDGET_DEFS.map((w) => (
+						<button
+							key={w.id}
+							className="os-ctx-item"
+							onClick={() => {
+								const next = saveWidgetsConfig({ [w.id]: !widgetsCfg[w.id] });
+								setWidgetsCfg(next);
+								setCtxMenu(null);
+							}}
+						>
+							{widgetsCfg[w.id] ? "✓ " : "   "}{w.label}
+						</button>
+					))}
 				</div>
 			)}
 

@@ -8,10 +8,21 @@ import CrashBoundary from "../shell/CrashBoundary.jsx";
 import { snapZoneFor, snapRect } from "./snap.js";
 import "./windows.css";
 
+// Compute snap rectangle including 3-column thirds alongside snapRect().
+function computeSnapRect(zone, vw, vh) {
+	const w3 = Math.floor(vw / 3);
+	switch (zone) {
+		case "third-1": return { x: 0,      y: 0, w: w3,            h: vh };
+		case "third-2": return { x: w3,     y: 0, w: w3,            h: vh };
+		case "third-3": return { x: w3 * 2, y: 0, w: vw - w3 * 2,   h: vh };
+		default:        return snapRect(zone, vw, vh);
+	}
+}
+
 // Overlay shown while dragging a window toward a snap edge.
 function SnapPreview({ zone }) {
 	if (!zone) return null;
-	const { x, y, w, h } = snapRect(zone, globalThis.innerWidth, workArea().h);
+	const { x, y, w, h } = computeSnapRect(zone, globalThis.innerWidth, workArea().h);
 	return (
 		<div
 			className="os-snap-preview"
@@ -47,8 +58,10 @@ export default function WindowFrame({ window: win }) {
 	const titleDragRef  = useRef(null);
 	const resizeDragRef = useRef(null);
 	const leaveTimerRef = useRef(null);
+	const snapHoverRef  = useRef(null);
 	const titleMenuRef  = useRef(null);
 	const [snapPreview, setSnapPreview] = useState(null);
+	const [snapMenuOpen, setSnapMenuOpen] = useState(false);
 	const [titleMenu, setTitleMenu]     = useState(null);
 	// "close" or "min" while the short exit animation plays; the window is removed/minimized when it ends.
 	const [leaving, setLeaving] = useState(null);
@@ -56,6 +69,7 @@ export default function WindowFrame({ window: win }) {
 	useEffect(() => {
 		return () => {
 			if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
+			if (snapHoverRef.current) clearTimeout(snapHoverRef.current);
 		};
 	}, []);
 
@@ -110,7 +124,7 @@ export default function WindowFrame({ window: win }) {
 	const isMaxed = win.maximized || win.snap === "max";
 	let rect;
 	if (win.snap) {
-		rect = snapRect(win.snap, globalThis.innerWidth, workArea().h);
+		rect = computeSnapRect(win.snap, globalThis.innerWidth, workArea().h);
 	} else if (win.maximized) {
 		rect = { x: 0, y: 0, w: globalThis.innerWidth, h: workArea().h };
 	} else {
@@ -257,24 +271,67 @@ export default function WindowFrame({ window: win }) {
 								<rect width="10" height="2" fill="currentColor" />
 							</svg>
 						</button>
-						<button
-							className="os-window-btn os-window-btn--max"
-							aria-label={isMaxed ? "Restore" : "Maximize"}
-							onPointerDown={e => e.stopPropagation()}
-							onClick={e => { e.stopPropagation(); toggleMaximize(win.id); }}
+						<div
+							className="os-window-max-wrap"
+							onMouseEnter={() => {
+								if (snapHoverRef.current) clearTimeout(snapHoverRef.current);
+								snapHoverRef.current = setTimeout(() => setSnapMenuOpen(true), 220);
+							}}
+							onMouseLeave={() => {
+								if (snapHoverRef.current) clearTimeout(snapHoverRef.current);
+								snapHoverRef.current = setTimeout(() => setSnapMenuOpen(false), 180);
+							}}
 						>
-							{isMaxed
-								? (
-									<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-										<path d="M2 0v2H0v8h8V8h2V0H2zm5 9H1V3h6v6zM9 7H8V2H3V1h6v6z" fill="currentColor" />
-									</svg>
-								) : (
-									<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-										<rect x="0.75" y="0.75" width="8.5" height="8.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-									</svg>
-								)
-							}
-						</button>
+							<button
+								className="os-window-btn os-window-btn--max"
+								aria-label={isMaxed ? "Restore" : "Maximize"}
+								onPointerDown={e => e.stopPropagation()}
+								onClick={e => { e.stopPropagation(); setSnapMenuOpen(false); toggleMaximize(win.id); }}
+							>
+								{isMaxed
+									? (
+										<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+											<path d="M2 0v2H0v8h8V8h2V0H2zm5 9H1V3h6v6zM9 7H8V2H3V1h6v6z" fill="currentColor" />
+										</svg>
+									) : (
+										<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+											<rect x="0.75" y="0.75" width="8.5" height="8.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+										</svg>
+									)
+								}
+							</button>
+							{snapMenuOpen && (
+								<div
+									className="os-snap-menu"
+									role="menu"
+									aria-label="Snap layouts"
+									onPointerDown={e => e.stopPropagation()}
+									onClick={e => e.stopPropagation()}
+								>
+									<div className="os-snap-menu-label">Snap layouts</div>
+									<div className="os-snap-layout-grid">
+										{/* 50 / 50 halves */}
+										<div className="os-snap-layout-box os-snap-layout-box--2col" aria-label="Halves">
+											<button type="button" className={"os-snap-layout-cell" + (win.snap === "left" ? " is-active" : "")} title="Left Half" aria-label="Snap Left Half" onClick={() => { snapWindow(win.id, "left"); setSnapMenuOpen(false); }} />
+											<button type="button" className={"os-snap-layout-cell" + (win.snap === "right" ? " is-active" : "")} title="Right Half" aria-label="Snap Right Half" onClick={() => { snapWindow(win.id, "right"); setSnapMenuOpen(false); }} />
+										</div>
+										{/* 4 quarters */}
+										<div className="os-snap-layout-box os-snap-layout-box--quad" aria-label="Quarters">
+											<button type="button" className={"os-snap-layout-cell" + (win.snap === "tl" ? " is-active" : "")} title="Top-Left" aria-label="Snap Top-Left" onClick={() => { snapWindow(win.id, "tl"); setSnapMenuOpen(false); }} />
+											<button type="button" className={"os-snap-layout-cell" + (win.snap === "tr" ? " is-active" : "")} title="Top-Right" aria-label="Snap Top-Right" onClick={() => { snapWindow(win.id, "tr"); setSnapMenuOpen(false); }} />
+											<button type="button" className={"os-snap-layout-cell" + (win.snap === "bl" ? " is-active" : "")} title="Bottom-Left" aria-label="Snap Bottom-Left" onClick={() => { snapWindow(win.id, "bl"); setSnapMenuOpen(false); }} />
+											<button type="button" className={"os-snap-layout-cell" + (win.snap === "br" ? " is-active" : "")} title="Bottom-Right" aria-label="Snap Bottom-Right" onClick={() => { snapWindow(win.id, "br"); setSnapMenuOpen(false); }} />
+										</div>
+										{/* 3-column thirds */}
+										<div className="os-snap-layout-box os-snap-layout-box--3col" aria-label="Thirds">
+											<button type="button" className={"os-snap-layout-cell" + (win.snap === "third-1" ? " is-active" : "")} title="Left Third" aria-label="Snap Left Third" onClick={() => { snapWindow(win.id, "third-1"); setSnapMenuOpen(false); }} />
+											<button type="button" className={"os-snap-layout-cell" + (win.snap === "third-2" ? " is-active" : "")} title="Center Third" aria-label="Snap Center Third" onClick={() => { snapWindow(win.id, "third-2"); setSnapMenuOpen(false); }} />
+											<button type="button" className={"os-snap-layout-cell" + (win.snap === "third-3" ? " is-active" : "")} title="Right Third" aria-label="Snap Right Third" onClick={() => { snapWindow(win.id, "third-3"); setSnapMenuOpen(false); }} />
+										</div>
+									</div>
+								</div>
+							)}
+						</div>
 						<button
 							className="os-window-btn os-window-btn--close"
 							aria-label="Close"
@@ -356,6 +413,55 @@ export default function WindowFrame({ window: win }) {
 						onClick={() => { setTitleMenu(null); snapWindow(win.id, "right"); }}
 					>
 						Snap Right
+					</button>
+					<button
+						className="os-window-ctx-item"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); snapWindow(win.id, "tl"); }}
+					>
+						Snap Top-Left
+					</button>
+					<button
+						className="os-window-ctx-item"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); snapWindow(win.id, "tr"); }}
+					>
+						Snap Top-Right
+					</button>
+					<button
+						className="os-window-ctx-item"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); snapWindow(win.id, "bl"); }}
+					>
+						Snap Bottom-Left
+					</button>
+					<button
+						className="os-window-ctx-item"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); snapWindow(win.id, "br"); }}
+					>
+						Snap Bottom-Right
+					</button>
+					<button
+						className="os-window-ctx-item"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); snapWindow(win.id, "third-1"); }}
+					>
+						Snap Left Third
+					</button>
+					<button
+						className="os-window-ctx-item"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); snapWindow(win.id, "third-2"); }}
+					>
+						Snap Center Third
+					</button>
+					<button
+						className="os-window-ctx-item"
+						role="menuitem"
+						onClick={() => { setTitleMenu(null); snapWindow(win.id, "third-3"); }}
+					>
+						Snap Right Third
 					</button>
 					{moveWindowToDesk && desks.length > 0 && (
 						<>

@@ -35,6 +35,95 @@ function isUserLocked(u) {
 	return !!u?.locked || (!!u?.lockedUntil && u.lockedUntil > Date.now()) || u?.status === "locked";
 }
 
+function formatBytes(bytes) {
+	const n = Number(bytes || 0);
+	if (!Number.isFinite(n) || n <= 0) return "0 B";
+	const units = ["B", "KB", "MB", "GB", "TB"];
+	const idx = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+	const val = n / Math.pow(1024, idx);
+	return `${val >= 10 || idx === 0 ? Math.round(val) : val.toFixed(1)} ${units[idx]}`;
+}
+
+function formatBackupSummary(summary) {
+	if (!summary) return "—";
+	if (typeof summary === "string") return summary;
+	if (typeof summary === "object") {
+		const entries = Object.entries(summary).filter(([, v]) => typeof v === "number" || typeof v === "string");
+		if (entries.length === 0) return "—";
+		return entries.map(([k, v]) => `${k}: ${v}`).join(" · ");
+	}
+	return String(summary);
+}
+
+function normalizeBackupDiff(res) {
+	if (!res) return [];
+	if (Array.isArray(res.counts)) {
+		return res.counts.map((c) => ({
+			key: c.key || c.name || c.collection,
+			snapshot: Number(c.snapshot ?? 0),
+			live: Number(c.live ?? 0),
+			delta: c.delta !== undefined ? Number(c.delta) : Number(c.live ?? 0) - Number(c.snapshot ?? 0),
+		}));
+	}
+	const diffObj = res.diff || res.collections || res.tables;
+	if (diffObj && typeof diffObj === "object" && !Array.isArray(diffObj)) {
+		return Object.entries(diffObj).map(([key, val]) => {
+			if (val && typeof val === "object") {
+				const snap = Number(val.snapshot ?? val.backup ?? val.before ?? 0);
+				const live = Number(val.live ?? val.current ?? val.after ?? 0);
+				return {
+					key,
+					snapshot: snap,
+					live,
+					delta: val.delta !== undefined ? Number(val.delta) : live - snap,
+				};
+			}
+			return { key, snapshot: 0, live: Number(val ?? 0), delta: Number(val ?? 0) };
+		});
+	}
+	if (res.snapshot && res.live && typeof res.snapshot === "object" && typeof res.live === "object") {
+		const keys = Array.from(new Set([...Object.keys(res.snapshot), ...Object.keys(res.live)]));
+		return keys.map((key) => {
+			const snap = Number(res.snapshot[key] ?? 0);
+			const live = Number(res.live[key] ?? 0);
+			return { key, snapshot: snap, live, delta: live - snap };
+		});
+	}
+	return [];
+}
+
+function normalizeProxyStats(raw) {
+	if (!raw) return null;
+	const throttles = raw.proxyThrottles || raw.throttles || {};
+	const throttledUsers = Array.isArray(raw.throttledUsers)
+		? raw.throttledUsers
+		: Array.isArray(throttles.users)
+			? throttles.users
+			: throttles.users && typeof throttles.users === "object"
+				? Object.keys(throttles.users)
+				: [];
+	const blockedDomains = Array.isArray(raw.blockedDomains)
+		? raw.blockedDomains
+		: Array.isArray(throttles.domains)
+			? throttles.domains
+			: throttles.domains && typeof throttles.domains === "object"
+				? Object.keys(throttles.domains)
+				: [];
+	const topUsers = Array.isArray(raw.topUsers)
+		? raw.topUsers
+		: Array.isArray(raw.users)
+			? raw.users
+			: [];
+	return {
+		totalBytes: Number(raw.totalBytes ?? raw.bytesTransferred ?? raw.bandwidthBytes ?? raw.stats?.totalBytes ?? 0),
+		activeStreams: Number(raw.activeStreams ?? raw.wispStreams ?? raw.activeWispStreams ?? raw.streams ?? raw.stats?.activeStreams ?? 0),
+		totalRequests: Number(raw.totalRequests ?? raw.requests ?? raw.stats?.totalRequests ?? 0),
+		topUsers,
+		throttledUsers,
+		blockedDomains,
+	};
+}
+
 // ── Migration & Security tab ─────────────────────────────────────────────────
 
 function MigrationSecurityTab() {
@@ -61,6 +150,19 @@ function MigrationSecurityTab() {
 	const [maintBusy, setMaintBusy] = useState(false);
 	const [backupBusy, setBackupBusy] = useState(false);
 
+	const [backupsData, setBackupsData] = useState({ backups: [], schedule: null, nextAt: null });
+	const [backupsLoading, setBackupsLoading] = useState(false);
+	const [snapshotBusy, setSnapshotBusy] = useState(false);
+	const [diffData, setDiffData] = useState(null);
+	const [diffBusyId, setDiffBusyId] = useState("");
+	const [confirmRestoreId, setConfirmRestoreId] = useState(null);
+	const [restoreSnapBusyId, setRestoreSnapBusyId] = useState("");
+
+	const [proxyStats, setProxyStats] = useState(null);
+	const [throttleBusyKey, setThrottleBusyKey] = useState("");
+	const [throttleUserInput, setThrottleUserInput] = useState("");
+	const [blockDomainInput, setBlockDomainInput] = useState("");
+
 	useEffect(() => {
 		let cancelled = false;
 		function fetchTelemetry() {
@@ -75,6 +177,124 @@ function MigrationSecurityTab() {
 			clearInterval(timer);
 		};
 	}, []);
+
+	const loadBackups = useCallback(async () => {
+		setBackupsLoading(true);
+		try {
+			const res = await api("GET", "/api/admin/backups");
+			const list = Array.isArray(res) ? res : (res?.backups || res?.snapshots || []);
+			setBackupsData({
+				backups: list,
+				schedule: res?.schedule ?? res?.interval ?? null,
+				nextAt: res?.nextAt ?? res?.nextBackupAt ?? null,
+			});
+		} catch {
+			// Ignore if endpoint is not yet available
+		} finally {
+			setBackupsLoading(false);
+		}
+	}, []);
+
+	const fetchProxyStats = useCallback(async () => {
+		try {
+			const res = await api("GET", "/api/admin/proxy-stats");
+			setProxyStats(normalizeProxyStats(res));
+		} catch {
+			// Ignore transient polling errors
+		}
+	}, []);
+
+	useEffect(() => {
+		loadBackups();
+	}, [loadBackups]);
+
+	useEffect(() => {
+		fetchProxyStats();
+		const timer = setInterval(fetchProxyStats, 5000);
+		return () => clearInterval(timer);
+	}, [fetchProxyStats]);
+
+	async function handleCreateSnapshotNow() {
+		setSnapshotBusy(true);
+		setErr("");
+		setNotice("");
+		try {
+			await api("POST", "/api/admin/backups/now", {});
+			setNotice("Database snapshot created.");
+			await loadBackups();
+		} catch (e) {
+			setErr(e.message);
+		} finally {
+			setSnapshotBusy(false);
+		}
+	}
+
+	async function handleInspectDiff(id) {
+		setDiffBusyId(id);
+		setErr("");
+		try {
+			const res = await api("GET", `/api/admin/backups/${encodeURIComponent(id)}/diff`);
+			setDiffData({
+				id,
+				at: res?.at || res?.createdAt || null,
+				rows: normalizeBackupDiff(res),
+			});
+		} catch (e) {
+			setErr(e.message);
+		} finally {
+			setDiffBusyId("");
+		}
+	}
+
+	async function handleRestoreSnapshot(id) {
+		setRestoreSnapBusyId(id);
+		setConfirmRestoreId(null);
+		setErr("");
+		setNotice("");
+		try {
+			await api("POST", `/api/admin/backups/${encodeURIComponent(id)}/restore`, {});
+			setNotice("Database restored from snapshot.");
+			setDiffData(null);
+			await loadBackups();
+			load();
+		} catch (e) {
+			setErr(e.message);
+		} finally {
+			setRestoreSnapBusyId("");
+		}
+	}
+
+	async function handleProxyThrottle(type, rawTarget, currentlyActive) {
+		const target = String(rawTarget || "").trim();
+		if (!target) return;
+		const busyKey = `${type}:${target}`;
+		setThrottleBusyKey(busyKey);
+		setErr("");
+		setNotice("");
+		try {
+			const action = type === "user"
+				? (currentlyActive ? "unthrottle" : "throttle")
+				: (currentlyActive ? "unblock" : "block");
+			await api("POST", "/api/admin/proxy-throttle", {
+				type,
+				target,
+				action,
+				...(type === "user" ? { throttled: !currentlyActive } : { blocked: !currentlyActive }),
+			});
+			setNotice(
+				type === "user"
+					? `${currentlyActive ? "Unthrottled" : "Throttled"} user ${target}.`
+					: `${currentlyActive ? "Unblocked" : "Blocked"} domain ${target}.`
+			);
+			if (type === "user" && !currentlyActive) setThrottleUserInput("");
+			if (type === "domain" && !currentlyActive) setBlockDomainInput("");
+			await fetchProxyStats();
+		} catch (e) {
+			setErr(e.message);
+		} finally {
+			setThrottleBusyKey("");
+		}
+	}
 
 	async function handleScheduleMaintenance(clear = false) {
 		setMaintBusy(true);
@@ -392,6 +612,164 @@ function MigrationSecurityTab() {
 			</section>
 
 			<section className="os-adminOs-card">
+				<div className="os-adminOs-card-head">
+					<div>
+						<h3 className="os-adminOs-card-title">Proxy Bandwidth &amp; Rate-Limits</h3>
+						<p className="os-adminOs-card-desc">Auto-refreshing every 5s: total proxy bandwidth, active Wisp/proxy streams, top users, and throttles.</p>
+					</div>
+				</div>
+				<div className="os-adminOs-stat-grid">
+					<div className="os-adminOs-stat-card">
+						<span className="os-adminOs-stat-label">Total Proxy Bytes</span>
+						<span className="os-adminOs-stat-value">{proxyStats ? formatBytes(proxyStats.totalBytes) : "—"}</span>
+					</div>
+					<div className="os-adminOs-stat-card">
+						<span className="os-adminOs-stat-label">Active Wisp Streams</span>
+						<span className="os-adminOs-stat-value">{proxyStats ? proxyStats.activeStreams : "—"}</span>
+					</div>
+					<div className="os-adminOs-stat-card">
+						<span className="os-adminOs-stat-label">Total Requests</span>
+						<span className="os-adminOs-stat-value">{proxyStats ? proxyStats.totalRequests : "—"}</span>
+					</div>
+					<div className="os-adminOs-stat-card">
+						<span className="os-adminOs-stat-label">Throttled / Blocked</span>
+						<span className="os-adminOs-stat-value" style={{ fontSize: 15 }}>
+							{proxyStats
+								? `${proxyStats.throttledUsers.length} user(s) · ${proxyStats.blockedDomains.length} domain(s)`
+								: "—"}
+						</span>
+					</div>
+				</div>
+
+				<div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+					<div>
+						<strong style={{ display: "block", fontSize: 12, marginBottom: 6 }}>Top Users by Bandwidth / Requests</strong>
+						{proxyStats?.topUsers?.length > 0 ? (
+							<div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+								{proxyStats.topUsers.slice(0, 8).map((u, idx) => {
+									const userKey = u.email || u.username || u.user || u.id || `user-${idx}`;
+									const isThrottled = Boolean(u.throttled) || proxyStats.throttledUsers.some((t) => (typeof t === "string" ? t : t.target || t.email || t.username || t.user) === userKey);
+									const busy = throttleBusyKey === `user:${userKey}`;
+									return (
+										<div key={userKey} className="os-adminOs-row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 0 }}>
+											<div style={{ fontSize: 12 }}>
+												<strong>{userKey}</strong>{" "}
+												<span style={{ opacity: 0.75 }}>
+													({formatBytes(u.bytes ?? u.totalBytes ?? 0)} · {u.requests ?? u.count ?? 0} req)
+												</span>
+											</div>
+											<button
+												type="button"
+												className={"os-adminOs-btn" + (isThrottled ? "" : " os-adminOs-btn-danger")}
+												disabled={busy}
+												onClick={() => handleProxyThrottle("user", userKey, isThrottled)}
+											>
+												{busy ? "Updating…" : isThrottled ? "Unthrottle User" : "Throttle User"}
+											</button>
+										</div>
+									);
+								})}
+							</div>
+						) : (
+							<p className="os-adminOs-card-desc" style={{ margin: 0 }}>No proxy user traffic recorded yet.</p>
+						)}
+					</div>
+
+					<div>
+						<strong style={{ display: "block", fontSize: 12, marginBottom: 6 }}>Throttled Users</strong>
+						<form
+							onSubmit={(e) => { e.preventDefault(); handleProxyThrottle("user", throttleUserInput, false); }}
+							className="os-adminOs-row"
+							style={{ marginBottom: 6 }}
+						>
+							<input
+								type="text"
+								className="os-adminOs-input"
+								placeholder="Username or email to throttle…"
+								value={throttleUserInput}
+								onChange={(e) => setThrottleUserInput(e.target.value)}
+							/>
+							<button type="submit" className="os-adminOs-btn os-adminOs-btn-danger" disabled={!throttleUserInput.trim() || !!throttleBusyKey}>
+								Throttle User
+							</button>
+						</form>
+						{proxyStats?.throttledUsers?.length > 0 ? (
+							<div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+								{proxyStats.throttledUsers.map((item, idx) => {
+									const target = typeof item === "string" ? item : (item.target || item.email || item.username || item.user || String(idx));
+									const busy = throttleBusyKey === `user:${target}`;
+									return (
+										<div key={target} className="os-adminOs-row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 0 }}>
+											<span style={{ fontSize: 12 }}>
+												<strong>{target}</strong>
+												{item?.at ? <span style={{ opacity: 0.7 }}> · {timeAgo(item.at)}</span> : null}
+											</span>
+											<button
+												type="button"
+												className="os-adminOs-btn"
+												disabled={busy}
+												onClick={() => handleProxyThrottle("user", target, true)}
+											>
+												{busy ? "Updating…" : "Unthrottle User"}
+											</button>
+										</div>
+									);
+								})}
+							</div>
+						) : (
+							<p className="os-adminOs-card-desc" style={{ margin: 0 }}>No throttled users.</p>
+						)}
+					</div>
+
+					<div>
+						<strong style={{ display: "block", fontSize: 12, marginBottom: 6 }}>Blocked Domains</strong>
+						<form
+							onSubmit={(e) => { e.preventDefault(); handleProxyThrottle("domain", blockDomainInput, false); }}
+							className="os-adminOs-row"
+							style={{ marginBottom: 6 }}
+						>
+							<input
+								type="text"
+								className="os-adminOs-input"
+								placeholder="Domain to block (e.g. example.com)…"
+								value={blockDomainInput}
+								onChange={(e) => setBlockDomainInput(e.target.value)}
+							/>
+							<button type="submit" className="os-adminOs-btn os-adminOs-btn-danger" disabled={!blockDomainInput.trim() || !!throttleBusyKey}>
+								Block Domain
+							</button>
+						</form>
+						{proxyStats?.blockedDomains?.length > 0 ? (
+							<div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+								{proxyStats.blockedDomains.map((item, idx) => {
+									const target = typeof item === "string" ? item : (item.target || item.domain || item.host || String(idx));
+									const busy = throttleBusyKey === `domain:${target}`;
+									return (
+										<div key={target} className="os-adminOs-row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 0 }}>
+											<span style={{ fontSize: 12 }}>
+												<strong>{target}</strong>
+												{item?.at ? <span style={{ opacity: 0.7 }}> · {timeAgo(item.at)}</span> : null}
+											</span>
+											<button
+												type="button"
+												className="os-adminOs-btn"
+												disabled={busy}
+												onClick={() => handleProxyThrottle("domain", target, true)}
+											>
+												{busy ? "Updating…" : "Unblock Domain"}
+											</button>
+										</div>
+									);
+								})}
+							</div>
+						) : (
+							<p className="os-adminOs-card-desc" style={{ margin: 0 }}>No blocked domains.</p>
+						)}
+					</div>
+				</div>
+			</section>
+
+			<section className="os-adminOs-card">
 				<h3 className="os-adminOs-card-title">Scheduled Maintenance</h3>
 				<p className="os-adminOs-card-desc">Schedule an upcoming maintenance window or clear the active schedule.</p>
 				<form
@@ -458,6 +836,137 @@ function MigrationSecurityTab() {
 						{backupBusy ? "Preparing…" : "Download Backup"}
 					</button>
 				</div>
+			</section>
+
+			<section className="os-adminOs-card">
+				<div className="os-adminOs-card-head">
+					<div>
+						<h3 className="os-adminOs-card-title">Auto-Backup Schedule &amp; Snapshots</h3>
+						<p className="os-adminOs-card-desc">
+							{backupsData.schedule ? `Schedule: ${backupsData.schedule}` : "Automatic & manual DB snapshots"}
+							{backupsData.nextAt ? ` · Next: ${timeAgo(backupsData.nextAt)}` : ""}
+						</p>
+					</div>
+					<div className="os-adminOs-row" style={{ marginBottom: 0 }}>
+						<button type="button" className="os-adminOs-btn" disabled={backupsLoading} onClick={loadBackups}>
+							{backupsLoading ? "Loading…" : "Refresh"}
+						</button>
+						<button
+							type="button"
+							className="os-adminOs-btn os-adminOs-btn-primary"
+							disabled={snapshotBusy}
+							onClick={handleCreateSnapshotNow}
+						>
+							{snapshotBusy ? "Creating…" : "Create Snapshot Now"}
+						</button>
+					</div>
+				</div>
+
+				{backupsData.backups.length > 0 ? (
+					<div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+						{backupsData.backups.map((snap, idx) => {
+							const id = snap.id || snap.snapshotId || String(idx);
+							const at = snap.at || snap.createdAt || snap.ts;
+							const by = snap.by || snap.createdBy || snap.actor || (snap.type === "auto" ? "system" : "admin");
+							const isConfirming = confirmRestoreId === id;
+							const isRestoring = restoreSnapBusyId === id;
+							const isDiffBusy = diffBusyId === id;
+							return (
+								<div
+									key={id}
+									className="os-adminOs-row"
+									style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 0 }}
+								>
+									<div style={{ fontSize: 12 }}>
+										<strong>{at ? `${new Date(at).toLocaleString()} (${timeAgo(at)})` : id}</strong>
+										<div style={{ opacity: 0.78 }}>
+											By: {by}{snap.type ? ` (${snap.type})` : ""} · {formatBackupSummary(snap.summary)}
+										</div>
+									</div>
+									<div className="os-adminOs-row" style={{ marginBottom: 0 }}>
+										<button
+											type="button"
+											className="os-adminOs-btn"
+											disabled={isDiffBusy || isRestoring}
+											onClick={() => handleInspectDiff(id)}
+										>
+											{isDiffBusy ? "Loading…" : "Inspect Diff"}
+										</button>
+										{isConfirming ? (
+											<>
+												<button
+													type="button"
+													className="os-adminOs-btn os-adminOs-btn-danger"
+													disabled={isRestoring}
+													onClick={() => handleRestoreSnapshot(id)}
+												>
+													{isRestoring ? "Restoring…" : "Confirm Restore"}
+												</button>
+												<button type="button" className="os-adminOs-btn" onClick={() => setConfirmRestoreId(null)}>
+													Cancel
+												</button>
+											</>
+										) : (
+											<button
+												type="button"
+												className="os-adminOs-btn os-adminOs-btn-danger"
+												disabled={isRestoring}
+												onClick={() => setConfirmRestoreId(id)}
+											>
+												Restore Snapshot
+											</button>
+										)}
+									</div>
+								</div>
+							);
+						})}
+					</div>
+				) : (
+					<p className="os-adminOs-card-desc" style={{ margin: 0 }}>
+						{backupsLoading ? "Loading snapshots…" : "No snapshots recorded yet."}
+					</p>
+				)}
+
+				{diffData && (
+					<div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.12)" }}>
+						<div className="os-adminOs-card-head" style={{ marginBottom: 8 }}>
+							<strong style={{ fontSize: 13 }}>
+								Snapshot Diff ({diffData.at ? new Date(diffData.at).toLocaleString() : diffData.id})
+							</strong>
+							<button type="button" className="os-adminOs-btn" onClick={() => setDiffData(null)}>
+								Close Diff
+							</button>
+						</div>
+						{diffData.rows.length > 0 ? (
+							<div style={{ overflowX: "auto" }}>
+								<table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+									<thead>
+										<tr>
+											<th style={{ textAlign: "left", padding: "5px 8px" }}>Collection</th>
+											<th style={{ textAlign: "right", padding: "5px 8px" }}>Snapshot</th>
+											<th style={{ textAlign: "right", padding: "5px 8px" }}>Live DB</th>
+											<th style={{ textAlign: "right", padding: "5px 8px" }}>Delta</th>
+										</tr>
+									</thead>
+									<tbody>
+										{diffData.rows.map((r) => (
+											<tr key={r.key}>
+												<td style={{ padding: "5px 8px" }}><strong>{r.key}</strong></td>
+												<td style={{ textAlign: "right", padding: "5px 8px" }}>{r.snapshot}</td>
+												<td style={{ textAlign: "right", padding: "5px 8px" }}>{r.live}</td>
+												<td style={{ textAlign: "right", padding: "5px 8px" }}>
+													{r.delta > 0 ? `+${r.delta}` : r.delta}
+												</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</div>
+						) : (
+							<p className="os-adminOs-card-desc" style={{ margin: 0 }}>No diff counts available for this snapshot.</p>
+						)}
+					</div>
+				)}
 			</section>
 		</div>
 	);

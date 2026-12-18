@@ -77,6 +77,69 @@ export function renderMarkdown(text) {
 		.join("");
 }
 
+function injectCustomEmojis(html, emojiMap, isStandaloneSticker) {
+	if (!html || !emojiMap || Object.keys(emojiMap).length === 0) return html;
+	let inCode = 0;
+	return html
+		.split(/(<[^>]+>)/g)
+		.map((part) => {
+			if (part.startsWith("<")) {
+				if (/^<(code|pre)\b/i.test(part)) inCode += 1;
+				else if (/^<\/(code|pre)\b/i.test(part)) inCode = Math.max(0, inCode - 1);
+				return part;
+			}
+			if (inCode > 0) return part;
+			return part.replace(/:([a-zA-Z0-9_+-]+):/g, (full, name) => {
+				const item = emojiMap[name];
+				if (!item?.url) return full;
+				const cls = isStandaloneSticker || item.kind === "sticker"
+					? "c2-custom-sticker"
+					: "c2-custom-emoji";
+				const safeUrl = String(item.url).replace(/"/g, "&quot;");
+				const safeName = String(name).replace(/"/g, "&quot;");
+				return `<img class="${cls}" src="${safeUrl}" alt=":${safeName}:" title=":${safeName}:" loading="lazy" />`;
+			});
+		})
+		.join("");
+}
+
+function EmbedCard({ embed }) {
+	if (!embed || (!embed.title && !embed.description && !embed.image && !embed.siteName)) return null;
+	const imageUrl = typeof embed.image === "string" ? embed.image : embed.image?.url;
+	return (
+		<div
+			className="c2-embed-card"
+			style={embed.color ? { borderLeftColor: embed.color } : undefined}
+		>
+			{embed.siteName && <div className="c2-embed-site">{embed.siteName}</div>}
+			{embed.title && (
+				embed.url ? (
+					<a
+						className="c2-embed-title"
+						href={embed.url}
+						target="_blank"
+						rel="noreferrer noopener"
+					>
+						{embed.title}
+					</a>
+				) : (
+					<div className="c2-embed-title">{embed.title}</div>
+				)
+			)}
+			{embed.description && <div className="c2-embed-desc">{embed.description}</div>}
+			{imageUrl && (
+				<img
+					className="c2-embed-image"
+					src={imageUrl}
+					alt={embed.title || ""}
+					loading="lazy"
+					onClick={() => window.open(imageUrl, "_blank")}
+				/>
+			)}
+		</div>
+	);
+}
+
 function VoiceAttachment({ file }) {
 	const [playing, setPlaying] = useState(false);
 	const [progress, setProgress] = useState(0);
@@ -247,6 +310,7 @@ function Message({
 	prev,
 	myId,
 	myRole,
+	emojiMap,
 	onReply,
 	onEdit,
 	onDelete,
@@ -277,7 +341,10 @@ function Message({
 			myRole === "owner" || myRole === "admin" || myRole === "moderator"
 		);
 
-	const html = msg.html || renderMarkdown(msg.text || "");
+	const rawHtml = msg.html || renderMarkdown(msg.text || "");
+	const trimmedText = (msg.text || "").trim();
+	const isStandaloneSticker = /^:[a-zA-Z0-9_+-]+:$/.test(trimmedText);
+	const html = injectCustomEmojis(rawHtml, emojiMap, isStandaloneSticker);
 	const authorColor = colorFor(msg.author?.name || "?");
 	const initials = (msg.author?.displayName || msg.author?.name || "?")[0]?.toUpperCase() || "?";
 	const replyAuthorLabel = typeof msg.replyTo?.author === "string"
@@ -352,6 +419,14 @@ function Message({
 				/>
 				{msg.editedAt && <span className="c2-msg-edited">(edited)</span>}
 				{msg.filtered && <span className="c2-msg-filtered">⚠ filtered</span>}
+
+				{Array.isArray(msg.embeds) && msg.embeds.length > 0 && (
+					<div className="c2-embeds">
+						{msg.embeds.map((emb, idx) => (
+							<EmbedCard key={emb.url || emb.title || idx} embed={emb} />
+						))}
+					</div>
+				)}
 
 				{msg.attachments?.length > 0 && (
 					<div className="c2-attachments">
@@ -457,6 +532,7 @@ export default function ChatMessages({
 	onOpenProfilePopover,
 }) {
 	const [messages, setMessages] = useState([]);
+	const [emojiMap, setEmojiMap] = useState({});
 	const [loadingMore, setLoadingMore] = useState(false);
 	const [hasMore, setHasMore] = useState(true);
 	const [error, setError] = useState("");
@@ -468,6 +544,30 @@ export default function ChatMessages({
 	const endpoint = dmUserId
 		? `${BASE}/dms/${dmUserId}/messages`
 		: `${BASE}/channels/${channelId}/messages`;
+
+	const loadEmojis = useCallback(() => {
+		api("GET", `${BASE}/emojis`)
+			.then((data) => {
+				const list = Array.isArray(data) ? data : (data?.emojis || []);
+				const map = {};
+				for (const item of list) {
+					if (!item?.name) continue;
+					const url = item.url || (item.fileId ? fileUrl(item.fileId) : "");
+					if (url) {
+						map[item.name] = {
+							url,
+							kind: item.kind || (item.isSticker ? "sticker" : "emoji"),
+						};
+					}
+				}
+				setEmojiMap(map);
+			})
+			.catch(() => {});
+	}, []);
+
+	useEffect(() => {
+		loadEmojis();
+	}, [loadEmojis]);
 
 	const load = useCallback(async (before = null) => {
 		try {
@@ -596,13 +696,15 @@ export default function ChatMessages({
 				setMessages((prev) =>
 					prev.map((m) => (m.id === event.message.id ? { ...m, pinned: event.message.pinned } : m))
 				);
+			} else if (type === "emoji-update" || type === "emojis-update") {
+				loadEmojis();
 			} else if (type === "purge" || type === "connected") {
 				if (channelId || dmUserId) {
 					load().then((fresh) => setMessages(fresh));
 				}
 			}
 		});
-	}, [wsEvents, channelId, dmUserId, myId, load]);
+	}, [wsEvents, channelId, dmUserId, myId, load, loadEmojis]);
 
 	const loadMore = async () => {
 		if (loadingMore || !hasMore || messages.length === 0) return;
@@ -722,6 +824,7 @@ export default function ChatMessages({
 					prev={messages[i - 1]}
 					myId={myId}
 					myRole={myRole}
+					emojiMap={emojiMap}
 					onReply={onReply}
 					onEdit={onEdit}
 					onDelete={handleDelete}

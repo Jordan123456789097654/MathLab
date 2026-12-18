@@ -103,6 +103,32 @@ export function createStore(ctx) {
 			return sendJson(res, 200, { apps: apps.map(publicApp) });
 		}
 
+		// --- GET /api/store/updates?installed=id1:1.0,id2:1.1
+		if (req.method === "GET" && pathname === "/api/store/updates") {
+			const url = new URL("http://x" + req.url);
+			const raw = url.searchParams.get("installed") || "";
+			const store = data(getDb);
+			const updates = [];
+			for (const entry of raw.split(",")) {
+				const trimmed = entry.trim();
+				if (!trimmed) continue;
+				const idx = trimmed.indexOf(":");
+				if (idx <= 0) continue;
+				const id = trimmed.slice(0, idx).trim();
+				const installedVersion = trimmed.slice(idx + 1).trim();
+				const app = store.apps[id];
+				if (app && app.status === "approved" && app.version !== installedVersion) {
+					updates.push({
+						id: app.id,
+						name: app.name,
+						installedVersion,
+						latestVersion: app.version,
+					});
+				}
+			}
+			return sendJson(res, 200, { updates });
+		}
+
 		// --- GET /api/store/mine  (the signed-in developer's own apps, any status)
 		if (req.method === "GET" && pathname === "/api/store/mine") {
 			if (!session) return sendJson(res, 401, { error: "Sign in required." });

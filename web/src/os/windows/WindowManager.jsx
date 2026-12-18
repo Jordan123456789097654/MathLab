@@ -242,7 +242,9 @@ export function WindowManagerProvider({ children }) {
 		setWindows((ws) => ws.map((w) => (w.id === id ? { ...w, w: Math.max(320, nw), h: Math.max(220, nh) } : w)));
 	}, []);
 
-	const snapWindow = useCallback((id, zone) => {
+	const snapWindow = useCallback((id, preset) => {
+		const valid = new Set(["left", "right", "max", "tl", "tr", "bl", "br", "third-1", "third-2", "third-3"]);
+		const zone = valid.has(preset) ? preset : "max";
 		setWindows((ws) => {
 			const next = ws.map((w) => (w.id === id ? { ...w, snap: zone, maximized: zone === "max", minimized: false } : w));
 			return bringToFront(next, id);

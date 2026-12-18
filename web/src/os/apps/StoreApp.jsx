@@ -104,9 +104,24 @@ function StarRating({ avgRating, ratingCount, compact = false }) {
 	);
 }
 
+function getAppPermissions(app) {
+	const list = [];
+	const privacy = app?.privacy || {};
+	if (privacy.usesFiles) list.push("Files");
+	if (privacy.usesNotifications) list.push("Notifications");
+	if (Array.isArray(app?.permissions)) {
+		for (const p of app.permissions) {
+			const label = PERMISSION_TEXT[p] || p;
+			if (label && !list.includes(label)) list.push(label);
+		}
+	}
+	return list;
+}
+
 // One app in a grid or row.
 function AppCard({ app, installed, onOpen }) {
 	const status = statusOf(app, installed);
+	const perms = getAppPermissions(app);
 	return (
 		<button className="st-card" onClick={() => onOpen(app.id)} aria-label={"Details for " + app.name}>
 			<AppIcon icon={app.icon} name={app.name} size={48} />
@@ -115,6 +130,22 @@ function AppCard({ app, installed, onOpen }) {
 				<span className="st-card-dev">{app.developer}</span>
 				<StarRating avgRating={app.avgRating} ratingCount={app.ratingCount} compact />
 				<span className="st-card-summary">{app.summary}</span>
+				<span
+					style={{
+						display: "inline-block",
+						marginTop: 4,
+						fontSize: 10,
+						padding: "1px 7px",
+						borderRadius: 999,
+						border: "1px solid var(--os-border, rgba(128,128,128,0.25))",
+						color: perms.length === 0 ? "#81c995" : "#fdd663",
+						background: perms.length === 0 ? "rgba(129,201,149,0.1)" : "rgba(253,214,99,0.1)",
+						width: "fit-content",
+					}}
+					title={perms.length === 0 ? "Permissions Audit: No special permissions" : "Permissions Audit: " + perms.join(", ")}
+				>
+					{perms.length === 0 ? "Audit: No permissions" : "Audit: " + perms.join(", ")}
+				</span>
 			</span>
 			{status !== "none" && (
 				<span
@@ -513,14 +544,101 @@ function BackButton({ onBack }) {
 	);
 }
 
+function LeaderboardsView({ installedCount }) {
+	const [data, setData] = useState(null);
+	const [loading, setLoading] = useState(true);
+	const [err, setErr] = useState("");
+
+	useEffect(() => {
+		let cancelled = false;
+		setLoading(true);
+		api("GET", "/api/games/leaderboard")
+			.then((res) => { if (!cancelled) { setData(res); setLoading(false); } })
+			.catch((e) => { if (!cancelled) { setErr(e.message); setLoading(false); } });
+		return () => { cancelled = true; };
+	}, []);
+
+	const entries = Array.isArray(data) ? data : (data?.leaderboard || data?.scores || data?.entries || []);
+	const serverAchievements = Array.isArray(data?.achievements) ? data.achievements : [];
+	const localBadges = [
+		{ id: "explorer", title: "App Explorer", desc: "Installed at least 1 Store app", earned: installedCount >= 1 },
+		{ id: "collector", title: "App Collector", desc: "Installed 3+ Store apps", earned: installedCount >= 3 },
+		{ id: "challenger", title: "Arcade Challenger", desc: "Posted a score on the leaderboard", earned: entries.length > 0 },
+	];
+	const badges = serverAchievements.length > 0 ? serverAchievements : localBadges;
+
+	return (
+		<section className="st-section" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+			<div>
+				<h2 style={{ marginBottom: 10 }}>Achievement Badges</h2>
+				<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 10 }}>
+					{badges.map((b, i) => {
+						const earned = b.earned !== false;
+						return (
+							<div
+								key={b.id || i}
+								style={{
+									padding: "12px 14px",
+									borderRadius: 12,
+									border: "1px solid var(--os-border, rgba(128,128,128,0.2))",
+									background: earned ? "rgba(138, 180, 248, 0.1)" : "var(--os-surface2, rgba(128,128,128,0.06))",
+									opacity: earned ? 1 : 0.6,
+								}}
+							>
+								<div style={{ fontWeight: 600, fontSize: 13 }}>
+									{earned ? "🏆 " : "🔒 "}{b.title || b.name}
+								</div>
+								<div className="st-muted" style={{ fontSize: 12, marginTop: 4 }}>{b.desc || b.description}</div>
+							</div>
+						);
+					})}
+				</div>
+			</div>
+
+			<div>
+				<h2 style={{ marginBottom: 10 }}>Top Arcade Leaderboards</h2>
+				{loading && <p className="st-empty">Loading leaderboards…</p>}
+				{!loading && err && <p className="st-muted">Leaderboard unavailable: {err}</p>}
+				{!loading && !err && entries.length === 0 && (
+					<p className="st-empty">No arcade scores recorded yet. Play a game to claim #1!</p>
+				)}
+				{!loading && entries.length > 0 && (
+					<table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+						<thead>
+							<tr style={{ textAlign: "left", borderBottom: "1px solid var(--os-border)" }}>
+								<th style={{ padding: "8px 10px" }}>Rank</th>
+								<th style={{ padding: "8px 10px" }}>Player</th>
+								<th style={{ padding: "8px 10px" }}>Game</th>
+								<th style={{ padding: "8px 10px", textAlign: "right" }}>Score</th>
+							</tr>
+						</thead>
+						<tbody>
+							{entries.slice(0, 20).map((row, idx) => (
+								<tr key={row.id || `${row.username || row.user}-${idx}`} style={{ borderBottom: "1px solid rgba(128,128,128,0.12)" }}>
+									<td style={{ padding: "8px 10px", fontWeight: 600 }}>#{idx + 1}</td>
+									<td style={{ padding: "8px 10px" }}>{row.username || row.player || row.user || "Player"}</td>
+									<td style={{ padding: "8px 10px" }} className="st-muted">{row.game || row.gameId || "Arcade"}</td>
+									<td style={{ padding: "8px 10px", textAlign: "right", fontWeight: 600 }}>{row.score ?? 0}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				)}
+			</div>
+		</section>
+	);
+}
+
 export default function StoreApp() {
 	const { openApp } = useWindows();
 	const [apps, setApps] = useState(null);
 	const [error, setError] = useState("");
-	const [view, setView] = useState({ name: "home" }); // home | category | search | installed | detail
+	const [view, setView] = useState({ name: "home" }); // home | category | search | installed | leaderboards | detail
 	const [previousView, setPreviousView] = useState({ name: "home" });
 	const [query, setQuery] = useState("");
 	const [installed, setInstalledState] = useState(() => getInstalled());
+	const [updateBusy, setUpdateBusy] = useState(false);
+	const [updateMsg, setUpdateMsg] = useState("");
 
 	useEffect(() => {
 		api("GET", "/api/store/apps")
@@ -535,6 +653,45 @@ export default function StoreApp() {
 
 	function refreshInstalled() {
 		setInstalledState(getInstalled());
+	}
+
+	async function handleCheckAndUpdateAll() {
+		setUpdateBusy(true);
+		setUpdateMsg("");
+		try {
+			let serverUpdates = [];
+			try {
+				const res = await api("GET", "/api/store/updates");
+				serverUpdates = Array.isArray(res) ? res : (res?.updates || res?.apps || []);
+			} catch {
+				// Fallback to loaded catalog comparison if /api/store/updates is unavailable
+			}
+
+			const currentInstalled = getInstalled();
+			const byId = new Map((apps || []).map((a) => [a.id, a]));
+			for (const u of serverUpdates) {
+				if (u && u.id) byId.set(u.id, { ...(byId.get(u.id) || {}), ...u });
+			}
+
+			let updatedCount = 0;
+			for (const [id, copy] of Object.entries(currentInstalled)) {
+				const latest = byId.get(id);
+				if (latest && latest.version && latest.version !== copy.version) {
+					installApp(latest);
+					updatedCount++;
+				}
+			}
+			refreshInstalled();
+			setUpdateMsg(
+				updatedCount > 0
+					? `Updated ${updatedCount} app${updatedCount === 1 ? "" : "s"} to the latest version.`
+					: "All installed apps are up to date."
+			);
+		} catch (e) {
+			setUpdateMsg(e.message || "Could not check for updates.");
+		} finally {
+			setUpdateBusy(false);
+		}
 	}
 
 	function openDetail(id) {
@@ -576,6 +733,9 @@ export default function StoreApp() {
 				<button className={"st-nav-item" + (view.name === "home" ? " is-active" : "")} onClick={() => setView({ name: "home" })}>Home</button>
 				<button className={"st-nav-item" + (view.name === "installed" ? " is-active" : "")} onClick={() => { refreshInstalled(); setView({ name: "installed" }); }}>
 					Installed <span className="st-count">{installedApps.length}</span>
+				</button>
+				<button className={"st-nav-item" + (view.name === "leaderboards" ? " is-active" : "")} onClick={() => setView({ name: "leaderboards" })}>
+					Leaderboards
 				</button>
 				<div className="st-nav-label">Categories</div>
 				{CATEGORIES.map((c) => (
@@ -627,7 +787,18 @@ export default function StoreApp() {
 
 				{view.name === "installed" && (
 					<section className="st-section">
-						<h2>Installed on this device</h2>
+						<div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+							<h2 style={{ margin: 0 }}>Installed on this device</h2>
+							<button
+								type="button"
+								className="st-btn st-btn--primary"
+								onClick={handleCheckAndUpdateAll}
+								disabled={updateBusy}
+							>
+								{updateBusy ? "Checking…" : "Check & Update All"}
+							</button>
+						</div>
+						{updateMsg && <p className="st-muted" role="status" style={{ marginBottom: 10 }}>{updateMsg}</p>}
 						{installedApps.length === 0 && <p className="st-empty">You have not installed any apps yet.</p>}
 						<ul className="st-installed">
 							{installedApps.map((app) => (
@@ -645,6 +816,10 @@ export default function StoreApp() {
 							))}
 						</ul>
 					</section>
+				)}
+
+				{view.name === "leaderboards" && (
+					<LeaderboardsView installedCount={installedApps.length} />
 				)}
 
 				{view.name === "detail" && (

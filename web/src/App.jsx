@@ -4,10 +4,10 @@ import { api } from "./lib/api.js";
 import ForcePasswordChange from "./components/ForcePasswordChange.jsx";
 import ForceUsernameChange from "./components/ForceUsernameChange.jsx";
 import LegacyMigrationModal from "./components/LegacyMigrationModal.jsx";
-import { applyAppearance, applyRemote, hasPendingPush, loadState, MAX_HISTORY, mergeOnSignIn, mergeState, saveState, setSyncAccount, syncable, toUrl, hostOf } from "./lib/state.js";
+import { applyAppearance, applyRemote, DEFAULT_WORKSPACES, hasPendingPush, loadState, MAX_HISTORY, mergeOnSignIn, mergeState, saveState, setSyncAccount, syncable, toUrl, hostOf } from "./lib/state.js";
 import { startController, realUrl } from "./lib/proxy.js";
 import { navigateFrame } from "./lib/proxy.js";
-import { isAdOrTrackerUrl, recordAdBlocked, getAdBlockCount } from "./lib/adblock.js";
+import { isAdOrTrackerUrl, recordAdBlocked, getAdBlockCount, setCustomBlockDomains } from "./lib/adblock.js";
 import { restoreBrowserState, startBrowserSync, clearBrowserState } from "./lib/browserSync.js";
 import { runExtensions, hostMatches } from "./lib/extensions.js";
 import { actionFor, comboFrom } from "./lib/shortcuts.js";
@@ -16,6 +16,7 @@ import Settings from "./components/Settings.jsx";
 import History from "./components/History.jsx";
 import Admin from "./components/Admin.jsx";
 import Extensions from "./components/Extensions.jsx";
+import ScreenshotAnnotator from "./components/ScreenshotAnnotator.jsx";
 import { BookmarkBar, BookmarkManager } from "./components/Bookmarks.jsx";
 import ChatV2App from "./chat2/ChatV2App.jsx";
 import Pending from "./components/Pending.jsx";
@@ -175,6 +176,8 @@ function tabsReducer(state, action) {
 		}
 		case "group":
 			return { ...state, tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, group: action.group } : t)) };
+		case "replaceAll":
+			return initialTabs(action.tabs || []);
 		case "reset":
 			return { tabs: [makeTab(1)], activeId: 1, nextId: 2 };
 		default:
@@ -458,6 +461,16 @@ export default function App() {
 	const [pipTabId, setPipTabId] = useState(null);
 	const [pipPos, setPipPos] = useState(null);
 	const [adBlockCount, setAdBlockCount] = useState(() => getAdBlockCount());
+	const [wsOpen, setWsOpen] = useState(false);
+	const [newWsName, setNewWsName] = useState("");
+	const [annotator, setAnnotator] = useState({ open: false, capture: null });
+
+	const workspaces = state.workspaces?.length ? state.workspaces : DEFAULT_WORKSPACES;
+	const activeWorkspace = workspaces.find((w) => w.id === state.activeWorkspace) ?? workspaces[0];
+
+	useEffect(() => {
+		setCustomBlockDomains(state.settings.customBlockDomains);
+	}, [state.settings.customBlockDomains]);
 
 	const adBlockEnabled = state.settings.adBlock !== false;
 	const splitTab = splitTabId && splitTabId !== tabs.activeId ? tabs.tabs.find((t) => t.id === splitTabId) ?? null : null;
@@ -488,9 +501,14 @@ export default function App() {
 			return;
 		}
 		const s = stateRef.current;
-		s.session = tabs.tabs
+		const serialized = tabs.tabs
 			.filter((t) => !t.incognito && s.settings.rememberTabs)
 			.map((t) => ({ url: t.url, title: t.title, pinned: t.pinned, group: t.group, active: t.id === tabs.activeId }));
+		s.session = serialized;
+		if (Array.isArray(s.workspaces)) {
+			const ws = s.workspaces.find((w) => w.id === s.activeWorkspace);
+			if (ws) ws.tabs = serialized;
+		}
 		saveState(s);
 	}, [tabs, onDesktopPath]);
 
@@ -758,6 +776,64 @@ export default function App() {
 			return;
 		}
 		dispatch({ type: "navigate", id, url: targetUrl });
+	}
+
+	function switchWorkspace(targetId) {
+		const s = stateRef.current;
+		if (!Array.isArray(s.workspaces)) s.workspaces = DEFAULT_WORKSPACES.map((w) => ({ ...w, tabs: [] }));
+		if (targetId === s.activeWorkspace) {
+			setWsOpen(false);
+			return;
+		}
+		const outgoing = s.workspaces.find((w) => w.id === s.activeWorkspace);
+		if (outgoing) {
+			outgoing.tabs = tabs.tabs
+				.filter((t) => !t.incognito)
+				.map((t) => ({ url: t.url, title: t.title, pinned: t.pinned, group: t.group, active: t.id === tabs.activeId }));
+		}
+		const incoming = s.workspaces.find((w) => w.id === targetId);
+		if (!incoming) return;
+		s.activeWorkspace = incoming.id;
+		s.session = Array.isArray(incoming.tabs) ? incoming.tabs : [];
+		saveState(s);
+		setSplitTabId(null);
+		setPipTabId(null);
+		setWsOpen(false);
+		dispatch({ type: "replaceAll", tabs: s.session });
+		bump();
+	}
+
+	function createWorkspace(e) {
+		e.preventDefault();
+		const name = newWsName.trim();
+		if (!name) return;
+		const s = stateRef.current;
+		if (!Array.isArray(s.workspaces)) s.workspaces = DEFAULT_WORKSPACES.map((w) => ({ ...w, tabs: [] }));
+		const baseSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "workspace";
+		let id = baseSlug;
+		let suffix = 2;
+		while (s.workspaces.some((w) => w.id === id)) {
+			id = `${baseSlug}-${suffix++}`;
+		}
+		s.workspaces = [...s.workspaces, { id, name, tabs: [] }];
+		setNewWsName("");
+		switchWorkspace(id);
+	}
+
+	function openAnnotator() {
+		let previewText = "";
+		try {
+			const doc = frameOf()?.frame?.contentDocument;
+			previewText = (doc?.body?.innerText || "").trim().slice(0, 1400);
+		} catch {}
+		setAnnotator({
+			open: true,
+			capture: {
+				title: activeTab?.title || NEW_TAB,
+				url: activeTab?.url || "mathlab://newtab",
+				previewText,
+			},
+		});
 	}
 
 	function toggleSplitView() {
@@ -1113,9 +1189,49 @@ export default function App() {
 	}
 
 	return (
-		<div id="browser" onClick={() => { setMenu(null); setSiteOpen(false); }}>
+		<div id="browser" onClick={() => { setMenu(null); setSiteOpen(false); setWsOpen(false); }}>
 			<MaintenanceBanner scheduledMaintenance={site?.scheduledMaintenance} />
 			<div id="tabstrip">
+				<div className="workspace-picker" onClick={(e) => e.stopPropagation()}>
+					<button
+						type="button"
+						className={"workspace-pill" + (wsOpen ? " open" : "")}
+						title={`Workspace: ${activeWorkspace.name}`}
+						onClick={() => setWsOpen((v) => !v)}
+					>
+						<span className="workspace-dot" />
+						<span className="workspace-pill-name">{activeWorkspace.name}</span>
+						<span className="workspace-caret" aria-hidden="true">▾</span>
+					</button>
+					{wsOpen && (
+						<div className="workspace-menu" role="menu" aria-label="Browser workspaces">
+							<div className="workspace-menu-title">Workspaces</div>
+							{workspaces.map((ws) => (
+								<button
+									key={ws.id}
+									type="button"
+									className={"workspace-item" + (ws.id === activeWorkspace.id ? " active" : "")}
+									onClick={() => switchWorkspace(ws.id)}
+								>
+									<span className="workspace-item-name">{ws.name}</span>
+									<span className="workspace-item-count">
+										{ws.id === activeWorkspace.id ? tabs.tabs.length : (ws.tabs?.length || 0)}
+									</span>
+								</button>
+							))}
+							<form className="workspace-create" onSubmit={createWorkspace}>
+								<input
+									type="text"
+									placeholder="New workspace…"
+									value={newWsName}
+									onChange={(e) => setNewWsName(e.target.value)}
+									maxLength={24}
+								/>
+								<button type="submit" className="button">Add</button>
+							</form>
+						</div>
+					)}
+				</div>
 				<div id="tabs" role="tablist">
 					{tabs.tabs.map((tab, index) => {
 						const prev = tabs.tabs[index - 1];
@@ -1388,6 +1504,17 @@ export default function App() {
 						<path d="M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z" />
 					</svg>
 				</button>
+				<button
+					id="annotate-btn"
+					type="button"
+					className="icon-btn"
+					title="Annotate / Capture"
+					onClick={openAnnotator}
+				>
+					<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+						<path d="M4 5h4l2-2h4l2 2h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm8 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6z" />
+					</svg>
+				</button>
 				<button className="icon-btn" title="Extensions" onClick={() => openInternal("extensions")}>
 					<Icon name="extension" />
 				</button>
@@ -1594,6 +1721,12 @@ export default function App() {
 					setAccountOpen(false);
 					openInternal("admin");
 				}}
+			/>
+
+			<ScreenshotAnnotator
+				open={annotator.open}
+				capture={annotator.capture}
+				onClose={() => setAnnotator({ open: false, capture: null })}
 			/>
 		</div>
 	);

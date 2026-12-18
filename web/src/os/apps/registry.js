@@ -13,6 +13,7 @@ import DevDocsApp from "./DevDocsApp.jsx";
 import FilesApp from "./FilesApp.jsx";
 import ForumApp from "./ForumApp.jsx";
 import PhotosApp from "./PhotosApp.jsx";
+import ReaderApp from "./ReaderApp.jsx";
 import ScreenshotApp from "./ScreenshotApp.jsx";
 import NotesApp from "./NotesApp.jsx";
 import SettingsApp from "./SettingsApp.jsx";
@@ -66,6 +67,7 @@ export const APPS = [
 	{ id: "devdocs", title: "Developer Docs", icon: "book", component: DevDocsApp, pinned: false, launcher: true },
 	{ id: "screenshot", title: "Screenshot", icon: "camera", component: ScreenshotApp, pinned: false, launcher: true },
 	{ id: "photos", title: "Photos", icon: "wallpaper", component: PhotosApp, pinned: false, launcher: true },
+	{ id: "reader", title: "Reader", icon: "book", component: ReaderApp, pinned: false, launcher: true },
 	{ id: "forum", title: "Forum", icon: "people", component: ForumApp, pinned: false, launcher: true },
 	{ id: "adminOs", title: "Admin", icon: "shield", component: AdminOsApp, pinned: false, launcher: true, adminOnly: true },
 	{ id: "adminTerminal", title: "Admin Terminal", icon: "terminal", component: AdminTerminalApp, pinned: false, launcher: true, adminOnly: true },

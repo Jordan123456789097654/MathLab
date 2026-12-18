@@ -80,8 +80,38 @@ export function createFiles(ctx) {
 		return typeof lim === "number" && Number.isFinite(lim) && lim >= 0 ? lim : null;
 	}
 
+	function accessLevel(f, item, me) {
+		if (!item || !me) return null;
+		if (item.owner === me) return "owner";
+		let best = null;
+		if ((item.sharedWith || []).includes(me)) {
+			best = item.sharedPermissions?.[me] === "edit" ? "edit" : "view";
+		}
+		if (best === "edit") return "edit";
+		let cur = item.parent;
+		const seen = new Set();
+		while (cur != null && !seen.has(cur)) {
+			seen.add(cur);
+			const parent = f.items[cur];
+			if (!parent || parent.trashedAt != null) break;
+			if (parent.owner === me) return "owner";
+			if ((parent.sharedWith || []).includes(me)) {
+				const perm = parent.sharedPermissions?.[me] === "edit" ? "edit" : "view";
+				if (perm === "edit") return "edit";
+				best = "view";
+			}
+			cur = parent.parent;
+		}
+		return best;
+	}
+
 	function canAccess(item, me) {
-		return item.owner === me || (item.sharedWith || []).includes(me);
+		return accessLevel(data(), item, me) !== null;
+	}
+
+	function canEdit(item, me) {
+		const lvl = accessLevel(data(), item, me);
+		return lvl === "owner" || lvl === "edit";
 	}
 
 	function isDescendant(f, possibleChildId, ancestorId) {
@@ -261,6 +291,30 @@ export function createFiles(ctx) {
 		if (!me) return sendJson(res, 401, { error: "Sign in to use files." });
 		if (session.status === "pending") return sendJson(res, 403, { error: "Your account is pending approval." });
 
+		// ── GET /api/files/shared/:token ────────────────────────────────────────
+		const sharedTokenMatch = pathname.match(/^\/api\/files\/shared\/([A-Za-z0-9_-]+)$/);
+		if (req.method === "GET" && sharedTokenMatch) {
+			const f = data();
+			const token = sharedTokenMatch[1];
+			const item = Object.values(f.items).find((it) => it.shareToken === token && it.trashedAt == null);
+			if (!item) return sendJson(res, 404, { error: "Shared item not found." });
+			if (item.type === "file") return streamBlob(res, item);
+			const items = Object.values(f.items).filter((c) => c.parent === item.id && c.trashedAt == null);
+			return sendJson(res, 200, { item, items });
+		}
+
+		// ── GET /api/files/shared-with-me ───────────────────────────────────────
+		if (req.method === "GET" && pathname === "/api/files/shared-with-me") {
+			const f = data();
+			const items = Object.values(f.items)
+				.filter((item) => item.trashedAt == null && item.owner !== me && (item.sharedWith || []).includes(me))
+				.map((item) => ({
+					...item,
+					permission: item.sharedPermissions?.[me] === "edit" ? "edit" : "view",
+				}));
+			return sendJson(res, 200, { items });
+		}
+
 		// ── GET /api/files/usage ────────────────────────────────────────────────
 		if (req.method === "GET" && pathname === "/api/files/usage") {
 			const limit = userLimitFor(me);
@@ -324,8 +378,11 @@ export function createFiles(ctx) {
 			const f = data();
 			if (parentId != null) {
 				const parentItem = f.items[parentId];
-				if (!parentItem || parentItem.type !== "folder" || parentItem.trashedAt != null || parentItem.owner !== me) {
+				if (!parentItem || parentItem.type !== "folder" || parentItem.trashedAt != null || !canAccess(parentItem, me)) {
 					return sendJson(res, 404, { error: "Parent folder not found." });
+				}
+				if (!canEdit(parentItem, me)) {
+					return sendJson(res, 403, { error: "You do not have edit permission in this folder." });
 				}
 			}
 			const id = crypto.randomBytes(12).toString("hex");
@@ -353,8 +410,11 @@ export function createFiles(ctx) {
 			const f = data();
 			if (parentId != null) {
 				const parentItem = f.items[parentId];
-				if (!parentItem || parentItem.type !== "folder" || parentItem.trashedAt != null || parentItem.owner !== me) {
+				if (!parentItem || parentItem.type !== "folder" || parentItem.trashedAt != null || !canAccess(parentItem, me)) {
 					return sendJson(res, 404, { error: "Parent folder not found." });
+				}
+				if (!canEdit(parentItem, me)) {
+					return sendJson(res, 403, { error: "You do not have edit permission in this folder." });
 				}
 			}
 			// Pre-flight quota check using declared Content-Length.
@@ -410,7 +470,7 @@ export function createFiles(ctx) {
 			// PUT /api/files/item/:id  →  rename or move
 			if (req.method === "PUT" && sub === "") {
 				if (!item) return sendJson(res, 404, { error: "Item not found." });
-				if (item.owner !== me) return sendJson(res, 403, { error: "Only the owner can rename or move this item." });
+				if (!canEdit(item, me)) return sendJson(res, 403, { error: "Only the owner or an editor can rename or move this item." });
 				if (item.trashedAt != null) return sendJson(res, 400, { error: "Restore the item from trash first." });
 				if (body?.name !== undefined) {
 					const n = String(body.name).trim();
@@ -421,8 +481,11 @@ export function createFiles(ctx) {
 					const newParentId = body.parent == null || body.parent === "root" ? null : String(body.parent);
 					if (newParentId != null) {
 						const parentItem = f.items[newParentId];
-						if (!parentItem || parentItem.type !== "folder" || parentItem.trashedAt != null || parentItem.owner !== me) {
+						if (!parentItem || parentItem.type !== "folder" || parentItem.trashedAt != null || !canAccess(parentItem, me)) {
 							return sendJson(res, 404, { error: "Target folder not found." });
+						}
+						if (!canEdit(parentItem, me)) {
+							return sendJson(res, 403, { error: "You do not have edit permission in the target folder." });
 						}
 						if (item.type === "folder" && isDescendant(f, newParentId, item.id)) {
 							return sendJson(res, 400, { error: "Cannot move a folder into itself or one of its subfolders." });
@@ -438,7 +501,7 @@ export function createFiles(ctx) {
 			// PUT /api/files/item/:id/content  →  overwrite content, archiving the old blob
 			if (req.method === "PUT" && sub === "/content") {
 				if (!item) return sendJson(res, 404, { error: "File not found." });
-				if (item.owner !== me) return sendJson(res, 403, { error: "Only the owner can overwrite this file." });
+				if (!canEdit(item, me)) return sendJson(res, 403, { error: "Only the owner or an editor can overwrite this file." });
 				if (item.trashedAt != null) return sendJson(res, 400, { error: "Restore the item from trash first." });
 				if (item.type !== "file") return sendJson(res, 400, { error: "Only files can have their content replaced." });
 				let tmpPath, size;
@@ -488,7 +551,7 @@ export function createFiles(ctx) {
 			const restoreVerMatch = sub.match(/^\/versions\/(\d+)\/restore$/);
 			if (req.method === "POST" && restoreVerMatch) {
 				if (!item) return sendJson(res, 404, { error: "File not found." });
-				if (item.owner !== me) return sendJson(res, 403, { error: "Only the owner can restore versions." });
+				if (!canEdit(item, me)) return sendJson(res, 403, { error: "Only the owner or an editor can restore versions." });
 				if (item.trashedAt != null) return sendJson(res, 400, { error: "Restore the file from trash first." });
 				if (item.type !== "file") return sendJson(res, 400, { error: "Only files have versions." });
 				const vNum = parseInt(restoreVerMatch[1], 10);
@@ -543,7 +606,7 @@ export function createFiles(ctx) {
 				return sendJson(res, 200, { item });
 			}
 
-			// POST /api/files/item/:id/share  →  add username to sharedWith
+			// POST /api/files/item/:id/share  →  add/update username in sharedWith with permission ("view"|"edit")
 			if (req.method === "POST" && sub === "/share") {
 				if (!item) return sendJson(res, 404, { error: "Item not found." });
 				if (item.owner !== me) return sendJson(res, 403, { error: "Only the owner can share this item." });
@@ -551,17 +614,52 @@ export function createFiles(ctx) {
 				const username = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
 				if (!username) return sendJson(res, 400, { error: "Provide a username to share with." });
 				if (username === me) return sendJson(res, 400, { error: "You already own this item." });
+				const permission = body?.permission === undefined ? "view" : body.permission;
+				if (permission !== "view" && permission !== "edit") {
+					return sendJson(res, 400, { error: "Permission must be 'view' or 'edit'." });
+				}
 				const db = getDb();
 				if (!db.users?.[username]) return sendJson(res, 404, { error: "No account has that username." });
 				item.sharedWith ||= [];
 				if (!item.sharedWith.includes(username)) item.sharedWith.push(username);
+				item.sharedPermissions ||= {};
+				item.sharedPermissions[username] = permission;
 				// Notify via direct message if the DM module has provided the helper.
 				if (typeof ctx.sendDirectNotice === "function") {
-					try { ctx.sendDirectNotice(username, `${me} shared "${item.name}" with you.`); } catch {}
+					try { ctx.sendDirectNotice(username, `${me} shared "${item.name}" (${permission}) with you.`); } catch {}
 				}
-				audit(me, "file-shared", `${item.id} with ${username}`);
+				audit(me, "file-shared", `${item.id} with ${username} (${permission})`);
 				saveDb();
-				return sendJson(res, 200, { ok: true, sharedWith: item.sharedWith });
+				return sendJson(res, 200, { ok: true, sharedWith: item.sharedWith, sharedPermissions: item.sharedPermissions });
+			}
+
+			// DELETE /api/files/item/:id/share/:username  →  remove collaborator
+			const unshareMatch = sub.match(/^\/share\/([^/]+)$/);
+			if (req.method === "DELETE" && unshareMatch) {
+				if (!item) return sendJson(res, 404, { error: "Item not found." });
+				if (item.owner !== me) return sendJson(res, 403, { error: "Only the owner can manage sharing for this item." });
+				let target = "";
+				try {
+					target = decodeURIComponent(unshareMatch[1]).trim().toLowerCase();
+				} catch {
+					return sendJson(res, 400, { error: "Invalid username." });
+				}
+				if (!target) return sendJson(res, 400, { error: "Invalid username." });
+				item.sharedWith = (item.sharedWith || []).filter((u) => u !== target);
+				if (item.sharedPermissions) delete item.sharedPermissions[target];
+				audit(me, "file-unshared", `${item.id} from ${target}`);
+				saveDb();
+				return sendJson(res, 200, { ok: true, sharedWith: item.sharedWith, sharedPermissions: item.sharedPermissions || {} });
+			}
+
+			// POST /api/files/item/:id/share-link  →  create persistent shareToken on item
+			if (req.method === "POST" && sub === "/share-link") {
+				if (!item) return sendJson(res, 404, { error: "Item not found." });
+				if (item.owner !== me) return sendJson(res, 403, { error: "Only the owner can create a share link." });
+				if (item.trashedAt != null) return sendJson(res, 400, { error: "Restore the item from trash before creating a share link." });
+				item.shareToken = crypto.randomBytes(24).toString("hex");
+				saveDb();
+				return sendJson(res, 201, { token: item.shareToken, url: `/api/files/shared/${item.shareToken}` });
 			}
 
 			// POST /api/files/item/:id/link  →  create an expiring share link

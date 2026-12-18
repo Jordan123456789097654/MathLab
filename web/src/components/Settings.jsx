@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BookmarkManager } from "./Bookmarks.jsx";
 import { CHANGELOG } from "../changelog.js";
 import ContactThreads from "./ContactThreads.jsx";
 import ShortcutEditor from "./ShortcutEditor.jsx";
-import { ACCENTS, SEARCH_ENGINES, defaultState, mergeState, saveState } from "../lib/state.js";
+import { ACCENTS, DNS_PROVIDERS, SEARCH_ENGINES, defaultState, mergeState, saveState } from "../lib/state.js";
+import { setCustomBlockDomains } from "../lib/adblock.js";
 
 function Toggle({ value, onChange }) {
 	return (
@@ -29,6 +30,58 @@ export default function Settings({ state, account, isAdmin, onChange, onReplaceS
 	const set = (key, value) => onChange((draft) => (draft.settings[key] = value));
 	const [adminNote, setAdminNote] = useState("");
 	const [confirmAction, setConfirmAction] = useState(null); // "history" | "alldata" | "account" | null
+	const [exportingAccount, setExportingAccount] = useState(false);
+	const [rulesText, setRulesText] = useState(() => (s.customBlockDomains || []).join("\n"));
+
+	useEffect(() => {
+		setRulesText((s.customBlockDomains || []).join("\n"));
+	}, [s.customBlockDomains]);
+
+	function applyCustomRules(rawText) {
+		const lines = rawText.split(/\r?\n/);
+		const active = setCustomBlockDomains(lines);
+		set("customBlockDomains", active);
+		setRulesText(active.join("\n"));
+		return active;
+	}
+
+	function importFilterList(event) {
+		const file = event.target.files[0];
+		event.target.value = "";
+		if (!file) return;
+		file.text().then((text) => {
+			const combined = [...(s.customBlockDomains || []), ...text.split(/\r?\n/)];
+			const active = setCustomBlockDomains(combined);
+			set("customBlockDomains", active);
+			setRulesText(active.join("\n"));
+			setAdminNote(`Imported filter list (${active.length} custom domain${active.length === 1 ? "" : "s"}).`);
+		});
+	}
+
+	async function exportAccountData() {
+		setExportingAccount(true);
+		try {
+			const res = await fetch("/api/account/export", { credentials: "same-origin" });
+			if (!res.ok) {
+				const err = await res.json().catch(() => ({}));
+				throw new Error(err.error || `Export failed (${res.status})`);
+			}
+			const blob = await res.blob();
+			const url = URL.createObjectURL(blob);
+			const link = document.createElement("a");
+			link.href = url;
+			link.download = `mathlab-account-export-${new Date().toISOString().slice(0, 10)}.json`;
+			document.body.appendChild(link);
+			link.click();
+			link.remove();
+			setAdminNote("Full account export downloaded.");
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+		} catch (err) {
+			setAdminNote("Account export failed: " + err.message);
+		} finally {
+			setExportingAccount(false);
+		}
+	}
 
 	function exportData() {
 		const blob = new Blob([JSON.stringify({ format: "mathlab-export", version: 1, exportedAt: new Date().toISOString(), state }, null, 2)], {
@@ -158,6 +211,43 @@ export default function Settings({ state, account, isAdmin, onChange, onReplaceS
 				<h2>Privacy and data</h2>
 				<Row label="Ad & tracker blocker" hint="Block known ad networks and tracking domains before they load.">
 					<Toggle value={s.adBlock !== false} onChange={(v) => set("adBlock", v)} />
+				</Row>
+				<Row label="DNS-over-HTTPS (DoH) resolver" hint="Encrypted DNS resolver used for proxy lookups.">
+					<select value={s.dnsProvider ?? "cloudflare"} onChange={(e) => set("dnsProvider", e.target.value)}>
+						{Object.entries(DNS_PROVIDERS).map(([key, info]) => (
+							<option key={key} value={key}>
+								{info.name}
+							</option>
+						))}
+					</select>
+				</Row>
+				<div className="setting setting-column">
+					<div className="setting-head">
+						<div>
+							<div className="label">Custom AdBlock rules</div>
+							<div className="hint">One domain per line (supports hosts or ||domain^ syntax). {(s.customBlockDomains || []).length} active.</div>
+						</div>
+						<label className="button file-button">
+							Import .txt filter list
+							<input type="file" accept=".txt,text/plain" onChange={importFilterList} hidden />
+						</label>
+					</div>
+					<textarea
+						className="adblock-rules-input"
+						rows={4}
+						placeholder={"ads.example.com\n||tracker.example.org^"}
+						value={rulesText}
+						onChange={(e) => setRulesText(e.target.value)}
+						onBlur={(e) => {
+							const active = applyCustomRules(e.target.value);
+							setAdminNote(`Saved ${active.length} custom AdBlock rule${active.length === 1 ? "" : "s"}.`);
+						}}
+					/>
+				</div>
+				<Row label="Full account export" hint="Download all data associated with your signed-in account from the server.">
+					<button type="button" className="button" disabled={exportingAccount} onClick={exportAccountData}>
+						{exportingAccount ? "Exporting…" : "Download full account export (.json)"}
+					</button>
 				</Row>
 				<Row label="Browsing history" hint={`${state.history.length} saved visits.`}>
 					{confirmAction === "history" ? (

@@ -1,16 +1,32 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { api } from "../lib/api.js";
 import { Icon } from "../components/Icons.jsx";
 
 const BASE = "/api/v2/chat";
+
+const ROLE_PERMISSIONS = [
+	{ key: "sendMessages", label: "Send Messages" },
+	{ key: "manageMessages", label: "Manage Messages" },
+	{ key: "manageChannels", label: "Manage Channels" },
+	{ key: "manageRoles", label: "Manage Roles" },
+	{ key: "kickBan", label: "Kick / Ban" },
+	{ key: "useWhiteboard", label: "Use Whiteboard" },
+];
+
+const CHANNEL_PERMISSIONS = [
+	{ key: "canView", label: "View Channel" },
+	{ key: "canSend", label: "Send Messages" },
+	{ key: "canAttach", label: "Attach Files" },
+	{ key: "canThread", label: "Create Threads" },
+];
 
 function timeStr(ts) {
 	if (!ts) return "";
 	return new Date(ts).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
 }
 
-export default function ChatModerate({ myRole, onClose }) {
-	const [tab, setTab] = useState("reports"); // reports | actions | automod | audit
+export default function ChatModerate({ myRole, channels: propChannels = [], onRolesChanged, onClose }) {
+	const [tab, setTab] = useState("reports"); // reports | actions | automod | emojis | roles | audit
 	const [reports, setReports] = useState([]);
 	const [audit, setAudit] = useState([]);
 	const [mutes, setMutes] = useState([]);
@@ -35,6 +51,28 @@ export default function ChatModerate({ myRole, onClose }) {
 	const [phraseInput, setPhraseInput] = useState("");
 	const [regexInput, setRegexInput] = useState("");
 	const [savingAutomod, setSavingAutomod] = useState(false);
+
+	// Custom Emojis & Stickers state
+	const [emojis, setEmojis] = useState([]);
+	const [emojiName, setEmojiName] = useState("");
+	const [emojiUrl, setEmojiUrl] = useState("");
+	const [emojiFileId, setEmojiFileId] = useState(null);
+	const [emojiKind, setEmojiKind] = useState("emoji");
+	const [uploadingEmoji, setUploadingEmoji] = useState(false);
+	const emojiFileRef = useRef(null);
+
+	// Roles & Channel Permissions state
+	const [roles, setRoles] = useState([]);
+	const [channels, setChannels] = useState(propChannels);
+	const [newRoleName, setNewRoleName] = useState("");
+	const [newRoleColor, setNewRoleColor] = useState("#5865f2");
+	const [newRoleHoist, setNewRoleHoist] = useState(true);
+	const [newRolePerms, setNewRolePerms] = useState({ sendMessages: true, useWhiteboard: true });
+	const [assignUserId, setAssignUserId] = useState("");
+	const [assignRoleId, setAssignRoleId] = useState("");
+	const [permChannelId, setPermChannelId] = useState("");
+	const [permRoleId, setPermRoleId] = useState("");
+	const [channelPerms, setChannelPerms] = useState({ canView: true, canSend: true, canAttach: true, canThread: true });
 
 	const canBan = myRole === "owner" || myRole === "admin";
 	const canMod = canBan || myRole === "moderator";
@@ -62,6 +100,20 @@ export default function ChatModerate({ myRole, onClose }) {
 						autoMuteMinutes: Number(cfg.autoMuteMinutes ?? cfg.muteMinutes ?? prev.autoMuteMinutes) || 10,
 					}));
 				}
+			}).catch(() => {}),
+			api("GET", `${BASE}/emojis`).then((d) => {
+				setEmojis(Array.isArray(d) ? d : (d?.emojis || []));
+			}).catch(() => {}),
+			api("GET", `${BASE}/roles`).then((d) => {
+				const list = Array.isArray(d) ? d : (d?.roles || []);
+				setRoles(list);
+				if (list.length > 0 && !assignRoleId) setAssignRoleId(list[0].id);
+				if (list.length > 0 && !permRoleId) setPermRoleId(list[0].id);
+			}).catch(() => {}),
+			api("GET", `${BASE}/channels`).then((d) => {
+				const chs = d?.channels || [];
+				setChannels(chs);
+				if (chs.length > 0 && !permChannelId) setPermChannelId(chs[0].id);
 			}).catch(() => {}),
 			canBan ? api("GET", `${BASE}/admin/audit`).then((d) => setAudit(d.entries || [])) : Promise.resolve(),
 		]).catch((e) => setError(e.message)).finally(() => setLoading(false));
@@ -193,6 +245,156 @@ export default function ChatModerate({ myRole, onClose }) {
 		}
 	};
 
+	const handleEmojiFileUpload = async (e) => {
+		const file = e.target.files?.[0];
+		if (!file) return;
+		e.target.value = "";
+		setUploadingEmoji(true);
+		setError("");
+		try {
+			let contentType = file.type || "image/png";
+			if (contentType.includes(";")) contentType = contentType.split(";")[0].trim();
+			const res = await fetch(`${BASE}/files`, {
+				method: "POST",
+				credentials: "same-origin",
+				headers: {
+					"Content-Type": contentType,
+					"X-File-Name": encodeURIComponent(file.name),
+				},
+				body: file,
+			});
+			if (!res.ok) {
+				const data = await res.json().catch(() => ({}));
+				throw new Error(data.error || "Upload failed");
+			}
+			const data = await res.json();
+			setEmojiFileId(data.file.id);
+			setEmojiUrl(`${BASE}/files/${data.file.id}`);
+			if (!emojiName.trim()) {
+				setEmojiName(file.name.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_+-]/g, "_").slice(0, 32));
+			}
+		} catch (err) {
+			setError("Emoji upload failed: " + err.message);
+		} finally {
+			setUploadingEmoji(false);
+		}
+	};
+
+	const createEmoji = async (e) => {
+		e.preventDefault();
+		const cleanName = emojiName.trim().replace(/^:+|:+$/g, "").replace(/[^a-zA-Z0-9_+-]/g, "_");
+		if (!cleanName) { setError("Enter an emoji name."); return; }
+		if (!emojiUrl.trim() && !emojiFileId) { setError("Upload an image or provide an image URL."); return; }
+		setError("");
+		setSuccess("");
+		try {
+			const res = await api("POST", `${BASE}/emojis`, {
+				name: cleanName,
+				url: emojiUrl.trim() || `${BASE}/files/${emojiFileId}`,
+				...(emojiFileId ? { fileId: emojiFileId } : {}),
+				kind: emojiKind,
+			});
+			const created = res?.emoji || res;
+			if (created) setEmojis((prev) => [...prev, created]);
+			else refresh();
+			setEmojiName("");
+			setEmojiUrl("");
+			setEmojiFileId(null);
+			setSuccess(`Added :${cleanName}:`);
+			setTimeout(() => setSuccess(""), 2500);
+		} catch (err) {
+			setError(err.message);
+		}
+	};
+
+	const deleteEmoji = async (id) => {
+		try {
+			await api("DELETE", `${BASE}/emojis/${encodeURIComponent(id)}`);
+			setEmojis((prev) => prev.filter((item) => item.id !== id));
+		} catch (err) {
+			setError(err.message);
+		}
+	};
+
+	const createRole = async (e) => {
+		e.preventDefault();
+		if (!newRoleName.trim()) return;
+		setError("");
+		setSuccess("");
+		try {
+			const res = await api("POST", `${BASE}/roles`, {
+				name: newRoleName.trim(),
+				color: newRoleColor,
+				hoist: newRoleHoist,
+				permissions: newRolePerms,
+			});
+			const created = res?.role || res;
+			if (created) setRoles((prev) => [...prev, created]);
+			else refresh();
+			setNewRoleName("");
+			onRolesChanged?.();
+			setSuccess("Role created!");
+			setTimeout(() => setSuccess(""), 2500);
+		} catch (err) {
+			setError(err.message);
+		}
+	};
+
+	const deleteRole = async (roleId) => {
+		if (!window.confirm("Delete this role?")) return;
+		try {
+			await api("DELETE", `${BASE}/roles/${encodeURIComponent(roleId)}`);
+			setRoles((prev) => prev.filter((r) => r.id !== roleId));
+			onRolesChanged?.();
+		} catch (err) {
+			setError(err.message);
+		}
+	};
+
+	const assignRole = async () => {
+		if (!assignUserId.trim() || !assignRoleId) return;
+		setError("");
+		setSuccess("");
+		try {
+			await api("POST", `${BASE}/roles/${encodeURIComponent(assignRoleId)}/members`, {
+				userId: assignUserId.trim(),
+			});
+			setAssignUserId("");
+			onRolesChanged?.();
+			refresh();
+			setSuccess("Role assigned!");
+			setTimeout(() => setSuccess(""), 2500);
+		} catch (err) {
+			setError(err.message);
+		}
+	};
+
+	const removeRoleMember = async (roleId, userId) => {
+		try {
+			await api("DELETE", `${BASE}/roles/${encodeURIComponent(roleId)}/members/${encodeURIComponent(userId)}`);
+			onRolesChanged?.();
+			refresh();
+		} catch (err) {
+			setError(err.message);
+		}
+	};
+
+	const saveChannelPerms = async () => {
+		if (!permChannelId || !permRoleId) return;
+		setError("");
+		setSuccess("");
+		try {
+			await api("PUT", `${BASE}/channels/${encodeURIComponent(permChannelId)}/permissions`, {
+				roleId: permRoleId,
+				permissions: channelPerms,
+			});
+			setSuccess("Channel permissions updated!");
+			setTimeout(() => setSuccess(""), 2500);
+		} catch (err) {
+			setError(err.message);
+		}
+	};
+
 	if (!canMod) {
 		return (
 			<div className="c2-mod-panel">
@@ -226,6 +428,14 @@ export default function ChatModerate({ myRole, onClose }) {
 				<button className={`c2-mod-tab${tab === "automod" ? " active" : ""}`} onClick={() => setTab("automod")}>
 					Auto-Mod
 				</button>
+				<button className={`c2-mod-tab${tab === "emojis" ? " active" : ""}`} onClick={() => setTab("emojis")}>
+					Custom Emojis
+				</button>
+				{canBan && (
+					<button className={`c2-mod-tab${tab === "roles" ? " active" : ""}`} onClick={() => setTab("roles")}>
+						Roles &amp; Perms
+					</button>
+				)}
 				{canBan && (
 					<button className={`c2-mod-tab${tab === "audit" ? " active" : ""}`} onClick={() => setTab("audit")}>
 						Audit Log
@@ -514,6 +724,239 @@ export default function ChatModerate({ myRole, onClose }) {
 					<div>
 						<button className="c2-btn-primary" onClick={saveAutomod} disabled={savingAutomod}>
 							{savingAutomod ? "Saving…" : "Save Auto-Mod Settings"}
+						</button>
+					</div>
+				</div>
+			)}
+
+			{/* Custom Emojis & Stickers tab */}
+			{tab === "emojis" && !loading && (
+				<div className="c2-mod-section">
+					<form className="c2-emoji-mgr-form" onSubmit={createEmoji}>
+						<div className="c2-form-label">Add Custom Emoji or Sticker</div>
+						<div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+							<input
+								className="c2-form-input"
+								style={{ flex: "1 1 140px" }}
+								placeholder="Name (e.g. math_cat)"
+								value={emojiName}
+								onChange={(e) => setEmojiName(e.target.value)}
+								maxLength={32}
+							/>
+							<select
+								className="c2-form-input"
+								style={{ width: "auto" }}
+								value={emojiKind}
+								onChange={(e) => setEmojiKind(e.target.value)}
+							>
+								<option value="emoji">Emoji</option>
+								<option value="sticker">Sticker</option>
+							</select>
+							<input
+								className="c2-form-input"
+								style={{ flex: "2 1 200px" }}
+								placeholder="Image URL (or upload below)"
+								value={emojiUrl}
+								onChange={(e) => { setEmojiUrl(e.target.value); setEmojiFileId(null); }}
+							/>
+							<input
+								ref={emojiFileRef}
+								type="file"
+								accept="image/png,image/jpeg,image/gif,image/webp"
+								style={{ display: "none" }}
+								onChange={handleEmojiFileUpload}
+							/>
+							<button
+								type="button"
+								className="c2-btn-secondary"
+								onClick={() => emojiFileRef.current?.click()}
+								disabled={uploadingEmoji}
+							>
+								{uploadingEmoji ? "Uploading…" : "Upload Image"}
+							</button>
+							<button type="submit" className="c2-btn-primary">
+								Add
+							</button>
+						</div>
+					</form>
+
+					<div className="c2-emoji-mgr-list">
+						{emojis.length === 0 && (
+							<div style={{ color: "#8e9297", fontSize: 13 }}>No custom emojis or stickers yet.</div>
+						)}
+						{emojis.map((item) => {
+							const url = item.url || (item.fileId ? `${BASE}/files/${item.fileId}` : "");
+							return (
+								<div key={item.id || item.name} className="c2-emoji-mgr-item">
+									<img src={url} alt={item.name} />
+									<div className="c2-emoji-mgr-meta">
+										<span className="c2-emoji-mgr-name">:{item.name}:</span>
+										<span className="c2-emoji-mgr-kind">{item.kind || (item.isSticker ? "sticker" : "emoji")}</span>
+									</div>
+									<button
+										type="button"
+										className="c2-mod-btn danger"
+										onClick={() => deleteEmoji(item.id || item.name)}
+									>
+										Delete
+									</button>
+								</div>
+							);
+						})}
+					</div>
+				</div>
+			)}
+
+			{/* Roles & Channel Permissions tab (admin+) */}
+			{tab === "roles" && canBan && !loading && (
+				<div className="c2-mod-section">
+					<form className="c2-role-create-form" onSubmit={createRole}>
+						<div className="c2-form-label">Create Custom Role</div>
+						<div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+							<input
+								className="c2-form-input"
+								style={{ flex: "1 1 160px" }}
+								placeholder="Role name (e.g. Tutor)"
+								value={newRoleName}
+								onChange={(e) => setNewRoleName(e.target.value)}
+								maxLength={32}
+							/>
+							<input
+								type="color"
+								value={newRoleColor}
+								onChange={(e) => setNewRoleColor(e.target.value)}
+								title="Role color"
+								style={{ width: 38, height: 34, border: "none", background: "transparent", cursor: "pointer" }}
+							/>
+							<label className="c2-automod-toggle" style={{ margin: 0 }}>
+								<input
+									type="checkbox"
+									checked={newRoleHoist}
+									onChange={(e) => setNewRoleHoist(e.target.checked)}
+								/>
+								<span>Hoist in member list</span>
+							</label>
+							<button type="submit" className="c2-btn-primary">Create Role</button>
+						</div>
+						<div className="c2-role-perms-grid">
+							{ROLE_PERMISSIONS.map((p) => (
+								<label key={p.key} className="c2-role-perm-check">
+									<input
+										type="checkbox"
+										checked={!!newRolePerms[p.key]}
+										onChange={(e) => setNewRolePerms((prev) => ({ ...prev, [p.key]: e.target.checked }))}
+									/>
+									<span>{p.label}</span>
+								</label>
+							))}
+						</div>
+					</form>
+
+					<div>
+						<div className="c2-form-label">Existing Roles ({roles.length})</div>
+						{roles.length === 0 && (
+							<div style={{ color: "#8e9297", fontSize: 13 }}>No custom roles created yet.</div>
+						)}
+						<div className="c2-role-list">
+							{roles.map((r) => (
+								<div key={r.id} className="c2-role-card">
+									<div className="c2-role-card-head">
+										<span className="c2-role-dot" style={{ background: r.color || "#5865f2" }} />
+										<strong style={{ color: r.color || "#f2f3f5" }}>{r.name}</strong>
+										{r.hoist && <span className="c2-role-hoist-badge">Hoisted</span>}
+										<button
+											type="button"
+											className="c2-mod-btn danger"
+											style={{ marginLeft: "auto" }}
+											onClick={() => deleteRole(r.id)}
+										>
+											Delete
+										</button>
+									</div>
+									{Array.isArray(r.members) && r.members.length > 0 && (
+										<div className="c2-role-members-chips">
+											{r.members.map((uid) => (
+												<span key={uid} className="c2-automod-chip">
+													<span>{uid}</span>
+													<button type="button" onClick={() => removeRoleMember(r.id, uid)} title="Remove">×</button>
+												</span>
+											))}
+										</div>
+									)}
+								</div>
+							))}
+						</div>
+					</div>
+
+					<div>
+						<div className="c2-form-label">Assign Role to User</div>
+						<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+							<input
+								className="c2-form-input"
+								style={{ flex: "1 1 150px" }}
+								placeholder="Username or User ID"
+								value={assignUserId}
+								onChange={(e) => setAssignUserId(e.target.value)}
+							/>
+							<select
+								className="c2-form-input"
+								style={{ flex: "1 1 140px" }}
+								value={assignRoleId}
+								onChange={(e) => setAssignRoleId(e.target.value)}
+							>
+								{roles.map((r) => (
+									<option key={r.id} value={r.id}>{r.name}</option>
+								))}
+							</select>
+							<button type="button" className="c2-btn-primary" onClick={assignRole} disabled={!roles.length}>
+								Assign
+							</button>
+						</div>
+					</div>
+
+					<div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 14 }}>
+						<div className="c2-form-label">Channel Permission Matrix</div>
+						<div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+							<select
+								className="c2-form-input"
+								style={{ flex: "1 1 150px" }}
+								value={permChannelId}
+								onChange={(e) => setPermChannelId(e.target.value)}
+							>
+								{channels.map((ch) => (
+									<option key={ch.id} value={ch.id}>#{ch.name}</option>
+								))}
+							</select>
+							<select
+								className="c2-form-input"
+								style={{ flex: "1 1 150px" }}
+								value={permRoleId}
+								onChange={(e) => setPermRoleId(e.target.value)}
+							>
+								{roles.map((r) => (
+									<option key={r.id} value={r.id}>{r.name}</option>
+								))}
+							</select>
+						</div>
+						<div className="c2-role-perms-grid" style={{ marginBottom: 10 }}>
+							{CHANNEL_PERMISSIONS.map((p) => (
+								<label key={p.key} className="c2-role-perm-check">
+									<input
+										type="checkbox"
+										checked={!!channelPerms[p.key]}
+										onChange={(e) => setChannelPerms((prev) => ({ ...prev, [p.key]: e.target.checked }))}
+									/>
+									<span>{p.label}</span>
+								</label>
+							))}
+						</div>
+						<button
+							type="button"
+							className="c2-btn-primary"
+							onClick={saveChannelPerms}
+							disabled={!permChannelId || !permRoleId}
+						>
+							Save Channel Permissions
 						</button>
 					</div>
 				</div>

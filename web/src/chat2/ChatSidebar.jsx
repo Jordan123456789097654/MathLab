@@ -38,6 +38,16 @@ export default function ChatSidebar({
 	dmCall,
 	voiceMuted,
 	voiceScreenSharing,
+	micDevices,
+	selectedMicId,
+	noiseSuppression,
+	pttEnabled,
+	pttActive,
+	peerVolumes,
+	onSelectMic,
+	onToggleNoiseSuppression,
+	onTogglePtt,
+	onSetPeerVolume,
 	onJoinVoice,
 	onLeaveVoice,
 	onToggleVoiceMute,
@@ -261,20 +271,37 @@ export default function ChatSidebar({
 										<div className="c2-voice-participants">
 											{participants.map((p) => {
 												const pname = p.displayName || p.name || p.userId;
+												const isMe = me?.id && p.userId === me.id;
+												const vol = peerVolumes?.[p.userId] ?? 100;
 												return (
-													<div key={p.userId} className="c2-voice-participant">
-														<div className="c2-voice-participant-avatar">
-															{p.avatarFileId
-																? <img src={fileUrl(p.avatarFileId)} alt="" />
-																: <span style={{ color: colorFor(p.name || pname) }}>{(pname[0] || "?").toUpperCase()}</span>
-															}
+													<div key={p.userId} className="c2-voice-participant-wrap">
+														<div className="c2-voice-participant">
+															<div className="c2-voice-participant-avatar">
+																{p.avatarFileId
+																	? <img src={fileUrl(p.avatarFileId)} alt="" />
+																	: <span style={{ color: colorFor(p.name || pname) }}>{(pname[0] || "?").toUpperCase()}</span>
+																}
+															</div>
+															<span className="c2-voice-participant-name">{pname}</span>
+															{p.screenSharing && <span className="c2-voice-live-pill">LIVE</span>}
+															{p.muted && (
+																<span className="c2-voice-muted-icon" title="Muted">
+																	<Icon name="mute" size={12} />
+																</span>
+															)}
 														</div>
-														<span className="c2-voice-participant-name">{pname}</span>
-														{p.screenSharing && <span className="c2-voice-live-pill">LIVE</span>}
-														{p.muted && (
-															<span className="c2-voice-muted-icon" title="Muted">
-																<Icon name="mute" size={12} />
-															</span>
+														{!isMe && isJoined && (
+															<div className="c2-voice-peer-vol" title={`Volume: ${vol}%`}>
+																<input
+																	type="range"
+																	min={0}
+																	max={200}
+																	step={5}
+																	value={vol}
+																	onChange={(e) => onSetPeerVolume?.(p.userId, e.target.value)}
+																/>
+																<span>{vol}%</span>
+															</div>
 														)}
 													</div>
 												);
@@ -294,6 +321,14 @@ export default function ChatSidebar({
 				dmCall={dmCall}
 				muted={voiceMuted}
 				screenSharing={voiceScreenSharing}
+				micDevices={micDevices}
+				selectedMicId={selectedMicId}
+				noiseSuppression={noiseSuppression}
+				pttEnabled={pttEnabled}
+				pttActive={pttActive}
+				onSelectMic={onSelectMic}
+				onToggleNoiseSuppression={onToggleNoiseSuppression}
+				onTogglePtt={onTogglePtt}
 				onToggleMute={onToggleVoiceMute}
 				onToggleScreenShare={onToggleVoiceScreenShare}
 				onDisconnect={onLeaveVoice}

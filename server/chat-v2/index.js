@@ -2,6 +2,7 @@
 // Chat v2: channels, messages, DMs, friends, files, profiles, moderation.
 // Implements the contract in docs/chat-v2-contract.md.
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
 import { data, newId, dmKey, publicUser, publicFile, publicMessage, renderMarkdown, DEFAULT_CHANNELS } from "./store.js";
 import { isMuted, isBanned, filterText, writeAudit, ALLOWED_REACTIONS, checkSpamAndAbuse } from "./moderation.js";
 import { setCustomFilterConfig } from "../../chat-filter.js";
@@ -15,10 +16,125 @@ const STATUS_PRESETS = new Set(["online", "in_class", "studying", "dnd"]);
 
 // Weekly purge: Georgia UTC+4, Sunday 03:00.
 const PURGE_TZ_OFFSET_MS = 4 * 60 * 60 * 1000;
+const EMBED_MAX_BYTES = 128 * 1024;
+const EMBED_TIMEOUT_MS = 2500;
+
+function isBlockedIp(ip) {
+	if (!ip || typeof ip !== "string") return true;
+	const lower = ip.toLowerCase();
+	if (lower.startsWith("::ffff:")) return isBlockedIp(lower.slice(7));
+	// IPv4
+	const m = lower.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+	if (m) {
+		const [a, b] = [Number(m[1]), Number(m[2])];
+		if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+		if (a === 169 && b === 254) return true;
+		if (a === 172 && b >= 16 && b <= 31) return true;
+		if (a === 192 && b === 168) return true;
+		if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+		return false;
+	}
+	// IPv6
+	if (lower === "::" || lower === "::1") return true;
+	if (lower.startsWith("fe80:") || lower.startsWith("fc") || lower.startsWith("fd")) return true;
+	return false;
+}
+
+function decodeHtmlEntities(str) {
+	return String(str || "")
+		.replace(/&amp;/g, "&")
+		.replace(/&lt;/g, "<")
+		.replace(/&gt;/g, ">")
+		.replace(/&quot;/g, '"')
+		.replace(/&#39;/g, "'")
+		.replace(/&#x27;/g, "'")
+		.trim();
+}
+
+function extractMeta(html, attrName, attrVal) {
+	const re1 = new RegExp(`<meta[^>]+(?:${attrName})=["']${attrVal}["'][^>]+content=["']([^"']*)["']`, "i");
+	const re2 = new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:${attrName})=["']${attrVal}["']`, "i");
+	const m = html.match(re1) || html.match(re2);
+	return m ? decodeHtmlEntities(m[1]) : "";
+}
+
+export async function fetchLinkEmbed(urlStr) {
+	let u;
+	try {
+		u = new URL(urlStr);
+	} catch {
+		return null;
+	}
+	if (u.protocol !== "https:") return null;
+	try {
+		const addrs = await dns.lookup(u.hostname, { all: true });
+		if (!addrs || addrs.length === 0 || addrs.some((a) => isBlockedIp(a.address))) return null;
+	} catch {
+		return null;
+	}
+
+	const ac = new AbortController();
+	const timer = setTimeout(() => ac.abort(), EMBED_TIMEOUT_MS);
+	try {
+		const res = await fetch(u.toString(), {
+			redirect: "manual",
+			signal: ac.signal,
+			headers: { "User-Agent": "Mozilla/5.0 (compatible; ChatV2Bot/1.0)" },
+		});
+		if (!res.ok) return null;
+		const ct = (res.headers.get("content-type") || "").toLowerCase();
+		if (ct && !ct.includes("text/html") && !ct.includes("application/xhtml+xml")) return null;
+
+		let html = "";
+		if (res.body && typeof res.body.getReader === "function") {
+			const reader = res.body.getReader();
+			const decoder = new TextDecoder();
+			let total = 0;
+			while (total < EMBED_MAX_BYTES) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				total += value.byteLength;
+				html += decoder.decode(value, { stream: true });
+			}
+			try { await reader.cancel(); } catch {}
+		} else {
+			html = (await res.text()).slice(0, EMBED_MAX_BYTES);
+		}
+
+		const titleTag = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+		const title = (extractMeta(html, "property|name", "og:title") || (titleTag ? decodeHtmlEntities(titleTag[1]) : "")).slice(0, 200);
+		const description = extractMeta(html, "property|name", "og:description").slice(0, 300);
+		const rawImage = extractMeta(html, "property|name", "og:image");
+		const image = /^https?:\/\//i.test(rawImage) ? rawImage.slice(0, 500) : "";
+		const siteName = extractMeta(html, "property|name", "og:site_name").slice(0, 100);
+		if (!title && !description && !image) return null;
+		return { url: u.toString(), title, description, image, siteName };
+	} catch {
+		return null;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+function attachEmbedsAsync(msg, text, onUpdate) {
+	if (!text) return;
+	const matches = text.match(/https:\/\/[^\s<>"')]+/gi);
+	if (!matches || matches.length === 0) return;
+	const urls = [...new Set(matches)].slice(0, 2);
+	Promise.all(urls.map((u) => fetchLinkEmbed(u).catch(() => null)))
+		.then((results) => {
+			const embeds = results.filter(Boolean);
+			if (embeds.length > 0 && !msg.deleted) {
+				msg.embeds = embeds;
+				onUpdate(msg);
+			}
+		})
+		.catch(() => {});
+}
 
 export function createChatV2(ctx) {
 	const { getDb, saveDb, sessionFor, isAdminAccount, isModerator, sendJson, rateLimited, audit } = ctx;
-	const { wss, notify, notifyChannel, notifyDm, onlineUsers, disconnectUser, getVoiceRoomsSnapshot } = createRealtime({
+	const { wss, notify, notifyChannel, notifyDm, onlineUsers, disconnectUser, getVoiceRoomsSnapshot, getWhiteboardStrokes } = createRealtime({
 		sessionFor,
 		getDb,
 		getPublicUser: (id) => userShape(id),
@@ -91,19 +207,87 @@ export function createChatV2(ctx) {
 	}
 
 	/**
-	 * True if `name` can post in `channel` (checks postMode and mute/ban).
+	 * True if `name` can post in `channel` (checks postMode, channel permissions, and mute/ban).
 	 * Pass null for channel to skip the channel check (DMs).
 	 */
 	function canPost(name, channel) {
 		if (isBanned(v2(), name)) return false;
 		if (isMuted(v2(), name)) return false;
-		if (channel && channel.postMode === "admins" && !isAdminAccount(name)) return false;
+		if (channel) {
+			if (channel.postMode === "admins" && !isAdminAccount(name)) return false;
+			const perms = channel.permissions;
+			if (perms && typeof perms === "object" && !isAdminAccount(name) && roleOf(name) !== "admin") {
+				const u = db().users?.[name] || {};
+				const userRoleIds = Array.isArray(u.chatV2Roles) ? u.chatV2Roles : [];
+				if (Array.isArray(perms.allowedRoles) && perms.allowedRoles.length > 0) {
+					const hasRole = userRoleIds.some((rid) => perms.allowedRoles.includes(rid)) || perms.allowedRoles.includes(roleOf(name));
+					if (!hasRole) return false;
+				}
+				if (typeof perms.send === "boolean" && perms.send === false) {
+					const roleAllowed = userRoleIds.some((rid) => {
+						const r = (v2().roles || []).find((x) => x.id === rid);
+						return r?.permissions?.manage || perms.roles?.[rid]?.send === true;
+					});
+					if (!roleAllowed) return false;
+				}
+				let explicitRoleGrant = false;
+				let explicitRoleDeny = false;
+				for (const rid of userRoleIds) {
+					if (perms[rid]?.send === true) explicitRoleGrant = true;
+					if (perms[rid]?.send === false) explicitRoleDeny = true;
+				}
+				if (!explicitRoleGrant) {
+					if (explicitRoleDeny) return false;
+					if (perms.everyone?.send === false || perms.member?.send === false) return false;
+				}
+			}
+		}
 		return true;
 	}
 
 	/** True if `name` is friends with `other`. */
 	function areFriends(name, other) {
 		return (v2().friends[name] || []).includes(other);
+	}
+
+	function getPrivacy(userId) {
+		const u = db().users?.[userId];
+		const p = u?.chatV2Privacy || {};
+		return {
+			dmPolicy: p.dmPolicy || "friends",
+			friendPolicy: p.friendPolicy || "everyone",
+		};
+	}
+
+	function getBlocked(userId) {
+		const u = db().users?.[userId];
+		return Array.isArray(u?.chatV2Blocked) ? u.chatV2Blocked : [];
+	}
+
+	function isBlockedEither(a, b) {
+		return getBlocked(a).includes(b) || getBlocked(b).includes(a);
+	}
+
+	function canDm(sender, target) {
+		if (!db().users?.[target]) return { ok: false, status: 404, error: "User not found." };
+		if (isBlockedEither(sender, target)) return { ok: false, status: 403, error: "Cannot message this user." };
+		const policy = getPrivacy(target).dmPolicy;
+		if (policy === "nobody" || policy === "none") return { ok: false, status: 403, error: "This user does not accept direct messages." };
+		if (policy !== "everyone" && !areFriends(sender, target)) return { ok: false, status: 403, error: "Not friends." };
+		return { ok: true };
+	}
+
+	function isAllowedReaction(emoji, store) {
+		if (!emoji) return false;
+		if (ALLOWED_REACTIONS.has(emoji)) return true;
+		const custom = store.customEmojis || [];
+		if (/^:[a-z0-9_]{2,24}:$/.test(emoji)) {
+			return custom.some((e) => `:${e.name}:` === emoji);
+		}
+		if (emoji.startsWith("emoji:")) {
+			return custom.some((e) => `emoji:${e.id}` === emoji);
+		}
+		return false;
 	}
 
 	/** Resolve a username, @mention, email, or displayName to a canonical user key. */
@@ -198,6 +382,90 @@ export function createChatV2(ctx) {
 		notifyChannel({ type: "purge" });
 	}
 	setInterval(checkWeeklyPurge, 60 * 1000).unref();
+
+	// ---- scheduled messages & reminders ----
+
+	function processScheduledMessages() {
+		const store = v2();
+		if (!Array.isArray(store.scheduledMessages) || store.scheduledMessages.length === 0) return;
+		const now = Date.now();
+		const due = store.scheduledMessages.filter((s) => s.sendAt <= now);
+		if (due.length === 0) return;
+		store.scheduledMessages = store.scheduledMessages.filter((s) => s.sendAt > now);
+
+		for (const s of due) {
+			if (s.isReminder) {
+				notify({
+					type: "reminder",
+					reminder: {
+						id: s.id,
+						text: s.text,
+						sendAt: s.sendAt,
+						channelId: s.channelId || null,
+						dmUserId: s.dmUserId || null,
+						createdAt: s.createdAt,
+					},
+					notice: `Reminder: ${s.text}`,
+				}, (u) => u === s.author);
+				continue;
+			}
+			if (s.channelId) {
+				const ch = store.channels.find((c) => c.id === s.channelId);
+				if (!ch || !canPost(s.author, ch)) continue;
+				const { text: filteredText, filtered } = filterText(s.text);
+				const msg = {
+					id: newId(),
+					channelId: ch.id,
+					author: s.author,
+					text: filteredText,
+					html: renderMarkdown(filteredText),
+					replyTo: null,
+					threadParentId: null,
+					poll: null,
+					attachments: [],
+					reactions: {},
+					pinned: false,
+					editedAt: null,
+					createdAt: now,
+					filtered,
+					deleted: false,
+				};
+				store.messages.push(msg);
+				const pub = msgShape(msg);
+				notifyChannel({ type: "message", message: pub });
+			} else if (s.dmUserId) {
+				if (!canPost(s.author, null) || !canDm(s.author, s.dmUserId).ok) continue;
+				const { text: filteredText, filtered } = filterText(s.text);
+				const key = dmKey(s.author, s.dmUserId);
+				if (!store.dms[key]) {
+					store.dms[key] = { id: key, members: [s.author, s.dmUserId], createdAt: now, lastMessageAt: now };
+				}
+				const msg = {
+					id: newId(),
+					dmId: key,
+					author: s.author,
+					text: filteredText,
+					html: renderMarkdown(filteredText),
+					replyTo: null,
+					attachments: [],
+					reactions: {},
+					pinned: false,
+					editedAt: null,
+					createdAt: now,
+					filtered,
+					deleted: false,
+				};
+				store.dmMessages.push(msg);
+				store.dms[key].lastMessageAt = now;
+				store.readReceipts[key] ||= {};
+				store.readReceipts[key][s.author] = now;
+				const pub = msgShape(msg);
+				notifyDm({ type: "message", message: pub }, s.author, s.dmUserId);
+			}
+		}
+		saveDb();
+	}
+	setInterval(processScheduledMessages, 10 * 1000).unref();
 
 	// ---- file upload (called before JSON body parsing) ----
 
@@ -406,6 +674,10 @@ export function createChatV2(ctx) {
 			saveDb();
 			const pub = msgShape(msg);
 			notifyChannel({ type: "message", message: pub });
+			attachEmbedsAsync(msg, filteredText, (m) => {
+				saveDb();
+				notifyChannel({ type: "message-update", message: msgShape(m) });
+			});
 			return sendJson(res, 201, { message: pub });
 		}
 
@@ -449,15 +721,15 @@ export function createChatV2(ctx) {
 			return sendJson(res, 200, { ok: true });
 		}
 
-		// ----- POST /messages/:id/reactions -----
-		const reactionMatch = path.match(/^\/messages\/([^/]+)\/reactions$/);
+		// ----- POST /messages/:id/reactions (and /messages/:id/react, /dms/messages/:id/react) -----
+		const reactionMatch = path.match(/^\/(?:dms\/)?messages\/([^/]+)\/(?:reactions|react)$/);
 		if (req.method === "POST" && reactionMatch) {
 			const msg = store.messages.find((m) => m.id === reactionMatch[1] && !m.deleted) ||
 			            store.dmMessages.find((m) => m.id === reactionMatch[1] && !m.deleted);
 			if (!msg || !canAccessMessage(store, msg, me)) return sendJson(res, 404, { error: "Message not found." });
 			if (isBanned(store, me) || isMuted(store, me)) return sendJson(res, 403, { error: "You cannot react right now." });
 			const emoji = typeof body?.emoji === "string" ? body.emoji.trim() : "";
-			if (!ALLOWED_REACTIONS.has(emoji)) return sendJson(res, 400, { error: "Emoji not allowed." });
+			if (!isAllowedReaction(emoji, store)) return sendJson(res, 400, { error: "Emoji not allowed." });
 			msg.reactions ||= {};
 			msg.reactions[emoji] ||= [];
 			if (!msg.reactions[emoji].includes(me)) msg.reactions[emoji].push(me);
@@ -592,6 +864,21 @@ export function createChatV2(ctx) {
 			return sendJson(res, 200, { friends: myFriends, requests: { incoming, outgoing } });
 		}
 
+		// ----- GET /members -----
+		if (req.method === "GET" && path === "/members") {
+			const online = onlineUsers();
+			const members = Object.entries(db().users || {})
+				.filter(([id, u]) => u && !u.suspended && !u.banned && !isBanned(store, id))
+				.map(([id]) => userShape(id))
+				.sort((a, b) => {
+					const onlineDiff = (b.online ? 1 : 0) - (a.online ? 1 : 0);
+					if (onlineDiff !== 0) return onlineDiff;
+					return (a.displayName || a.name).localeCompare(b.displayName || b.name);
+				})
+				.slice(0, 200);
+			return sendJson(res, 200, { members, onlineCount: members.filter((m) => m.online).length });
+		}
+
 		// ----- GET /users/search -----
 		if (req.method === "GET" && path === "/users/search") {
 			const q = (url.searchParams.get("q") || "").trim().replace(/^@+/, "").toLowerCase();
@@ -599,6 +886,7 @@ export function createChatV2(ctx) {
 			const users = Object.entries(db().users || {})
 				.filter(([id, u]) => {
 					if (id === me || !u || u.suspended || u.banned || isBanned(store, id)) return false;
+					if (isBlockedEither(me, id)) return false;
 					if (!q) return true;
 					return (
 						id.toLowerCase().includes(q) ||
@@ -630,6 +918,11 @@ export function createChatV2(ctx) {
 			const targetId = resolveUserId(rawTarget);
 			if (!targetId) return sendJson(res, 404, { error: "User not found. Check their exact username." });
 			if (targetId === me) return sendJson(res, 400, { error: "You cannot add yourself." });
+			if (isBlockedEither(me, targetId)) return sendJson(res, 403, { error: "Cannot send friend request to this user." });
+			const targetPrivacy = getPrivacy(targetId);
+			if (targetPrivacy.friendPolicy === "nobody" || targetPrivacy.friendPolicy === "none") {
+				return sendJson(res, 403, { error: "This user is not accepting friend requests." });
+			}
 			if (areFriends(me, targetId)) return sendJson(res, 409, { error: "Already friends." });
 			if (store.friendRequests.find((r) => r.from === me && r.to === targetId)) {
 				return sendJson(res, 409, { error: "Request already sent." });
@@ -735,7 +1028,8 @@ export function createChatV2(ctx) {
 		// ----- POST /dms/:userId/messages -----
 		if (req.method === "POST" && dmMsgMatch) {
 			const other = dmMsgMatch[1];
-			if (!areFriends(me, other)) return sendJson(res, 403, { error: "Not friends." });
+			const dmCheck = canDm(me, other);
+			if (!dmCheck.ok) return sendJson(res, dmCheck.status, { error: dmCheck.error });
 			if (!canPost(me, null)) {
 				if (isBanned(store, me)) return sendJson(res, 403, { error: "You are banned from chat." });
 				return sendJson(res, 403, { error: "You are muted." });
@@ -800,6 +1094,10 @@ export function createChatV2(ctx) {
 			saveDb();
 			const pub = msgShape(msg);
 			notifyDm({ type: "message", message: pub }, me, other);
+			attachEmbedsAsync(msg, filteredText, (m) => {
+				saveDb();
+				notifyDm({ type: "message-update", message: msgShape(m) }, me, other);
+			});
 			return sendJson(res, 201, { message: pub });
 		}
 
@@ -1168,6 +1466,277 @@ export function createChatV2(ctx) {
 			saveDb();
 			notifyChannel({ type: "purge" });
 			return sendJson(res, 200, { ok: true, removed: removedCount });
+		}
+
+		// ----- #5 Custom Chat Emojis & Stickers -----
+		if (req.method === "GET" && path === "/emojis") {
+			return sendJson(res, 200, { emojis: store.customEmojis || [] });
+		}
+		if (req.method === "POST" && path === "/emojis") {
+			if (!mod && !admin) return sendJson(res, 403, { error: "Moderators or admins only." });
+			const name = typeof body?.name === "string" ? body.name.trim().toLowerCase() : "";
+			if (!/^[a-z0-9_]{2,24}$/.test(name)) {
+				return sendJson(res, 400, { error: "Emoji name must be 2–24 characters [a-z0-9_]." });
+			}
+			const urlStr = typeof body?.url === "string" ? body.url.trim() : "";
+			if (!urlStr || (!urlStr.startsWith("https://") && !urlStr.startsWith("data:image/"))) {
+				return sendJson(res, 400, { error: "Emoji URL must start with https:// or data:image/." });
+			}
+			if (urlStr.length > 250 * 1024) {
+				return sendJson(res, 400, { error: "Emoji URL/data exceeds 250KB limit." });
+			}
+			if ((store.customEmojis || []).length >= 100) {
+				return sendJson(res, 400, { error: "Maximum 100 custom emojis/stickers reached." });
+			}
+			if ((store.customEmojis || []).some((e) => e.name === name)) {
+				return sendJson(res, 409, { error: "Emoji name already exists." });
+			}
+			const type = body?.type === "sticker" ? "sticker" : "emoji";
+			const emoji = { id: newId(), name, url: urlStr, type, createdBy: me, createdAt: Date.now() };
+			store.customEmojis.push(emoji);
+			writeAudit(store, { by: me, action: "emoji-created", target: emoji.id, detail: `${type}:${name}` });
+			saveDb();
+			notifyChannel({ type: "emojis-updated", emojis: store.customEmojis });
+			return sendJson(res, 201, { emoji });
+		}
+		const emojiDelMatch = path.match(/^\/emojis\/([^/]+)$/);
+		if (req.method === "DELETE" && emojiDelMatch) {
+			if (!mod && !admin) return sendJson(res, 403, { error: "Moderators or admins only." });
+			const id = safeDecode(emojiDelMatch[1]);
+			const idx = (store.customEmojis || []).findIndex((e) => e.id === id);
+			if (idx === -1) return sendJson(res, 404, { error: "Emoji not found." });
+			const [removed] = store.customEmojis.splice(idx, 1);
+			writeAudit(store, { by: me, action: "emoji-deleted", target: id, detail: removed.name });
+			saveDb();
+			notifyChannel({ type: "emojis-updated", emojis: store.customEmojis });
+			return sendJson(res, 200, { ok: true });
+		}
+
+		// ----- #6 Scheduled Chat Messages & Reminders -----
+		if (req.method === "GET" && path === "/scheduled") {
+			const scheduled = (store.scheduledMessages || [])
+				.filter((s) => s.author === me)
+				.sort((a, b) => a.sendAt - b.sendAt);
+			return sendJson(res, 200, { scheduled });
+		}
+		if (req.method === "POST" && path === "/scheduled") {
+			const rawText = typeof body?.text === "string" ? body.text.trim() : "";
+			if (!rawText || rawText.length > TEXT_MAX) {
+				return sendJson(res, 400, { error: `Message must be 1–${TEXT_MAX} characters.` });
+			}
+			const sendAt = Number(body?.sendAt);
+			if (!Number.isFinite(sendAt) || sendAt <= Date.now()) {
+				return sendJson(res, 400, { error: "sendAt must be a future timestamp." });
+			}
+			const isReminder = !!body?.isReminder;
+			const channelId = typeof body?.channelId === "string" && body.channelId.trim() ? body.channelId.trim() : null;
+			const dmUserId = typeof body?.dmUserId === "string" && body.dmUserId.trim() ? body.dmUserId.trim() : null;
+			if (!isReminder) {
+				if (!channelId && !dmUserId) {
+					return sendJson(res, 400, { error: "channelId or dmUserId required." });
+				}
+				if (channelId) {
+					const ch = store.channels.find((c) => c.id === channelId);
+					if (!ch) return sendJson(res, 404, { error: "Channel not found." });
+					if (!canPost(me, ch)) return sendJson(res, 403, { error: "You cannot post in this channel." });
+				}
+				if (dmUserId) {
+					const dmCheck = canDm(me, dmUserId);
+					if (!dmCheck.ok) return sendJson(res, dmCheck.status, { error: dmCheck.error });
+				}
+			}
+			const ownCount = (store.scheduledMessages || []).filter((s) => s.author === me).length;
+			if (ownCount >= 50) return sendJson(res, 400, { error: "Maximum 50 scheduled messages/reminders." });
+			const item = {
+				id: newId(),
+				author: me,
+				channelId,
+				dmUserId,
+				text: rawText,
+				sendAt,
+				isReminder,
+				createdAt: Date.now(),
+			};
+			store.scheduledMessages.push(item);
+			saveDb();
+			return sendJson(res, 201, { scheduled: item });
+		}
+		const schedDelMatch = path.match(/^\/scheduled\/([^/]+)$/);
+		if (req.method === "DELETE" && schedDelMatch) {
+			const id = safeDecode(schedDelMatch[1]);
+			const idx = (store.scheduledMessages || []).findIndex((s) => s.id === id);
+			if (idx === -1) return sendJson(res, 404, { error: "Scheduled item not found." });
+			if (store.scheduledMessages[idx].author !== me) return sendJson(res, 403, { error: "Not allowed." });
+			store.scheduledMessages.splice(idx, 1);
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+
+		// ----- #9 Collaborative Whiteboard / Study Canvas -----
+		const wbMatch = path.match(/^\/whiteboard\/([^/]+)$/);
+		if (req.method === "GET" && wbMatch) {
+			const roomId = (safeDecode(wbMatch[1]) || "").trim().slice(0, 64);
+			if (!roomId) return sendJson(res, 400, { error: "Invalid roomId." });
+			return sendJson(res, 200, { roomId, strokes: getWhiteboardStrokes(roomId) });
+		}
+
+		// ----- #10 Role & Channel Permission Matrix -----
+		if (req.method === "GET" && path === "/roles") {
+			return sendJson(res, 200, { roles: store.roles || [] });
+		}
+		if (req.method === "POST" && path === "/roles") {
+			if (!admin) return sendJson(res, 403, { error: "Admins only." });
+			const name = typeof body?.name === "string" ? body.name.trim() : "";
+			if (!name || name.length > 32) return sendJson(res, 400, { error: "Role name required (max 32 chars)." });
+			const color = typeof body?.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color.trim()) ? body.color.trim() : "#99aab5";
+			const p = body?.permissions && typeof body.permissions === "object" ? body.permissions : {};
+			const role = {
+				id: newId(),
+				name,
+				color,
+				hoist: !!body?.hoist,
+				permissions: {
+					send: p.send !== false,
+					react: p.react !== false,
+					voice: p.voice !== false,
+					manage: !!p.manage,
+				},
+				createdAt: Date.now(),
+			};
+			store.roles.push(role);
+			writeAudit(store, { by: me, action: "role-created", target: role.id, detail: name });
+			saveDb();
+			notifyChannel({ type: "roles-updated", roles: store.roles });
+			return sendJson(res, 201, { role });
+		}
+		const roleIdMatch = path.match(/^\/roles\/([^/]+)$/);
+		if (req.method === "PUT" && roleIdMatch) {
+			if (!admin) return sendJson(res, 403, { error: "Admins only." });
+			const id = safeDecode(roleIdMatch[1]);
+			const role = (store.roles || []).find((r) => r.id === id);
+			if (!role) return sendJson(res, 404, { error: "Role not found." });
+			if (typeof body?.name === "string") {
+				const name = body.name.trim();
+				if (!name || name.length > 32) return sendJson(res, 400, { error: "Role name required (max 32 chars)." });
+				role.name = name;
+			}
+			if (typeof body?.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color.trim())) {
+				role.color = body.color.trim();
+			}
+			if (typeof body?.hoist === "boolean") role.hoist = body.hoist;
+			if (body?.permissions && typeof body.permissions === "object") {
+				const p = body.permissions;
+				role.permissions = {
+					send: p.send !== undefined ? !!p.send : role.permissions.send,
+					react: p.react !== undefined ? !!p.react : role.permissions.react,
+					voice: p.voice !== undefined ? !!p.voice : role.permissions.voice,
+					manage: p.manage !== undefined ? !!p.manage : role.permissions.manage,
+				};
+			}
+			writeAudit(store, { by: me, action: "role-updated", target: role.id, detail: role.name });
+			saveDb();
+			notifyChannel({ type: "roles-updated", roles: store.roles });
+			return sendJson(res, 200, { role });
+		}
+		if (req.method === "DELETE" && roleIdMatch) {
+			if (!admin) return sendJson(res, 403, { error: "Admins only." });
+			const id = safeDecode(roleIdMatch[1]);
+			const idx = (store.roles || []).findIndex((r) => r.id === id);
+			if (idx === -1) return sendJson(res, 404, { error: "Role not found." });
+			const [removed] = store.roles.splice(idx, 1);
+			for (const u of Object.values(db().users || {})) {
+				if (Array.isArray(u?.chatV2Roles)) {
+					u.chatV2Roles = u.chatV2Roles.filter((rid) => rid !== id);
+				}
+			}
+			for (const ch of store.channels || []) {
+				if (ch.permissions && typeof ch.permissions === "object") {
+					delete ch.permissions[id];
+					if (ch.permissions.roles) delete ch.permissions.roles[id];
+					if (Array.isArray(ch.permissions.allowedRoles)) {
+						ch.permissions.allowedRoles = ch.permissions.allowedRoles.filter((rid) => rid !== id);
+					}
+				}
+			}
+			writeAudit(store, { by: me, action: "role-deleted", target: id, detail: removed.name });
+			saveDb();
+			notifyChannel({ type: "roles-updated", roles: store.roles });
+			return sendJson(res, 200, { ok: true });
+		}
+		const userRolesMatch = path.match(/^\/users\/([^/]+)\/roles$/);
+		if (req.method === "POST" && userRolesMatch) {
+			if (!admin) return sendJson(res, 403, { error: "Admins only." });
+			const target = (safeDecode(userRolesMatch[1]) || "").toLowerCase();
+			const user = db().users?.[target];
+			if (!user) return sendJson(res, 404, { error: "User not found." });
+			const roleIds = Array.isArray(body?.roleIds)
+				? [...new Set(body.roleIds.filter((rid) => typeof rid === "string" && (store.roles || []).some((r) => r.id === rid)))]
+				: [];
+			user.chatV2Roles = roleIds;
+			writeAudit(store, { by: me, action: "user-roles-updated", target, detail: roleIds.join(",") });
+			saveDb();
+			return sendJson(res, 200, { user: userShape(target) });
+		}
+		const chPermsMatch = path.match(/^\/channels\/([^/]+)\/permissions$/);
+		if (req.method === "PUT" && chPermsMatch) {
+			if (!admin) return sendJson(res, 403, { error: "Admins only." });
+			const ch = store.channels.find((c) => c.id === chPermsMatch[1]);
+			if (!ch) return sendJson(res, 404, { error: "Channel not found." });
+			ch.permissions = body?.permissions && typeof body.permissions === "object" ? body.permissions : {};
+			writeAudit(store, { by: me, action: "channel-permissions-updated", target: ch.id });
+			saveDb();
+			notifyChannel({ type: "channel-updated", channel: ch });
+			return sendJson(res, 200, { channel: ch });
+		}
+
+		// ----- #11 User-to-User Blocking & Privacy Controls -----
+		if (req.method === "GET" && path === "/privacy") {
+			const user = db().users?.[me];
+			if (!user) return sendJson(res, 404, { error: "User not found." });
+			user.chatV2Blocked ??= [];
+			user.chatV2Privacy ??= { dmPolicy: "friends", friendPolicy: "everyone" };
+			return sendJson(res, 200, { privacy: user.chatV2Privacy, blocked: user.chatV2Blocked });
+		}
+		if (req.method === "PUT" && path === "/privacy") {
+			const user = db().users?.[me];
+			if (!user) return sendJson(res, 404, { error: "User not found." });
+			user.chatV2Blocked ??= [];
+			user.chatV2Privacy ??= { dmPolicy: "friends", friendPolicy: "everyone" };
+			if (body?.dmPolicy !== undefined) {
+				if (!["friends", "everyone", "nobody", "none"].includes(body.dmPolicy)) {
+					return sendJson(res, 400, { error: "dmPolicy must be friends, everyone, or nobody." });
+				}
+				user.chatV2Privacy.dmPolicy = body.dmPolicy;
+			}
+			if (body?.friendPolicy !== undefined) {
+				if (!["everyone", "nobody", "none"].includes(body.friendPolicy)) {
+					return sendJson(res, 400, { error: "friendPolicy must be everyone or nobody." });
+				}
+				user.chatV2Privacy.friendPolicy = body.friendPolicy;
+			}
+			saveDb();
+			return sendJson(res, 200, { privacy: user.chatV2Privacy, blocked: user.chatV2Blocked });
+		}
+		const blockMatch = path.match(/^\/blocks\/([^/]+)$/);
+		if (req.method === "POST" && blockMatch) {
+			const target = (safeDecode(blockMatch[1]) || "").toLowerCase();
+			if (!target || target === me) return sendJson(res, 400, { error: "Cannot block yourself." });
+			if (!db().users?.[target]) return sendJson(res, 404, { error: "User not found." });
+			const user = db().users[me];
+			user.chatV2Blocked ??= [];
+			if (!user.chatV2Blocked.includes(target)) user.chatV2Blocked.push(target);
+			store.friendRequests = store.friendRequests.filter((r) => !((r.from === me && r.to === target) || (r.from === target && r.to === me)));
+			saveDb();
+			return sendJson(res, 200, { ok: true, blocked: user.chatV2Blocked });
+		}
+		if (req.method === "DELETE" && blockMatch) {
+			const target = (safeDecode(blockMatch[1]) || "").toLowerCase();
+			const user = db().users?.[me];
+			if (user && Array.isArray(user.chatV2Blocked)) {
+				user.chatV2Blocked = user.chatV2Blocked.filter((x) => x !== target);
+			}
+			saveDb();
+			return sendJson(res, 200, { ok: true, blocked: user?.chatV2Blocked || [] });
 		}
 
 		return false;

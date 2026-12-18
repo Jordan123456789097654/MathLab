@@ -25,17 +25,67 @@ export const AD_TRACKER_HOSTS = [
 ];
 
 let adBlockCount = 0;
+let customBlockDomains = [];
+
+function cleanDomainEntry(entry) {
+	if (typeof entry !== "string") return "";
+	let d = entry.trim().toLowerCase();
+	if (!d || d.startsWith("#") || d.startsWith("!")) return "";
+	// Support hosts-file format ("0.0.0.0 domain" or "127.0.0.1 domain") and AdBlock format ("||domain^")
+	d = d.replace(/^(?:0\.0\.0\.0|127\.0\.0\.1)\s+/, "");
+	d = d.replace(/^\|\|/, "").replace(/\^.*$/, "");
+	d = d.replace(/^https?:\/\//, "").split(/[/?#]/)[0];
+	d = d.replace(/:\d+$/, "").replace(/^\.+|\.+$/g, "");
+	return d;
+}
 
 /**
- * Returns true if the given URL belongs to a known ad or tracker domain.
+ * Updates the active custom blocked domain list used by isAdOrTrackerUrl.
  */
-export function isAdOrTrackerUrl(url) {
+export function setCustomBlockDomains(list) {
+	if (!Array.isArray(list)) {
+		customBlockDomains = [];
+		return customBlockDomains;
+	}
+	const seen = new Set();
+	const out = [];
+	for (const item of list) {
+		const cleaned = cleanDomainEntry(item);
+		if (cleaned && !seen.has(cleaned)) {
+			seen.add(cleaned);
+			out.push(cleaned);
+		}
+	}
+	customBlockDomains = out;
+	return customBlockDomains;
+}
+
+/**
+ * Returns the currently configured custom blocked domains.
+ */
+export function getCustomBlockDomains() {
+	return customBlockDomains;
+}
+
+/**
+ * Returns true if the given URL belongs to a known ad, tracker, or custom blocked domain.
+ */
+export function isAdOrTrackerUrl(url, extraDomains) {
 	if (!url || typeof url !== "string") return false;
 	try {
 		const parsed = new URL(url);
 		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
 		const host = parsed.hostname.toLowerCase();
-		return AD_TRACKER_HOSTS.some((blocked) => host === blocked || host.endsWith("." + blocked));
+		const matches = (blocked) => host === blocked || host.endsWith("." + blocked);
+		if (AD_TRACKER_HOSTS.some(matches)) return true;
+		if (customBlockDomains.some(matches)) return true;
+		if (Array.isArray(extraDomains) && extraDomains.length > 0) {
+			return extraDomains.some((raw) => {
+				const d = cleanDomainEntry(raw);
+				return d ? matches(d) : false;
+			});
+		}
+		return false;
 	} catch {
 		return false;
 	}

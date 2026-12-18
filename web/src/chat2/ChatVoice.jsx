@@ -47,6 +47,12 @@ export function useChatVoice({ me, friends = [], dms = [] }) {
 	const [remoteAudioStreams, setRemoteAudioStreams] = useState({}); // { peerId: MediaStream }
 	const [remoteScreenStreams, setRemoteScreenStreams] = useState({}); // { peerId: MediaStream }
 	const [voiceError, setVoiceError] = useState("");
+	const [micDevices, setMicDevices] = useState([]);
+	const [selectedMicId, setSelectedMicId] = useState("");
+	const [noiseSuppression, setNoiseSuppression] = useState(true);
+	const [pttEnabled, setPttEnabled] = useState(false);
+	const [pttActive, setPttActive] = useState(false);
+	const [peerVolumes, setPeerVolumes] = useState({}); // { peerId: 0..200 }
 
 	// 1-on-1 DM Call state: { status: 'idle'|'outgoing'|'incoming'|'active', peerId, peerUser, callId, startedAt }
 	const [dmCall, setDmCall] = useState({ status: "idle", peerId: null, peerUser: null, callId: null, startedAt: null });
@@ -54,18 +60,28 @@ export function useChatVoice({ me, friends = [], dms = [] }) {
 	const peersRef = useRef(new Map()); // peerId -> RTCPeerConnection
 	const pendingIceRef = useRef(new Map()); // peerId -> RTCIceCandidateInit[]
 	const localAudioRef = useRef(null);
+	const rawMicStreamRef = useRef(null);
+	const micAudioCtxRef = useRef(null);
 	const localScreenRef = useRef(null);
 	const activeRoomRef = useRef(activeRoomId);
 	const mutedRef = useRef(muted);
 	const screenSharingRef = useRef(screenSharing);
 	const dmCallRef = useRef(dmCall);
 	const meRef = useRef(me);
+	const selectedMicIdRef = useRef(selectedMicId);
+	const noiseSuppressionRef = useRef(noiseSuppression);
+	const pttEnabledRef = useRef(pttEnabled);
+	const pttActiveRef = useRef(pttActive);
 
 	useEffect(() => { activeRoomRef.current = activeRoomId; }, [activeRoomId]);
 	useEffect(() => { mutedRef.current = muted; }, [muted]);
 	useEffect(() => { screenSharingRef.current = screenSharing; }, [screenSharing]);
 	useEffect(() => { dmCallRef.current = dmCall; }, [dmCall]);
 	useEffect(() => { meRef.current = me; }, [me]);
+	useEffect(() => { selectedMicIdRef.current = selectedMicId; }, [selectedMicId]);
+	useEffect(() => { noiseSuppressionRef.current = noiseSuppression; }, [noiseSuppression]);
+	useEffect(() => { pttEnabledRef.current = pttEnabled; }, [pttEnabled]);
+	useEffect(() => { pttActiveRef.current = pttActive; }, [pttActive]);
 
 	const resolveUser = useCallback((userId, fallbackUser) => {
 		if (fallbackUser && (fallbackUser.displayName || fallbackUser.name)) return fallbackUser;
@@ -83,6 +99,16 @@ export function useChatVoice({ me, friends = [], dms = [] }) {
 				try { t.stop(); } catch {}
 			});
 			localAudioRef.current = null;
+		}
+		if (rawMicStreamRef.current) {
+			rawMicStreamRef.current.getTracks().forEach((t) => {
+				try { t.stop(); } catch {}
+			});
+			rawMicStreamRef.current = null;
+		}
+		if (micAudioCtxRef.current) {
+			try { micAudioCtxRef.current.close(); } catch {}
+			micAudioCtxRef.current = null;
 		}
 	}, []);
 
@@ -127,21 +153,213 @@ export function useChatVoice({ me, friends = [], dms = [] }) {
 		setRemoteScreenStreams({});
 	}, [closePeer]);
 
+	const refreshMicDevices = useCallback(async () => {
+		try {
+			if (!navigator.mediaDevices?.enumerateDevices) return;
+			const devs = await navigator.mediaDevices.enumerateDevices();
+			const inputs = devs.filter((d) => d.kind === "audioinput");
+			setMicDevices(inputs);
+			if (!selectedMicIdRef.current && inputs.length > 0 && inputs[0].deviceId) {
+				setSelectedMicId(inputs[0].deviceId);
+			}
+		} catch {}
+	}, []);
+
+	useEffect(() => {
+		refreshMicDevices();
+		const md = navigator.mediaDevices;
+		if (md?.addEventListener) {
+			md.addEventListener("devicechange", refreshMicDevices);
+			return () => md.removeEventListener("devicechange", refreshMicDevices);
+		}
+	}, [refreshMicDevices]);
+
+	const buildProcessedMicStream = useCallback(async (micIdOverride, nsOverride) => {
+		const micId = micIdOverride !== undefined ? micIdOverride : selectedMicIdRef.current;
+		const useNs = nsOverride !== undefined ? nsOverride : noiseSuppressionRef.current;
+		const rawStream = await navigator.mediaDevices.getUserMedia({
+			audio: {
+				...(micId ? { deviceId: { exact: micId } } : {}),
+				echoCancellation: true,
+				noiseSuppression: useNs,
+				autoGainControl: true,
+			},
+		});
+		rawMicStreamRef.current = rawStream;
+		refreshMicDevices();
+
+		const AudioCtx = window.AudioContext || window.webkitAudioContext;
+		let outputStream = rawStream;
+		if (useNs && AudioCtx) {
+			try {
+				const ctx = new AudioCtx();
+				if (ctx.state === "suspended") {
+					ctx.resume().catch(() => {});
+				}
+				const source = ctx.createMediaStreamSource(rawStream);
+				const highpass = ctx.createBiquadFilter();
+				highpass.type = "highpass";
+				highpass.frequency.value = 100;
+
+				const compressor = ctx.createDynamicsCompressor();
+				compressor.threshold.value = -30;
+				compressor.knee.value = 20;
+				compressor.ratio.value = 6;
+				compressor.attack.value = 0.003;
+				compressor.release.value = 0.25;
+
+				const dest = ctx.createMediaStreamDestination();
+				source.connect(highpass);
+				highpass.connect(compressor);
+				compressor.connect(dest);
+
+				micAudioCtxRef.current = ctx;
+				outputStream = dest.stream;
+			} catch {
+				outputStream = rawStream;
+			}
+		}
+
+		const shouldTransmit = pttEnabledRef.current ? pttActiveRef.current : !mutedRef.current;
+		outputStream.getAudioTracks().forEach((t) => {
+			t.enabled = shouldTransmit;
+		});
+		localAudioRef.current = outputStream;
+		return outputStream;
+	}, [refreshMicDevices]);
+
 	const ensureLocalAudio = useCallback(async () => {
 		if (localAudioRef.current) return localAudioRef.current;
 		try {
-			const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-			stream.getAudioTracks().forEach((t) => {
-				t.enabled = !mutedRef.current;
-			});
-			localAudioRef.current = stream;
-			return stream;
+			return await buildProcessedMicStream();
 		} catch (err) {
 			setVoiceError("Microphone unavailable: " + (err?.message || "Permission denied"));
 			setMuted(true);
 			return null;
 		}
+	}, [buildProcessedMicStream]);
+
+	const replaceLocalAudioTrack = useCallback(async (micIdOverride, nsOverride) => {
+		if (!localAudioRef.current) return;
+		stopLocalAudio();
+		try {
+			const newStream = await buildProcessedMicStream(micIdOverride, nsOverride);
+			const [newTrack] = newStream.getAudioTracks();
+			if (newTrack) {
+				for (const pc of peersRef.current.values()) {
+					const sender = pc.getSenders().find((s) => s.track?.kind === "audio");
+					if (sender) {
+						try { await sender.replaceTrack(newTrack); } catch {}
+					}
+				}
+			}
+		} catch (err) {
+			setVoiceError("Failed to switch microphone: " + (err?.message || "Unavailable"));
+		}
+	}, [buildProcessedMicStream, stopLocalAudio]);
+
+	const selectMic = useCallback(async (deviceId) => {
+		setSelectedMicId(deviceId);
+		selectedMicIdRef.current = deviceId;
+		if (localAudioRef.current) {
+			await replaceLocalAudioTrack(deviceId, noiseSuppressionRef.current);
+		}
+	}, [replaceLocalAudioTrack]);
+
+	const toggleNoiseSuppression = useCallback(async () => {
+		const next = !noiseSuppressionRef.current;
+		setNoiseSuppression(next);
+		noiseSuppressionRef.current = next;
+		if (localAudioRef.current) {
+			await replaceLocalAudioTrack(selectedMicIdRef.current, next);
+		}
+	}, [replaceLocalAudioTrack]);
+
+	const setPeerVolume = useCallback((peerId, vol) => {
+		const clamped = Math.max(0, Math.min(200, Number(vol) || 0));
+		setPeerVolumes((prev) => ({ ...prev, [peerId]: clamped }));
 	}, []);
+
+	const sendVoiceMuteUpdate = useCallback((isMuted) => {
+		if (activeRoomRef.current) {
+			chatRealtime.send({
+				type: "voice-update",
+				roomId: activeRoomRef.current,
+				muted: isMuted,
+				screenSharing: screenSharingRef.current,
+			});
+		} else if (dmCallRef.current.status === "active" && dmCallRef.current.peerId) {
+			chatRealtime.send({
+				type: "voice-update",
+				toUserId: dmCallRef.current.peerId,
+				muted: isMuted,
+				screenSharing: screenSharingRef.current,
+			});
+		}
+	}, []);
+
+	const togglePtt = useCallback(() => {
+		const next = !pttEnabledRef.current;
+		setPttEnabled(next);
+		pttEnabledRef.current = next;
+		setPttActive(false);
+		pttActiveRef.current = false;
+		const effectiveMuted = next ? true : mutedRef.current;
+		if (localAudioRef.current) {
+			localAudioRef.current.getAudioTracks().forEach((t) => {
+				t.enabled = !effectiveMuted;
+			});
+		}
+		sendVoiceMuteUpdate(effectiveMuted);
+	}, [sendVoiceMuteUpdate]);
+
+	// Push-to-Talk keyboard listener (hold Space or V to transmit when enabled)
+	useEffect(() => {
+		if (!pttEnabled) return;
+		const isVoiceActive = () => Boolean(activeRoomRef.current) || dmCallRef.current.status === "active";
+		const isEditable = (el) => {
+			if (!el) return false;
+			const tag = el.tagName;
+			return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+		};
+
+		const onKeyDown = (e) => {
+			if (e.code !== "Space" && e.code !== "KeyV") return;
+			if (!isVoiceActive() || isEditable(document.activeElement)) return;
+			e.preventDefault();
+			if (pttActiveRef.current) return;
+			setPttActive(true);
+			pttActiveRef.current = true;
+			if (localAudioRef.current) {
+				localAudioRef.current.getAudioTracks().forEach((t) => { t.enabled = true; });
+			}
+			sendVoiceMuteUpdate(false);
+		};
+
+		const releasePtt = () => {
+			if (!pttActiveRef.current) return;
+			setPttActive(false);
+			pttActiveRef.current = false;
+			if (localAudioRef.current) {
+				localAudioRef.current.getAudioTracks().forEach((t) => { t.enabled = false; });
+			}
+			sendVoiceMuteUpdate(true);
+		};
+
+		const onKeyUp = (e) => {
+			if (e.code !== "Space" && e.code !== "KeyV") return;
+			releasePtt();
+		};
+
+		window.addEventListener("keydown", onKeyDown);
+		window.addEventListener("keyup", onKeyUp);
+		window.addEventListener("blur", releasePtt);
+		return () => {
+			window.removeEventListener("keydown", onKeyDown);
+			window.removeEventListener("keyup", onKeyUp);
+			window.removeEventListener("blur", releasePtt);
+		};
+	}, [pttEnabled, sendVoiceMuteUpdate]);
 
 	const sendSignal = useCallback((toUserId, signal) => {
 		chatRealtime.send({
@@ -596,6 +814,16 @@ export function useChatVoice({ me, friends = [], dms = [] }) {
 		remoteAudioStreams,
 		remoteScreenStreams,
 		voiceError,
+		micDevices,
+		selectedMicId,
+		noiseSuppression,
+		pttEnabled,
+		pttActive,
+		peerVolumes,
+		selectMic,
+		toggleNoiseSuppression,
+		togglePtt,
+		setPeerVolume,
 		clearVoiceError: () => setVoiceError(""),
 		dmCall,
 		joinVoiceRoom,
@@ -616,6 +844,7 @@ export function VoiceMediaRenderer({
 	remoteAudioStreams,
 	remoteScreenStreams,
 	localScreenStream,
+	peerVolumes = {},
 	onStopScreenShare,
 }) {
 	const screenEntries = Object.entries(remoteScreenStreams || {});
@@ -626,7 +855,7 @@ export function VoiceMediaRenderer({
 			{/* Hidden remote audio playback */}
 			<div style={{ display: "none" }} aria-hidden="true">
 				{Object.entries(remoteAudioStreams || {}).map(([peerId, stream]) => (
-					<RemoteAudio key={peerId} stream={stream} />
+					<RemoteAudio key={peerId} stream={stream} volume={peerVolumes[peerId] ?? 100} />
 				))}
 			</div>
 
@@ -658,13 +887,51 @@ export function VoiceMediaRenderer({
 	);
 }
 
-function RemoteAudio({ stream }) {
+function RemoteAudio({ stream, volume = 100 }) {
 	const ref = useRef(null);
+	const gainRef = useRef(null);
+	const ctxRef = useRef(null);
+
 	useEffect(() => {
-		if (ref.current && stream) {
+		if (!stream) return;
+		const AudioCtx = window.AudioContext || window.webkitAudioContext;
+		if (AudioCtx) {
+			try {
+				const ctx = new AudioCtx();
+				if (ctx.state === "suspended") ctx.resume().catch(() => {});
+				const src = ctx.createMediaStreamSource(stream);
+				const gain = ctx.createGain();
+				gain.gain.value = Math.max(0, Math.min(2, volume / 100));
+				src.connect(gain);
+				gain.connect(ctx.destination);
+				ctxRef.current = ctx;
+				gainRef.current = gain;
+				if (ref.current) {
+					ref.current.srcObject = stream;
+					ref.current.muted = true;
+				}
+				return () => {
+					gainRef.current = null;
+					try { ctx.close(); } catch {}
+					ctxRef.current = null;
+				};
+			} catch {}
+		}
+		if (ref.current) {
 			ref.current.srcObject = stream;
+			ref.current.muted = false;
+			ref.current.volume = Math.max(0, Math.min(1, volume / 100));
 		}
 	}, [stream]);
+
+	useEffect(() => {
+		if (gainRef.current) {
+			gainRef.current.gain.value = Math.max(0, Math.min(2, volume / 100));
+		} else if (ref.current) {
+			ref.current.volume = Math.max(0, Math.min(1, volume / 100));
+		}
+	}, [volume]);
+
 	return <audio ref={ref} autoPlay playsInline />;
 }
 
@@ -686,10 +953,19 @@ export function VoiceConnectedBar({
 	dmCall,
 	muted,
 	screenSharing,
+	micDevices = [],
+	selectedMicId = "",
+	noiseSuppression = true,
+	pttEnabled = false,
+	pttActive = false,
+	onSelectMic,
+	onToggleNoiseSuppression,
+	onTogglePtt,
 	onToggleMute,
 	onToggleScreenShare,
 	onDisconnect,
 }) {
+	const [showSettings, setShowSettings] = useState(false);
 	const isRoom = Boolean(activeRoomId);
 	const isDm = dmCall?.status === "active" || dmCall?.status === "outgoing";
 	if (!isRoom && !isDm) return null;
@@ -700,40 +976,105 @@ export function VoiceConnectedBar({
 		: `${dmCall.peerUser?.displayName || dmCall.peerUser?.name || "DM Call"}`;
 
 	return (
-		<div className="c2-voice-bar">
-			<div className="c2-voice-bar-info">
-				<div className="c2-voice-bar-status">
-					<span className="c2-voice-signal-dot" />
-					<span>{dmCall?.status === "outgoing" ? "Calling…" : "Voice Connected"}</span>
+		<div className="c2-voice-bar-wrap" style={{ position: "relative" }}>
+			{showSettings && (
+				<div className="c2-voice-settings-popover">
+					<div className="c2-voice-settings-title">
+						<span>Voice Settings</span>
+						<button type="button" onClick={() => setShowSettings(false)} title="Close">
+							<Icon name="close" size={14} />
+						</button>
+					</div>
+					<div className="c2-voice-setting-row">
+						<label>Microphone</label>
+						<select
+							className="c2-form-input"
+							value={selectedMicId}
+							onChange={(e) => onSelectMic?.(e.target.value)}
+						>
+							{micDevices.length === 0 && <option value="">Default Microphone</option>}
+							{micDevices.map((d, i) => (
+								<option key={d.deviceId || i} value={d.deviceId}>
+									{d.label || `Microphone ${i + 1}`}
+								</option>
+							))}
+						</select>
+					</div>
+					<label className="c2-voice-setting-check">
+						<input
+							type="checkbox"
+							checked={noiseSuppression}
+							onChange={() => onToggleNoiseSuppression?.()}
+						/>
+						<span>Noise Gate (100Hz) &amp; Compressor</span>
+					</label>
+					<label className="c2-voice-setting-check">
+						<input
+							type="checkbox"
+							checked={pttEnabled}
+							onChange={() => onTogglePtt?.()}
+						/>
+						<span>Push-to-Talk (Hold Space or V)</span>
+					</label>
 				</div>
-				<div className="c2-voice-bar-sub">{label}</div>
-			</div>
-			<div className="c2-voice-bar-actions">
-				<button
-					className={`c2-voice-ctrl-btn${muted ? " active-danger" : ""}`}
-					onClick={onToggleMute}
-					title={muted ? "Unmute Mic" : "Mute Mic"}
-				>
-					<Icon name={muted ? "mute" : "mic"} size={16} />
-				</button>
-				<button
-					className={`c2-voice-ctrl-btn${screenSharing ? " active-green" : ""}`}
-					onClick={onToggleScreenShare}
-					title={screenSharing ? "Stop Screen Share" : "Share Screen"}
-				>
-					<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-						<path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"/>
-					</svg>
-				</button>
-				<button
-					className="c2-voice-ctrl-btn danger"
-					onClick={onDisconnect}
-					title="Disconnect"
-				>
-					<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-						<path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.956.956 0 0 1-.29-.7c0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/>
-					</svg>
-				</button>
+			)}
+			<div className="c2-voice-bar">
+				<div className="c2-voice-bar-info">
+					<div className="c2-voice-bar-status">
+						<span className={`c2-voice-signal-dot${pttEnabled && pttActive ? " ptt-tx" : ""}`} />
+						<span>
+							{dmCall?.status === "outgoing"
+								? "Calling…"
+								: pttEnabled
+								? (pttActive ? "PTT: Transmitting" : "PTT: Hold Space / V")
+								: "Voice Connected"}
+						</span>
+					</div>
+					<div className="c2-voice-bar-sub">{label}</div>
+				</div>
+				<div className="c2-voice-bar-actions">
+					<button
+						className={`c2-voice-ctrl-btn${pttEnabled ? (pttActive ? " active-green" : " active-ptt") : ""}`}
+						onClick={onTogglePtt}
+						title={pttEnabled ? "Push-to-Talk Enabled (Hold Space/V)" : "Enable Push-to-Talk"}
+					>
+						PTT
+					</button>
+					<button
+						className={`c2-voice-ctrl-btn${showSettings ? " active-green" : ""}`}
+						onClick={() => setShowSettings((v) => !v)}
+						title="Voice Settings (Mic & Noise Gate)"
+					>
+						<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+							<path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+						</svg>
+					</button>
+					<button
+						className={`c2-voice-ctrl-btn${muted ? " active-danger" : ""}`}
+						onClick={onToggleMute}
+						title={muted ? "Unmute Mic" : "Mute Mic"}
+					>
+						<Icon name={muted ? "mute" : "mic"} size={16} />
+					</button>
+					<button
+						className={`c2-voice-ctrl-btn${screenSharing ? " active-green" : ""}`}
+						onClick={onToggleScreenShare}
+						title={screenSharing ? "Stop Screen Share" : "Share Screen"}
+					>
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+							<path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"/>
+						</svg>
+					</button>
+					<button
+						className="c2-voice-ctrl-btn danger"
+						onClick={onDisconnect}
+						title="Disconnect"
+					>
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+							<path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.956.956 0 0 1-.29-.7c0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/>
+						</svg>
+					</button>
+				</div>
 			</div>
 		</div>
 	);

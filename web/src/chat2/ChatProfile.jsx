@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { api } from "../lib/api.js";
 import { Icon } from "../components/Icons.jsx";
 
@@ -45,6 +45,49 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 	const [error, setError] = useState("");
 	const [success, setSuccess] = useState(false);
 	const avatarInputRef = useRef(null);
+
+	// Privacy & Blocked Users state
+	const [dmPolicy, setDmPolicy] = useState("everyone");
+	const [friendPolicy, setFriendPolicy] = useState("everyone");
+	const [blockedUsers, setBlockedUsers] = useState([]);
+	const [savingPrivacy, setSavingPrivacy] = useState(false);
+	const [privacySuccess, setPrivacySuccess] = useState(false);
+
+	useEffect(() => {
+		api("GET", `${BASE}/privacy`)
+			.then((data) => {
+				const p = data?.privacy || data || {};
+				if (p.dmPolicy) setDmPolicy(p.dmPolicy);
+				if (p.friendPolicy) setFriendPolicy(p.friendPolicy);
+				if (Array.isArray(p.blockedUsers)) setBlockedUsers(p.blockedUsers);
+				else if (Array.isArray(data?.blocked)) setBlockedUsers(data.blocked);
+			})
+			.catch(() => {});
+	}, []);
+
+	const handleSavePrivacy = async () => {
+		setSavingPrivacy(true);
+		setError("");
+		setPrivacySuccess(false);
+		try {
+			await api("PUT", `${BASE}/privacy`, { dmPolicy, friendPolicy });
+			setPrivacySuccess(true);
+			setTimeout(() => setPrivacySuccess(false), 2500);
+		} catch (e) {
+			setError(e.message);
+		} finally {
+			setSavingPrivacy(false);
+		}
+	};
+
+	const handleUnblock = async (userId) => {
+		try {
+			await api("DELETE", `${BASE}/blocks/${encodeURIComponent(userId)}`);
+			setBlockedUsers((prev) => prev.filter((u) => (u.id || u.userId || u) !== userId));
+		} catch (e) {
+			setError(e.message);
+		}
+	};
 
 	const handleAvatarChange = async (e) => {
 		const file = e.target.files?.[0];
@@ -266,6 +309,74 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 				<button className="c2-btn-secondary" onClick={onClose}>
 					Cancel
 				</button>
+			</div>
+
+			{/* Privacy & Blocked Users */}
+			<div className="c2-privacy-section">
+				<h3 className="c2-privacy-heading">Privacy &amp; Blocked Users</h3>
+				<div className="c2-privacy-grid">
+					<div>
+						<div className="c2-form-label">Who can send me DMs</div>
+						<select
+							className="c2-form-input"
+							value={dmPolicy}
+							onChange={(e) => setDmPolicy(e.target.value)}
+						>
+							<option value="everyone">Everyone</option>
+							<option value="friends">Friends only</option>
+							<option value="none">No one</option>
+						</select>
+					</div>
+					<div>
+						<div className="c2-form-label">Who can send friend requests</div>
+						<select
+							className="c2-form-input"
+							value={friendPolicy}
+							onChange={(e) => setFriendPolicy(e.target.value)}
+						>
+							<option value="everyone">Everyone</option>
+							<option value="none">No one</option>
+						</select>
+					</div>
+				</div>
+				{privacySuccess && <div className="c2-banner info">Privacy settings saved!</div>}
+				<div>
+					<button
+						type="button"
+						className="c2-btn-secondary"
+						onClick={handleSavePrivacy}
+						disabled={savingPrivacy}
+					>
+						{savingPrivacy ? "Saving…" : "Save Privacy Settings"}
+					</button>
+				</div>
+
+				<div>
+					<div className="c2-form-label">Blocked Users ({blockedUsers.length})</div>
+					{blockedUsers.length === 0 ? (
+						<div style={{ color: "#949ba4", fontSize: 12 }}>You haven&apos;t blocked anyone.</div>
+					) : (
+						<div className="c2-blocked-list">
+							{blockedUsers.map((u) => {
+								const uid = typeof u === "string" ? u : (u.id || u.userId);
+								const label = typeof u === "string" ? u : (u.displayName || u.name || uid);
+								return (
+									<div key={uid} className="c2-blocked-row">
+										<span className="c2-blocked-name">{label}</span>
+										<button
+											type="button"
+											className="c2-btn-secondary"
+											style={{ padding: "3px 10px", fontSize: 12 }}
+											onClick={() => handleUnblock(uid)}
+										>
+											Unblock
+										</button>
+									</div>
+								);
+							})}
+						</div>
+					)}
+				</div>
 			</div>
 		</div>
 	);

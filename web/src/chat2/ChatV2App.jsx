@@ -9,6 +9,7 @@ import ChatMembers from "./ChatMembers.jsx";
 import ChatSearch from "./ChatSearch.jsx";
 import ChatProfile, { statusColorOf } from "./ChatProfile.jsx";
 import ChatModerate from "./ChatModerate.jsx";
+import ChatWhiteboard from "./ChatWhiteboard.jsx";
 import { useChatVoice, VoiceMediaRenderer, DmCallBanner } from "./ChatVoice.jsx";
 import "./chat2.css";
 
@@ -65,7 +66,7 @@ const BADGE_META = {
 	"Early Migrator": { label: "Early Migrator", color: "#faa61a", icon: "★" },
 };
 
-function ProfilePopoverCard({ user, online, isSelf, position, onClose, onMessage, onCall, onEditProfile }) {
+function ProfilePopoverCard({ user, online, isSelf, isBlocked, position, onClose, onMessage, onCall, onEditProfile, onToggleBlock }) {
 	const cardRef = useRef(null);
 
 	useEffect(() => {
@@ -177,6 +178,13 @@ function ProfilePopoverCard({ user, online, isSelf, position, onClose, onMessage
 							</button>
 							<button type="button" className="c2-btn-success" style={{ flex: 1 }} onClick={() => onCall(user)}>
 								Voice Call
+							</button>
+							<button
+								type="button"
+								className={isBlocked ? "c2-btn-secondary" : "c2-btn-danger"}
+								onClick={() => onToggleBlock?.(user, isBlocked)}
+							>
+								{isBlocked ? "Unblock" : "Block"}
 							</button>
 						</>
 					)}
@@ -621,6 +629,13 @@ export default function ChatV2App({ windowId, props }) {
 	const [showProfile, setShowProfile] = useState(false);
 	const [showModerate, setShowModerate] = useState(false);
 	const [showMembers, setShowMembers] = useState(true);
+	const [serverMembers, setServerMembers] = useState([]);
+	const [showWhiteboard, setShowWhiteboard] = useState(false);
+	const [showScheduled, setShowScheduled] = useState(false);
+	const [scheduledList, setScheduledList] = useState([]);
+	const [reminderToast, setReminderToast] = useState(null);
+	const [roles, setRoles] = useState([]);
+	const [blockedIds, setBlockedIds] = useState(new Set());
 	const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 	const [showFriends, setShowFriends] = useState(false);
 	const [showCreateChannel, setShowCreateChannel] = useState(false);
@@ -668,18 +683,25 @@ export default function ChatV2App({ windowId, props }) {
 
 	const loadData = useCallback(async () => {
 		try {
-			const [chData, dmData, friendData, meData] = await Promise.all([
+			const [chData, dmData, friendData, meData, rolesData, privacyData, memData] = await Promise.all([
 				api("GET", `${BASE}/channels`).catch(() => ({ channels: [] })),
 				api("GET", `${BASE}/dms`).catch(() => ({ dms: [] })),
 				api("GET", `${BASE}/friends`).catch(() => ({ friends: [], requests: { incoming: [], outgoing: [] } })),
 				api("GET", `${BASE}/users/me`).catch(() => api("GET", `${BASE}/me/profile`).catch(() => null)),
+				api("GET", `${BASE}/roles`).catch(() => ({ roles: [] })),
+				api("GET", `${BASE}/privacy`).catch(() => ({})),
+				api("GET", `${BASE}/members`).catch(() => ({ members: [] })),
 			]);
 			const nextChannels = chData.channels || [];
 			const nextDms = dmData.dms || [];
 			setChannels(nextChannels);
 			setDms(nextDms);
 			setFriends(friendData.friends || []);
+			setServerMembers(memData?.members || []);
 			setFriendRequests(friendData.requests || { incoming: [], outgoing: [] });
+			setRoles(Array.isArray(rolesData) ? rolesData : (rolesData?.roles || []));
+			const bList = privacyData?.privacy?.blockedUsers || privacyData?.blockedUsers || privacyData?.blocked || [];
+			setBlockedIds(new Set(bList.map((u) => (typeof u === "string" ? u : (u.id || u.userId))).filter(Boolean)));
 			if (meData?.user) setMe(meData.user);
 
 			if (!activeChannelIdRef.current && !activeDmUserIdRef.current && nextChannels.length) {
@@ -730,6 +752,10 @@ export default function ChatV2App({ windowId, props }) {
 				setChannels((prev) => prev.some((c) => c.id === event.channel.id) ? prev : [...prev, event.channel]);
 			} else if (type === "friend-update") {
 				loadData();
+			} else if (type === "reminder") {
+				const text = event.text || event.message?.text || event.reminder?.text || "Reminder!";
+				setReminderToast({ id: event.id || Date.now(), text });
+				showNotification("Reminder", text);
 			} else if (type === "typing" && event.userId) {
 				if (event.userId === curMe?.id) return;
 				const isChannel = Boolean(event.channelId);
@@ -1035,8 +1061,9 @@ export default function ChatV2App({ windowId, props }) {
 
 	const typingText = getTypingNames();
 
+	const rawMembers = serverMembers.length > 0 ? serverMembers : friends;
 	const membersData = showMembers && viewMode === "server" && activeChannel
-		? friends.map((f) => ({ ...f, online: onlineUsers.has(f.id) }))
+		? rawMembers.map((f) => ({ ...f, online: onlineUsers.has(f.id) || !!f.online }))
 		: [];
 
 	const showingFriendsMain = viewMode === "home" && showFriends && !activeDmUserId;
@@ -1106,6 +1133,16 @@ export default function ChatV2App({ windowId, props }) {
 				dmCall={voice.dmCall}
 				voiceMuted={voice.muted}
 				voiceScreenSharing={voice.screenSharing}
+				micDevices={voice.micDevices}
+				selectedMicId={voice.selectedMicId}
+				noiseSuppression={voice.noiseSuppression}
+				pttEnabled={voice.pttEnabled}
+				pttActive={voice.pttActive}
+				peerVolumes={voice.peerVolumes}
+				onSelectMic={voice.selectMic}
+				onToggleNoiseSuppression={voice.toggleNoiseSuppression}
+				onTogglePtt={voice.togglePtt}
+				onSetPeerVolume={voice.setPeerVolume}
 				onJoinVoice={voice.joinVoiceRoom}
 				onLeaveVoice={() => {
 					if (voice.activeRoomId) voice.leaveVoiceRoom();
@@ -1215,6 +1252,71 @@ export default function ChatV2App({ windowId, props }) {
 								🛡️
 							</button>
 						)}
+						{(activeChannelId || activeDmUserId) && !showingFriendsMain && (
+							<button
+								className={`c2-header-btn c2-header-pill-btn${showWhiteboard ? " active" : ""}`}
+								title="Toggle Collaborative Whiteboard"
+								onClick={() => setShowWhiteboard((v) => !v)}
+							>
+								<span>Whiteboard</span>
+							</button>
+						)}
+						<div style={{ position: "relative" }}>
+							<button
+								className={`c2-header-btn c2-header-pill-btn${showScheduled ? " active" : ""}`}
+								title="Scheduled Messages & Reminders"
+								onClick={() => {
+									const next = !showScheduled;
+									setShowScheduled(next);
+									if (next) {
+										api("GET", `${BASE}/scheduled`)
+											.then((d) => setScheduledList(Array.isArray(d) ? d : (d?.scheduled || d?.messages || [])))
+											.catch(() => {});
+									}
+								}}
+							>
+								<span>Scheduled</span>
+							</button>
+							{showScheduled && (
+								<div className="c2-scheduled-popover">
+									<div className="c2-scheduled-head">
+										<span>Scheduled Messages</span>
+										<button type="button" onClick={() => setShowScheduled(false)} title="Close">
+											<Icon name="close" size={14} />
+										</button>
+									</div>
+									{scheduledList.length === 0 ? (
+										<div className="c2-scheduled-empty">No scheduled messages or reminders.</div>
+									) : (
+										<div className="c2-scheduled-list">
+											{scheduledList.map((item) => (
+												<div key={item.id} className="c2-scheduled-item">
+													<div className="c2-scheduled-text">{item.text}</div>
+													<div className="c2-scheduled-meta">
+														<span>
+															{item.type === "reminder" ? "Reminder · " : ""}
+															{item.sendAt ? new Date(item.sendAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : ""}
+														</span>
+														<button
+															type="button"
+															className="c2-mod-btn danger"
+															onClick={async () => {
+																try {
+																	await api("DELETE", `${BASE}/scheduled/${encodeURIComponent(item.id)}`);
+																	setScheduledList((prev) => prev.filter((x) => x.id !== item.id));
+																} catch (e) { setError(e.message); }
+															}}
+														>
+															Cancel
+														</button>
+													</div>
+												</div>
+											))}
+										</div>
+									)}
+								</div>
+							)}
+						</div>
 						<button
 							className={`c2-header-btn${showSearch ? " active" : ""}`}
 							title="Search"
@@ -1264,10 +1366,22 @@ export default function ChatV2App({ windowId, props }) {
 					onToggleMute={voice.toggleMute}
 					onToggleScreenShare={voice.toggleScreenShare}
 				/>
+				{reminderToast && (
+					<div className="c2-banner info" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+						<span><strong>Reminder:</strong> {reminderToast.text}</span>
+						<button
+							style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", textDecoration: "underline" }}
+							onClick={() => setReminderToast(null)}
+						>
+							Dismiss
+						</button>
+					</div>
+				)}
 				<VoiceMediaRenderer
 					remoteAudioStreams={voice.remoteAudioStreams}
 					remoteScreenStreams={voice.remoteScreenStreams}
 					localScreenStream={voice.localScreenStream}
+					peerVolumes={voice.peerVolumes}
 					onStopScreenShare={voice.toggleScreenShare}
 				/>
 
@@ -1328,6 +1442,8 @@ export default function ChatV2App({ windowId, props }) {
 				{showModerate && (
 					<ChatModerate
 						myRole={me?.role}
+						channels={channels}
+						onRolesChanged={loadData}
 						onClose={() => setShowModerate(false)}
 					/>
 				)}
@@ -1352,7 +1468,15 @@ export default function ChatV2App({ windowId, props }) {
 				)}
 
 				{!showSearch && !showProfile && !showModerate && !showingFriendsMain && (
-					<div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
+					<div style={{ flex: 1, display: "flex", overflow: "hidden", flexDirection: "column" }}>
+						{showWhiteboard && (activeChannelId || activeDmUserId) && (
+							<ChatWhiteboard
+								roomId={activeChannelId ? `ch:${activeChannelId}` : `dm:${activeDmUserId}`}
+								onClose={() => setShowWhiteboard(false)}
+								wsEvents={wsEventsProxy}
+							/>
+						)}
+						<div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
 						<div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
 							<ChatMessages
 								channelId={activeChannelId}
@@ -1419,12 +1543,14 @@ export default function ChatV2App({ windowId, props }) {
 							<ChatMembers
 								members={membersData}
 								onlineUsers={onlineUsers}
+								roles={roles}
 								onSelectUser={(u) => {
 									const existing = dms.find((d) => d.with?.id === u.id);
 									selectDm(existing || { id: null, with: u, lastMessageAt: 0, unread: false, unreadCount: 0 });
 								}}
 							/>
 						)}
+						</div>
 					</div>
 				)}
 			</div>
@@ -1434,8 +1560,27 @@ export default function ChatV2App({ windowId, props }) {
 					user={profilePopover.user}
 					online={onlineUsers.has(profilePopover.user?.id) || profilePopover.user?.online}
 					isSelf={profilePopover.user?.id === me?.id}
+					isBlocked={blockedIds.has(profilePopover.user?.id)}
 					position={profilePopover.position}
 					onClose={() => setProfilePopover(null)}
+					onToggleBlock={async (u, currentlyBlocked) => {
+						if (!u?.id) return;
+						try {
+							if (currentlyBlocked) {
+								await api("DELETE", `${BASE}/blocks/${encodeURIComponent(u.id)}`);
+								setBlockedIds((prev) => {
+									const next = new Set(prev);
+									next.delete(u.id);
+									return next;
+								});
+							} else {
+								await api("POST", `${BASE}/blocks/${encodeURIComponent(u.id)}`);
+								setBlockedIds((prev) => new Set([...prev, u.id]));
+							}
+						} catch (e) {
+							setError(e.message);
+						}
+					}}
 					onEditProfile={() => {
 						setProfilePopover(null);
 						setShowProfile(true);

@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../icons/OsIcon.jsx";
+import { useWindows } from "../windows/WindowManager.jsx";
 import "./files.css";
 
 // ---- Helpers ----------------------------------------------------------------
@@ -16,6 +17,19 @@ function formatBytes(n) {
 function formatDate(ts) {
 	if (!ts) return "—";
 	return new Date(ts).toLocaleString();
+}
+
+function isReaderFile(item) {
+	if (!item || item.type === "folder") return false;
+	const name = (item.name || "").toLowerCase();
+	const mime = (item.mime || "").toLowerCase();
+	return (
+		name.endsWith(".md") ||
+		name.endsWith(".markdown") ||
+		name.endsWith(".pdf") ||
+		mime === "application/pdf" ||
+		mime === "text/markdown"
+	);
 }
 
 function fileIcon(item) {
@@ -325,6 +339,7 @@ function ContextMenu({ x, y, items, onClose }) {
 // ---- Main app ---------------------------------------------------------------
 
 export default function FilesApp({ windowId, props }) {
+	const { openApp } = useWindows();
 	const [folder, setFolder] = useState("root");
 	const [path, setPath] = useState([]); // array of { id, name }
 	const [items, setItems] = useState([]);
@@ -335,7 +350,9 @@ export default function FilesApp({ windowId, props }) {
 	const [sortDir, setSortDir] = useState("asc");
 	const [search, setSearch] = useState("");
 	const [showTrash, setShowTrash] = useState(false);
+	const [showShared, setShowShared] = useState(false);
 	const [trashItems, setTrashItems] = useState([]);
+	const [sharedItems, setSharedItems] = useState([]);
 	const [usage, setUsage] = useState(null);
 	const [dragging, setDragging] = useState(false);
 	const [uploading, setUploading] = useState(false);
@@ -348,9 +365,11 @@ export default function FilesApp({ windowId, props }) {
 	const [renameName, setRenameName] = useState("");
 	const [shareTarget, setShareTarget] = useState(null);
 	const [shareUsername, setShareUsername] = useState("");
+	const [shareStatus, setShareStatus] = useState("");
 	const [linkTarget, setLinkTarget] = useState(null);
 	const [linkUrl, setLinkUrl] = useState(null);
 	const [linkCopied, setLinkCopied] = useState(false);
+	const [linkLoading, setLinkLoading] = useState(false);
 	const [moveTarget, setMoveTarget] = useState(null);
 	const [moveFolder, setMoveFolder] = useState("root");
 	const [previewItem, setPreviewItem] = useState(null);
@@ -397,19 +416,36 @@ export default function FilesApp({ windowId, props }) {
 		}
 	}, []);
 
+	const loadSharedWithMe = useCallback(async () => {
+		setLoading(true);
+		setError(null);
+		try {
+			const data = await apiJson("/api/files/shared-with-me");
+			const arr = Array.isArray(data) ? data : (data.items ?? []);
+			setSharedItems(arr);
+		} catch (e) {
+			setError(e.message);
+		} finally {
+			setLoading(false);
+		}
+	}, []);
+
 	useEffect(() => {
 		if (showTrash) {
 			loadTrash();
+		} else if (showShared) {
+			loadSharedWithMe();
 		} else {
 			loadItems(folder);
 		}
 		loadUsage();
-	}, [folder, showTrash, loadItems, loadTrash, loadUsage]);
+	}, [folder, showTrash, showShared, loadItems, loadTrash, loadSharedWithMe, loadUsage]);
 
 	// ---- Navigation ----
 
 	function navigate(item) {
 		if (item.type !== "folder") return;
+		setShowShared(false);
 		setPath((p) => [...p, { id: item.id, name: item.name }]);
 		setFolder(item.id);
 		setSearch("");
@@ -546,17 +582,26 @@ export default function FilesApp({ windowId, props }) {
 		}
 	}
 
+	function openShareModal(item) {
+		setShareTarget(item);
+		setShareUsername("");
+		setShareStatus("");
+		setLinkUrl(null);
+		setLinkCopied(false);
+	}
+
 	async function doShare() {
 		if (!shareUsername.trim()) return;
 		setBusy(true);
 		setError(null);
+		setShareStatus("");
 		try {
 			await apiJson("/api/files/item/" + shareTarget.id + "/share", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ username: shareUsername.trim() }),
 			});
-			setShareTarget(null);
+			setShareStatus("Shared with " + shareUsername.trim());
 			setShareUsername("");
 		} catch (e) {
 			setError(e.message);
@@ -565,18 +610,30 @@ export default function FilesApp({ windowId, props }) {
 		}
 	}
 
-	async function doCreateLink(item) {
+	async function generateShareLink(item) {
 		setError(null);
-		setLinkTarget(item);
-		setLinkUrl(null);
+		setLinkLoading(true);
 		setLinkCopied(false);
 		try {
-			const data = await apiJson("/api/files/item/" + item.id + "/link", { method: "POST" });
-			setLinkUrl(data.url);
+			let data;
+			try {
+				data = await apiJson("/api/files/item/" + item.id + "/share-link", { method: "POST" });
+			} catch {
+				data = await apiJson("/api/files/item/" + item.id + "/link", { method: "POST" });
+			}
+			const rawUrl = data.url || data.shareUrl || (data.token ? `${window.location.origin}/share/${data.token}` : "");
+			setLinkUrl(rawUrl);
 		} catch (e) {
 			setError(e.message);
-			setLinkTarget(null);
+		} finally {
+			setLinkLoading(false);
 		}
+	}
+
+	async function doCreateLink(item) {
+		setLinkTarget(item);
+		setLinkUrl(null);
+		await generateShareLink(item);
 	}
 
 	function copyLink() {
@@ -625,6 +682,12 @@ export default function FilesApp({ windowId, props }) {
 				label: isFolder ? "Open" : "Open / Preview",
 				action: () => { isFolder ? navigate(item) : setPreviewItem(item); },
 			},
+			...(isReaderFile(item)
+				? [{
+					label: "Open in Reader",
+					action: () => openApp("reader", { itemId: item.id, fileName: item.name, mime: item.mime }),
+				}]
+				: []),
 			"sep",
 			{
 				label: "Rename",
@@ -636,8 +699,8 @@ export default function FilesApp({ windowId, props }) {
 			},
 			"sep",
 			{
-				label: "Share with user…",
-				action: () => { setShareTarget(item); setShareUsername(""); },
+				label: "Share…",
+				action: () => openShareModal(item),
 			},
 			{
 				label: "Create share link",
@@ -678,7 +741,7 @@ export default function FilesApp({ windowId, props }) {
 	// ---- Derived list ----
 
 	const displayItems = (() => {
-		let arr = showTrash ? trashItems : items;
+		let arr = showTrash ? trashItems : showShared ? sharedItems : items;
 		if (search.trim()) {
 			const q = search.trim().toLowerCase();
 			arr = arr.filter((i) => i.name.toLowerCase().includes(q));
@@ -714,21 +777,27 @@ export default function FilesApp({ windowId, props }) {
 				<div className="os-files-breadcrumb">
 					<button
 						className="os-files-crumb os-files-crumb-root"
-						onClick={() => { setShowTrash(false); navigateTo(-1); }}
+						onClick={() => { setShowTrash(false); setShowShared(false); navigateTo(-1); }}
 					>
 						Files
 					</button>
-					{path.map((seg, idx) => (
+					{!showShared && path.map((seg, idx) => (
 						<span key={seg.id} className="os-files-crumb-segment">
 							<span className="os-files-crumb-sep">/</span>
 							<button
 								className="os-files-crumb"
-								onClick={() => { setShowTrash(false); navigateTo(idx); }}
+								onClick={() => { setShowTrash(false); setShowShared(false); navigateTo(idx); }}
 							>
 								{seg.name}
 							</button>
 						</span>
 					))}
+					{showShared && (
+						<span className="os-files-crumb-segment">
+							<span className="os-files-crumb-sep">/</span>
+							<span className="os-files-crumb os-files-crumb-static">Shared with me</span>
+						</span>
+					)}
 					{showTrash && (
 						<span className="os-files-crumb-segment">
 							<span className="os-files-crumb-sep">/</span>
@@ -746,7 +815,7 @@ export default function FilesApp({ windowId, props }) {
 						onChange={(e) => setSearch(e.target.value)}
 						aria-label="Search files in this folder"
 					/>
-					{!showTrash && (
+					{!showTrash && !showShared && (
 						<>
 							<button
 								className="os-files-btn"
@@ -774,8 +843,15 @@ export default function FilesApp({ windowId, props }) {
 						</button>
 					)}
 					<button
+						className={"os-files-btn" + (showShared ? " os-files-btn-active" : "")}
+						onClick={() => { setShowTrash(false); setShowShared((v) => !v); }}
+						title={showShared ? "Back to files" : "Shared with me"}
+					>
+						Shared with me
+					</button>
+					<button
 						className={"os-files-btn" + (showTrash ? " os-files-btn-active" : "")}
-						onClick={() => setShowTrash((v) => !v)}
+						onClick={() => { setShowShared(false); setShowTrash((v) => !v); }}
 						title={showTrash ? "Back to files" : "Trash"}
 						aria-label={showTrash ? "Back to files" : "Trash"}
 					><Icon name="trash" size={18} /></button>
@@ -879,6 +955,8 @@ export default function FilesApp({ windowId, props }) {
 					<div className="os-files-empty">
 						{showTrash
 							? "Trash is empty."
+							: showShared
+							? "No files or folders have been shared with you yet."
 							: search
 							? "No files match your search."
 							: "This folder is empty. Upload a file or create a folder to get started."}
@@ -976,18 +1054,36 @@ export default function FilesApp({ windowId, props }) {
 											</>
 										) : (
 											<>
-												<button
-													className="os-files-btn os-files-btn-sm"
-													onClick={() => { setRenameTarget(item); setRenameName(item.name); }}
-												>
-													Rename
-												</button>
-												<button
-													className="os-files-btn os-files-btn-sm"
-													onClick={() => doTrash(item)}
-												>
-													Trash
-												</button>
+												{isReaderFile(item) && (
+													<button
+														className="os-files-btn os-files-btn-sm"
+														onClick={() => openApp("reader", { itemId: item.id, fileName: item.name, mime: item.mime })}
+													>
+														Open in Reader
+													</button>
+												)}
+												{!showShared && (
+													<>
+														<button
+															className="os-files-btn os-files-btn-sm"
+															onClick={() => openShareModal(item)}
+														>
+															Share
+														</button>
+														<button
+															className="os-files-btn os-files-btn-sm"
+															onClick={() => { setRenameTarget(item); setRenameName(item.name); }}
+														>
+															Rename
+														</button>
+														<button
+															className="os-files-btn os-files-btn-sm"
+															onClick={() => doTrash(item)}
+														>
+															Trash
+														</button>
+													</>
+												)}
 											</>
 										)}
 									</td>
@@ -1098,25 +1194,57 @@ export default function FilesApp({ windowId, props }) {
 				<Dialog title={"Share — " + shareTarget.name} onClose={() => setShareTarget(null)}>
 					<label className="os-files-label">
 						Share with username
-						<input
-							className="os-files-input"
-							type="text"
-							value={shareUsername}
-							onChange={(e) => setShareUsername(e.target.value)}
-							onKeyDown={(e) => { if (e.key === "Enter") doShare(); }}
-							autoFocus
-							maxLength={100}
-						/>
+						<div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+							<input
+								className="os-files-input"
+								type="text"
+								placeholder="Enter username…"
+								value={shareUsername}
+								onChange={(e) => setShareUsername(e.target.value)}
+								onKeyDown={(e) => { if (e.key === "Enter") doShare(); }}
+								autoFocus
+								maxLength={100}
+							/>
+							<button
+								className="os-files-btn os-files-btn-primary"
+								onClick={doShare}
+								disabled={busy || !shareUsername.trim()}
+							>
+								Share
+							</button>
+						</div>
 					</label>
+					{shareStatus && (
+						<p className="os-files-link-note" style={{ color: "#81c995", marginTop: 6 }}>{shareStatus}</p>
+					)}
+					<div style={{ borderTop: "1px solid var(--os-border, rgba(255,255,255,0.12))", margin: "14px 0", paddingTop: 12 }}>
+						<div className="os-files-label" style={{ marginBottom: 6 }}>Share link</div>
+						{!linkUrl ? (
+							<button
+								className="os-files-btn"
+								onClick={() => generateShareLink(shareTarget)}
+								disabled={linkLoading}
+							>
+								{linkLoading ? "Generating…" : "Create share link"}
+							</button>
+						) : (
+							<div className="os-files-link-row">
+								<input
+									className="os-files-input os-files-link-input"
+									type="text"
+									readOnly
+									value={linkUrl}
+									onFocus={(e) => e.target.select()}
+									aria-label="Share link"
+								/>
+								<button className="os-files-btn os-files-btn-primary" onClick={copyLink}>
+									{linkCopied ? "Copied!" : "Copy"}
+								</button>
+							</div>
+						)}
+					</div>
 					<div className="os-files-dialog-footer">
-						<button className="os-files-btn" onClick={() => setShareTarget(null)}>Cancel</button>
-						<button
-							className="os-files-btn os-files-btn-primary"
-							onClick={doShare}
-							disabled={busy || !shareUsername.trim()}
-						>
-							Share
-						</button>
+						<button className="os-files-btn" onClick={() => setShareTarget(null)}>Done</button>
 					</div>
 				</Dialog>
 			)}

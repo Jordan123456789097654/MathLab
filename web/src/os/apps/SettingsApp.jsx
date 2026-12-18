@@ -5,6 +5,7 @@ import { getPerfMode, setPerfMode } from "../perf.js";
 import { APPS } from "./registry.js";
 import { useWindows } from "../windows/WindowManager.jsx";
 import { WALLPAPER_NAMES } from "../shell/Desktop.jsx";
+import { SOUND_PACKS, SOUND_NAMES, getSoundSettings, saveSoundSettings, playSound } from "../sounds.js";
 import "./settingsApp.css";
 
 // ── storage helpers ───────────────────────────────────────────────
@@ -575,6 +576,11 @@ function SoundSection() {
 	const [soundOn,     setSoundOn]     = useState(() => readShell().soundOn !== false);
 	const [notifySound, setNotifySound] = useState(() => readShell().notifySound !== false);
 	const [volume,      setVolume]      = useState(() => readShell().volume ?? 80);
+	const [soundCfg,    setSoundCfg]    = useState(() => getSoundSettings());
+
+	function updateSoundCfg(patch) {
+		setSoundCfg(saveSoundSettings(patch));
+	}
 
 	function handleSoundOn(val) {
 		setSoundOn(val);
@@ -638,6 +644,99 @@ function SoundSection() {
 							checked={notifySound}
 							onChange={handleNotifySound}
 						/>
+					}
+				/>
+			</SettingsCard>
+
+			<SettingsCard title="Sound Pack &amp; Ringtones">
+				<SettingsRow
+					label="Mute synthesized sounds"
+					description="Silence notification chimes, DM pops, and call ringtones"
+					control={
+						<Toggle
+							id="sound-pack-muted"
+							checked={soundCfg.muted}
+							onChange={(val) => updateSoundCfg({ muted: val })}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="Sound pack"
+					description="Tone character for synthesized OS chimes"
+					control={
+						<select
+							className="os-sselect"
+							value={soundCfg.soundPack}
+							onChange={(e) => updateSoundCfg({ soundPack: e.target.value })}
+							aria-label="Sound pack"
+						>
+							{SOUND_PACKS.map((p) => (
+								<option key={p.id} value={p.id}>{p.label}</option>
+							))}
+						</select>
+					}
+				/>
+				<SettingsRow
+					label="Notification sound"
+					description="Played when a system or app notification arrives"
+					control={
+						<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+							<select
+								className="os-sselect"
+								value={soundCfg.notifSound}
+								onChange={(e) => updateSoundCfg({ notifSound: e.target.value })}
+								aria-label="Notification sound"
+							>
+								{SOUND_NAMES.map((s) => (
+									<option key={s.id} value={s.id}>{s.label}</option>
+								))}
+							</select>
+							<button type="button" className="os-sbtn" onClick={() => playSound(soundCfg.notifSound, { force: true })}>
+								Test
+							</button>
+						</div>
+					}
+				/>
+				<SettingsRow
+					label="Direct message sound"
+					description="Played when a new chat message arrives"
+					control={
+						<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+							<select
+								className="os-sselect"
+								value={soundCfg.dmSound}
+								onChange={(e) => updateSoundCfg({ dmSound: e.target.value })}
+								aria-label="Direct message sound"
+							>
+								{SOUND_NAMES.map((s) => (
+									<option key={s.id} value={s.id}>{s.label}</option>
+								))}
+							</select>
+							<button type="button" className="os-sbtn" onClick={() => playSound(soundCfg.dmSound, { force: true })}>
+								Test
+							</button>
+						</div>
+					}
+				/>
+				<SettingsRow
+					label="Call ringtone"
+					description="Played for incoming voice or video calls"
+					control={
+						<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+							<select
+								className="os-sselect"
+								value={soundCfg.callRingtone}
+								onChange={(e) => updateSoundCfg({ callRingtone: e.target.value })}
+								aria-label="Call ringtone"
+							>
+								{SOUND_NAMES.map((s) => (
+									<option key={s.id} value={s.id}>{s.label}</option>
+								))}
+							</select>
+							<button type="button" className="os-sbtn" onClick={() => playSound(soundCfg.callRingtone, { force: true })}>
+								Test
+							</button>
+						</div>
 					}
 				/>
 			</SettingsCard>

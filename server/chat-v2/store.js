@@ -26,6 +26,9 @@ export function data(getDb) {
 			bans: {},           // { [userId]: { until: number|null } } — null = permanent
 			readReceipts: {},   // { [dmId]: { [userId]: lastReadAt } }
 			automod: { customPhrases: [], customRegexes: [], spamThreshold: 3, burstLimit: 6, autoMuteMinutes: 5 },
+			customEmojis: [],
+			scheduledMessages: [],
+			roles: [],
 			lastPurgeWeek: null,
 		};
 	}
@@ -43,7 +46,14 @@ export function data(getDb) {
 	v2.bans           ??= {};
 	v2.readReceipts   ??= {};
 	v2.automod        ??= { customPhrases: [], customRegexes: [], spamThreshold: 3, burstLimit: 6, autoMuteMinutes: 5 };
+	v2.customEmojis      ??= [];
+	v2.scheduledMessages ??= [];
+	v2.roles             ??= [];
 	return v2;
+}
+
+export function ensureChatV2(db) {
+	return data(() => db);
 }
 
 export function newId() {
@@ -115,6 +125,9 @@ export function publicUser(db, name, onlineSet) {
 	if (role === "admin" || role === "moderator") badges.push("Staff");
 	if ((u.accountVersion || 0) >= 2) badges.push("Verified");
 	if (u.migratedAt) badges.push("Early Migrator");
+	const customRoles = Array.isArray(u.chatV2Roles)
+		? u.chatV2Roles.map((rid) => (v2.roles || []).find((r) => r.id === rid)).filter(Boolean)
+		: [];
 	return {
 		id: name,
 		name,
@@ -127,6 +140,7 @@ export function publicUser(db, name, onlineSet) {
 		pronouns: u.chatV2Pronouns || "",
 		avatarFileId: u.chatV2AvatarFileId || null,
 		role,
+		customRoles,
 		online: onlineSet ? onlineSet.has(name) : false,
 	};
 }
@@ -173,6 +187,7 @@ export function publicMessage(msg, v2Files, db, onlineSet, roleOverride) {
 		threadParentId: msg.threadParentId || null,
 		poll: msg.poll || null,
 		attachments,
+		embeds: Array.isArray(msg.embeds) ? msg.embeds : [],
 		reactions: msg.reactions || {},
 		pinned: !!msg.pinned,
 		editedAt: msg.editedAt || null,

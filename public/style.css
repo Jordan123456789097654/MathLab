@@ -3142,3 +3142,348 @@ a.button { text-decoration: none; display: inline-flex; align-items: center; }
 	background: var(--hover);
 	color: var(--text);
 }
+
+/* ---------- Browser Workspaces ---------- */
+
+.workspace-picker {
+	position: relative;
+	display: flex;
+	align-items: center;
+	align-self: center;
+	margin-right: 6px;
+	flex: none;
+}
+
+.workspace-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 26px;
+	padding: 0 10px;
+	border-radius: 999px;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	color: var(--text);
+	font-size: 12px;
+	font-weight: 500;
+	transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.workspace-pill:hover,
+.workspace-pill.open {
+	background: var(--hover);
+	border-color: var(--accent);
+}
+
+.workspace-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--accent);
+	flex: none;
+}
+
+.workspace-pill-name {
+	max-width: 100px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.workspace-caret {
+	font-size: 10px;
+	color: var(--muted);
+}
+
+.workspace-menu {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	min-width: 230px;
+	padding: 6px;
+	border-radius: 12px;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+	z-index: 120;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.workspace-menu-title {
+	padding: 4px 8px 6px;
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--muted);
+}
+
+.workspace-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	padding: 7px 10px;
+	border-radius: 8px;
+	color: var(--text);
+	font-size: 13px;
+	text-align: left;
+}
+
+.workspace-item:hover {
+	background: var(--hover);
+}
+
+.workspace-item.active {
+	background: rgba(138, 180, 248, 0.16);
+	color: var(--accent);
+	font-weight: 600;
+}
+
+.workspace-item-count {
+	font-size: 11px;
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: var(--toolbar);
+	color: var(--muted);
+}
+
+.workspace-create {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px solid var(--border);
+}
+
+.workspace-create input {
+	flex: 1;
+	min-width: 0;
+	height: 28px;
+	padding: 0 8px;
+	border-radius: 6px;
+	border: 1px solid var(--border);
+	background: var(--omnibox);
+	color: var(--text);
+	font-size: 12px;
+}
+
+.workspace-create input:focus {
+	outline: none;
+	border-color: var(--accent);
+}
+
+.workspace-create .button {
+	height: 28px;
+	padding: 0 10px;
+	font-size: 12px;
+}
+
+/* ---------- Settings Custom AdBlock Rules ---------- */
+
+.setting.setting-column {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 10px;
+}
+
+.setting-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.adblock-rules-input {
+	width: 100%;
+	padding: 8px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--border);
+	background: var(--omnibox);
+	color: var(--text);
+	font: 12px/1.5 var(--mono);
+	resize: vertical;
+	user-select: text;
+}
+
+.adblock-rules-input:focus {
+	outline: none;
+	border-color: var(--accent);
+}
+
+/* ---------- Screenshot & Annotation Modal ---------- */
+
+.annotator-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 200;
+	background: rgba(0, 0, 0, 0.68);
+	backdrop-filter: blur(4px);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 20px;
+}
+
+.annotator-modal {
+	width: min(1160px, 96vw);
+	max-height: 92vh;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	box-shadow: 0 20px 56px rgba(0, 0, 0, 0.55);
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.annotator-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 10px;
+	padding: 10px 14px;
+	background: var(--toolbar);
+	border-bottom: 1px solid var(--border);
+}
+
+.annotator-tools {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.annotator-tool-btn {
+	height: 30px;
+	padding: 0 10px;
+	border-radius: 6px;
+	border: 1px solid var(--border);
+	background: var(--surface);
+	color: var(--text);
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.annotator-tool-btn:hover:not(:disabled) {
+	background: var(--hover);
+}
+
+.annotator-tool-btn.active {
+	background: rgba(138, 180, 248, 0.2);
+	border-color: var(--accent);
+	color: var(--accent);
+}
+
+.annotator-tool-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.annotator-sep {
+	width: 1px;
+	height: 20px;
+	background: var(--border);
+	margin: 0 2px;
+}
+
+.annotator-colors {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.annotator-swatch {
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	border: 2px solid transparent;
+	padding: 0;
+}
+
+.annotator-swatch.active {
+	border-color: var(--text);
+	transform: scale(1.12);
+}
+
+.annotator-color-input {
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	cursor: pointer;
+}
+
+.annotator-size {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--muted);
+}
+
+.annotator-size input[type="range"] {
+	width: 72px;
+}
+
+.annotator-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.annotator-stage {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 16px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--frame);
+}
+
+.annotator-canvas-wrap {
+	position: relative;
+	display: inline-block;
+	max-width: 100%;
+}
+
+.annotator-canvas {
+	display: block;
+	max-width: 100%;
+	max-height: calc(92vh - 140px);
+	height: auto;
+	border-radius: 8px;
+	border: 1px solid var(--border);
+	cursor: crosshair;
+	touch-action: none;
+}
+
+.annotator-text-input {
+	position: absolute;
+	transform: translateY(-50%);
+	min-width: 180px;
+	padding: 4px 8px;
+	border-radius: 6px;
+	border: 1px solid var(--accent);
+	background: rgba(24, 25, 28, 0.92);
+	font-size: 14px;
+	font-weight: 600;
+	outline: none;
+	z-index: 10;
+}
+
+.annotator-status {
+	padding: 8px 14px;
+	border-top: 1px solid var(--border);
+	background: var(--toolbar);
+	color: var(--muted);
+	font-size: 12px;
+}

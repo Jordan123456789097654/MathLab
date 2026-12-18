@@ -53,12 +53,17 @@ export default function ChatComposer({
 	const [recording, setRecording] = useState(null);
 	const [recSeconds, setRecSeconds] = useState(0);
 	const [showEmoji, setShowEmoji] = useState(false);
+	const [emojiTab, setEmojiTab] = useState("standard"); // "standard" | "custom"
 	const [emojiSearch, setEmojiSearch] = useState("");
+	const [customEmojis, setCustomEmojis] = useState([]);
 	const [showPoll, setShowPoll] = useState(false);
 	const [pollQuestion, setPollQuestion] = useState("");
 	const [pollOptions, setPollOptions] = useState(["", ""]);
+	const [showSchedule, setShowSchedule] = useState(false);
+	const [scheduleAt, setScheduleAt] = useState("");
 	const [sending, setSending] = useState(false);
 	const [error, setError] = useState("");
+	const [notice, setNotice] = useState("");
 
 	const textareaRef = useRef(null);
 	const fileInputRef = useRef(null);
@@ -84,8 +89,26 @@ export default function ChatComposer({
 			setShowPoll(false);
 			setPollQuestion("");
 			setPollOptions(["", ""]);
+			setShowSchedule(false);
 		}
 	}, [roomKey]);
+
+	const loadCustomEmojis = useCallback(() => {
+		api("GET", `${BASE}/emojis`)
+			.then((data) => {
+				const list = Array.isArray(data) ? data : (data?.emojis || []);
+				setCustomEmojis(list.filter((item) => item && item.name));
+			})
+			.catch(() => {});
+	}, []);
+
+	useEffect(() => {
+		loadCustomEmojis();
+	}, [loadCustomEmojis]);
+
+	useEffect(() => {
+		if (showEmoji) loadCustomEmojis();
+	}, [showEmoji, loadCustomEmojis]);
 
 	useEffect(() => {
 		if (editingMsg) {
@@ -324,6 +347,7 @@ export default function ChatComposer({
 
 		setSending(true);
 		setError("");
+		setNotice("");
 
 		try {
 			if (editingMsg) {
@@ -332,6 +356,28 @@ export default function ChatComposer({
 				setText("");
 				onSent?.();
 			} else {
+				const remindMatch = trimmed.match(/^\/remind\s+(\d+(?:\.\d+)?)\s+(.+)$/is);
+				if (remindMatch && readyFiles.length === 0 && !validPoll) {
+					const mins = parseFloat(remindMatch[1]);
+					const remindText = remindMatch[2].trim();
+					if (!Number.isFinite(mins) || mins <= 0 || !remindText) {
+						setError("Usage: /remind <minutes> <text>");
+						return;
+					}
+					await api("POST", `${BASE}/scheduled`, {
+						...(channelId ? { channelId } : {}),
+						...(dmUserId ? { dmUserId } : {}),
+						text: remindText,
+						sendAt: Date.now() + Math.round(mins * 60000),
+						type: "reminder",
+					});
+					setText("");
+					if (roomKey) draftsRef.current[roomKey] = "";
+					setNotice(`Reminder set for ${mins} minute${mins === 1 ? "" : "s"}!`);
+					setTimeout(() => setNotice(""), 3000);
+					return;
+				}
+
 				const body = {
 					text: trimmed,
 					...(replyTo ? { replyTo: replyTo.id } : {}),
@@ -360,10 +406,76 @@ export default function ChatComposer({
 		}
 	};
 
+	const handleScheduleSend = async () => {
+		if (sending) return;
+		const trimmed = text.trim();
+		if (!trimmed) {
+			setError("Enter a message to schedule.");
+			return;
+		}
+		if (!scheduleAt) {
+			setError("Pick a date and time to schedule.");
+			return;
+		}
+		const ts = new Date(scheduleAt).getTime();
+		if (!Number.isFinite(ts) || ts <= Date.now()) {
+			setError("Scheduled time must be in the future.");
+			return;
+		}
+		setSending(true);
+		setError("");
+		setNotice("");
+		try {
+			await api("POST", `${BASE}/scheduled`, {
+				...(channelId ? { channelId } : {}),
+				...(dmUserId ? { dmUserId } : {}),
+				text: trimmed,
+				sendAt: ts,
+			});
+			setText("");
+			if (roomKey) draftsRef.current[roomKey] = "";
+			setShowSchedule(false);
+			setScheduleAt("");
+			setNotice(`Message scheduled for ${new Date(ts).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}`);
+			setTimeout(() => setNotice(""), 3500);
+		} catch (e) {
+			setError(e.message);
+		} finally {
+			setSending(false);
+		}
+	};
+
+	const sendSticker = async (item) => {
+		if (editingMsg) {
+			setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}:${item.name}:`);
+			setShowEmoji(false);
+			textareaRef.current?.focus();
+			return;
+		}
+		if (sending) return;
+		setSending(true);
+		setError("");
+		try {
+			const endpoint = dmUserId
+				? `${BASE}/dms/${dmUserId}/messages`
+				: `${BASE}/channels/${channelId}/messages`;
+			await api("POST", endpoint, { text: `:${item.name}:` });
+			setShowEmoji(false);
+			onSent?.();
+		} catch (e) {
+			setError(e.message);
+		} finally {
+			setSending(false);
+		}
+	};
+
 	const qEmoji = emojiSearch.trim().toLowerCase();
 	const filteredEmoji = qEmoji
 		? EMOJI_PICKER_LIST.filter((item) => item.e.includes(qEmoji) || item.k.includes(qEmoji))
 		: EMOJI_PICKER_LIST;
+	const filteredCustom = qEmoji
+		? customEmojis.filter((item) => item.name.toLowerCase().includes(qEmoji))
+		: customEmojis;
 
 	if (!canPost) {
 		return (
@@ -378,6 +490,7 @@ export default function ChatComposer({
 	return (
 		<div className="c2-composer">
 			{error && <div className="c2-banner error" style={{ marginBottom: 4 }}>{error}</div>}
+			{notice && <div className="c2-banner info" style={{ marginBottom: 4 }}>{notice}</div>}
 
 			{pendingFiles.length > 0 && (
 				<div className="c2-pending-files">
@@ -427,19 +540,61 @@ export default function ChatComposer({
 					if (url) insertFormatting("[", `](${url})`);
 				}}><Icon name="link" size={16} /></button>
 				{!editingMsg && (
-					<button
-						type="button"
-						className={`c2-toolbar-btn c2-poll-toggle-btn${showPoll ? " active" : ""}`}
-						title="Create Poll"
-						onClick={() => setShowPoll((v) => !v)}
-					>
-						<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-							<path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/>
-						</svg>
-						<span>Poll</span>
-					</button>
+					<>
+						<button
+							type="button"
+							className={`c2-toolbar-btn c2-poll-toggle-btn${showPoll ? " active" : ""}`}
+							title="Create Poll"
+							onClick={() => setShowPoll((v) => !v)}
+						>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+								<path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/>
+							</svg>
+							<span>Poll</span>
+						</button>
+						<button
+							type="button"
+							className={`c2-toolbar-btn c2-poll-toggle-btn${showSchedule ? " active" : ""}`}
+							title="Schedule message (or type /remind <minutes> <text>)"
+							onClick={() => setShowSchedule((v) => !v)}
+						>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+								<path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/>
+							</svg>
+							<span>Schedule</span>
+						</button>
+					</>
 				)}
 			</div>
+
+			{showSchedule && !editingMsg && (
+				<div className="c2-schedule-bar">
+					<span className="c2-schedule-label">Send at:</span>
+					<input
+						type="datetime-local"
+						className="c2-form-input c2-schedule-input"
+						value={scheduleAt}
+						onChange={(e) => setScheduleAt(e.target.value)}
+					/>
+					<button
+						type="button"
+						className="c2-btn-primary"
+						style={{ padding: "5px 12px", fontSize: 12 }}
+						onClick={handleScheduleSend}
+						disabled={sending || !text.trim() || !scheduleAt}
+					>
+						Schedule
+					</button>
+					<button
+						type="button"
+						className="c2-btn-secondary"
+						style={{ padding: "5px 10px", fontSize: 12 }}
+						onClick={() => setShowSchedule(false)}
+					>
+						Cancel
+					</button>
+				</div>
+			)}
 
 			{showPoll && !editingMsg && (
 				<div className="c2-poll-creator">
@@ -557,29 +712,77 @@ export default function ChatComposer({
 
 					{showEmoji && (
 						<div className="c2-emoji-picker" ref={emojiRef}>
+							<div className="c2-emoji-tabs">
+								<button
+									type="button"
+									className={`c2-emoji-tab${emojiTab === "standard" ? " active" : ""}`}
+									onClick={() => setEmojiTab("standard")}
+								>
+									Emoji
+								</button>
+								<button
+									type="button"
+									className={`c2-emoji-tab${emojiTab === "custom" ? " active" : ""}`}
+									onClick={() => setEmojiTab("custom")}
+								>
+									Custom &amp; Stickers ({customEmojis.length})
+								</button>
+							</div>
 							<input
 								className="c2-emoji-search"
-								placeholder="Search emoji (e.g. fire, smile)…"
+								placeholder={emojiTab === "custom" ? "Search custom emojis & stickers…" : "Search emoji (e.g. fire, smile)…"}
 								value={emojiSearch}
 								onChange={(e) => setEmojiSearch(e.target.value)}
 								autoFocus
 							/>
-							<div className="c2-emoji-grid">
-								{filteredEmoji.map((item, i) => (
-									<button
-										key={i}
-										className="c2-emoji-btn"
-										title={item.k}
-										onClick={() => {
-											setText((t) => t + item.e);
-											setShowEmoji(false);
-											textareaRef.current?.focus();
-										}}
-									>
-										{item.e}
-									</button>
-								))}
-							</div>
+							{emojiTab === "standard" ? (
+								<div className="c2-emoji-grid">
+									{filteredEmoji.map((item, i) => (
+										<button
+											key={i}
+											className="c2-emoji-btn"
+											title={item.k}
+											onClick={() => {
+												setText((t) => t + item.e);
+												setShowEmoji(false);
+												textareaRef.current?.focus();
+											}}
+										>
+											{item.e}
+										</button>
+									))}
+								</div>
+							) : (
+								<div className="c2-custom-emoji-grid">
+									{filteredCustom.length === 0 && (
+										<div className="c2-emoji-empty">No custom emojis or stickers yet.</div>
+									)}
+									{filteredCustom.map((item) => {
+										const url = item.url || (item.fileId ? `${BASE}/files/${item.fileId}` : "");
+										const isSticker = item.kind === "sticker" || item.isSticker;
+										return (
+											<button
+												key={item.id || item.name}
+												type="button"
+												className={`c2-custom-emoji-btn${isSticker ? " sticker" : ""}`}
+												title={isSticker ? `Send sticker :${item.name}:` : `Insert :${item.name}:`}
+												onClick={() => {
+													if (isSticker) {
+														sendSticker(item);
+													} else {
+														setText((t) => `${t}:${item.name}:`);
+														setShowEmoji(false);
+														textareaRef.current?.focus();
+													}
+												}}
+											>
+												<img src={url} alt={item.name} />
+												<span>:{item.name}:</span>
+											</button>
+										);
+									})}
+								</div>
+							)}
 						</div>
 					)}
 
