@@ -157,8 +157,8 @@ function ProfilePopoverCard({
 	const initials = (displayName[0] || "?").toUpperCase();
 	const fallbackColor = colorFor(user.name || displayName);
 	const banner = user.bannerColor || fallbackColor;
-	const preset = user.statusPreset || (online ? "Online" : "Offline");
-	const presetColor = online || user.statusPreset ? statusColorOf(user.statusPreset || "Online") : "#80848e";
+	const preset = online ? (user.statusPreset || "Online") : "Offline";
+	const presetColor = online ? statusColorOf(user.statusPreset || "Online") : "#80848e";
 
 	const earnedBadges = Array.isArray(user.badges) && user.badges.length > 0
 		? user.badges
@@ -226,7 +226,7 @@ function ProfilePopoverCard({
 								}
 							}}
 						>
-							<Icon name={isFriend ? "check" : "user-plus"} size={14} />
+							<Icon name={isFriend ? "check" : "userPlus"} size={14} />
 						</button>
 						<button
 							type="button"
