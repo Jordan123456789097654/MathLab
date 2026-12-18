@@ -208,6 +208,10 @@ export function createChatV2(ctx) {
 		return Object.values(db().users || {}).some((u) => u.chatV2AvatarFileId === fid);
 	}
 
+	function isEmojiFile(fid) {
+		return (v2().customEmojis || []).some((e) => e.url === `/api/v2/chat/files/${fid}`);
+	}
+
 	/**
 	 * True if `name` can post in `channel` (checks postMode, channel permissions, and mute/ban).
 	 * Pass null for channel to skip the channel check (DMs).
@@ -517,9 +521,9 @@ export function createChatV2(ctx) {
 			dmId: null,
 			createdAt: Date.now(),
 		});
-		// Prune stale unclaimed non-avatar uploads older than 2 hours.
+		// Prune stale unclaimed non-avatar/non-emoji uploads older than 2 hours.
 		const staleCutoff = Date.now() - 2 * 60 * 60 * 1000;
-		store.files = store.files.filter((f) => f.messageId || !f.createdAt || f.createdAt >= staleCutoff || isAvatarFile(f.id));
+		store.files = store.files.filter((f) => f.messageId || !f.createdAt || f.createdAt >= staleCutoff || isAvatarFile(f.id) || isEmojiFile(f.id));
 		saveDb();
 		return sendJson(res, 201, { file: { id, name, mime, kind, size: dataBuf.length } });
 	}
@@ -1162,7 +1166,7 @@ export function createChatV2(ctx) {
 			// OR be in use as a profile avatar (accessible to any authenticated user).
 			if (f.ownerId !== me && !mod) {
 				const isAvatar = Object.values(db().users || {}).some((u) => u.chatV2AvatarFileId === f.id);
-				if (!isAvatar) {
+				if (!isAvatar && !isEmojiFile(f.id)) {
 					// Check channel message access (all authenticated users can see public channels).
 					const channelMsg = f.messageId ? store.messages.find((m) => m.id === f.messageId) : null;
 					const dmMsg = f.messageId ? store.dmMessages.find((m) => m.id === f.messageId) : null;
@@ -1547,8 +1551,12 @@ export function createChatV2(ctx) {
 				return sendJson(res, 400, { error: "Emoji name must be 2–24 characters [a-z0-9_]." });
 			}
 			const urlStr = typeof body?.url === "string" ? body.url.trim() : "";
-			if (!urlStr || (!urlStr.startsWith("https://") && !urlStr.startsWith("data:image/"))) {
-				return sendJson(res, 400, { error: "Emoji URL must start with https:// or data:image/." });
+			const isValidEmojiUrl =
+				urlStr.startsWith("https://") ||
+				urlStr.startsWith("data:image/") ||
+				/^\/api\/v2\/chat\/files\/[a-zA-Z0-9_-]+$/.test(urlStr);
+			if (!urlStr || !isValidEmojiUrl) {
+				return sendJson(res, 400, { error: "Emoji URL must start with https://, data:image/, or /api/v2/chat/files/." });
 			}
 			if (urlStr.length > 250 * 1024) {
 				return sendJson(res, 400, { error: "Emoji URL/data exceeds 250KB limit." });
