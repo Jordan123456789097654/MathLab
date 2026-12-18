@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 const BASE = "/api/v2/chat";
 
 function fileUrl(id) { return `${BASE}/files/${id}`; }
@@ -53,6 +55,7 @@ export default function ChatMembers({ members, onlineUsers, roles = [], title, o
 	const offline = ungrouped.filter((m) => !isOnline(m));
 
 	function MemberRow({ user }) {
+		const [imgFailed, setImgFailed] = useState(false);
 		const sc = statusClass(user, onlineUsers);
 		const initials = (user.displayName || user.name || "?")[0]?.toUpperCase() || "?";
 		const color = colorFor(user.name || "?");
@@ -62,12 +65,12 @@ export default function ChatMembers({ members, onlineUsers, roles = [], title, o
 			<div
 				className="c2-member-item"
 				key={user.id}
-				onClick={() => onSelectUser?.(user)}
-				title={`Message ${user.displayName || user.name}`}
+				onClick={(e) => onSelectUser?.(user, e)}
+				title={`View ${user.displayName || user.name}'s profile`}
 			>
 				<div className="c2-member-avatar" style={{ position: "relative" }}>
-					{user.avatarFileId
-						? <img src={fileUrl(user.avatarFileId)} alt="" />
+					{user.avatarFileId && !imgFailed
+						? <img src={fileUrl(user.avatarFileId)} alt="" onError={() => setImgFailed(true)} />
 						: <span style={{ color }}>{initials}</span>
 					}
 					<div className={`c2-member-status-dot ${sc}`} />

@@ -92,13 +92,45 @@ const BADGE_META = {
 	"Early Migrator": { label: "Early Migrator", color: "#faa61a", icon: "★" },
 };
 
-function ProfilePopoverCard({ user, online, isSelf, isBlocked, isModerator, position, onClose, onMessage, onCall, onEditProfile, onToggleBlock, onModAction }) {
+function ProfilePopoverCard({
+	user,
+	online,
+	isSelf,
+	isFriend,
+	isBlocked,
+	isModerator,
+	isAdmin,
+	roles = [],
+	position,
+	onClose,
+	onMessage,
+	onQuickMessage,
+	onCall,
+	onAddFriend,
+	onEditProfile,
+	onToggleBlock,
+	onAssignRole,
+	onRemoveRole,
+	onModAction,
+}) {
 	const cardRef = useRef(null);
 	const [modBusy, setModBusy] = useState(false);
 	const [modFeedback, setModFeedback] = useState(null);
+	const [moreOpen, setMoreOpen] = useState(false);
+	const [rolePickerOpen, setRolePickerOpen] = useState(false);
+	const [roleBusy, setRoleBusy] = useState(false);
+	const [bioExpanded, setBioExpanded] = useState(false);
+	const [quickText, setQuickText] = useState("");
+	const [sendingQuick, setSendingQuick] = useState(false);
+	const [imgFailed, setImgFailed] = useState(false);
 
 	useEffect(() => {
 		setModFeedback(null);
+		setMoreOpen(false);
+		setRolePickerOpen(false);
+		setBioExpanded(false);
+		setQuickText("");
+		setImgFailed(false);
 	}, [user?.id]);
 
 	useEffect(() => {
@@ -133,22 +165,173 @@ function ProfilePopoverCard({ user, online, isSelf, isBlocked, isModerator, posi
 			...(user.role === "owner" || user.role === "admin" || user.role === "moderator" ? ["Staff"] : []),
 		];
 
+	const roleById = new Map((Array.isArray(roles) ? roles : []).map((r) => [r.id, r]));
+	const userRoleIds = [
+		...(Array.isArray(user.roles) ? user.roles.map((r) => (typeof r === "string" ? r : r?.id)).filter(Boolean) : []),
+		...(Array.isArray(user.roleIds) ? user.roleIds : []),
+		...(user.customRoleId ? [user.customRoleId] : []),
+	];
+	const uniqueRoleIds = [...new Set(userRoleIds)];
+	const assignedRoles = uniqueRoleIds.map((id) => roleById.get(id)).filter(Boolean);
+	const canManageRoles = Boolean(isAdmin || isModerator);
+	const canToggleRole = (role) => {
+		if (isAdmin) return true;
+		if (!isModerator) return false;
+		return !(role.permissions?.manage || role.name?.toLowerCase() === "admin");
+	};
+	const unassignedRoles = (Array.isArray(roles) ? roles : []).filter(
+		(r) => r && !uniqueRoleIds.includes(r.id) && canToggleRole(r)
+	);
+
 	// Clamp popover position inside viewport
 	const style = {};
 	if (position) {
-		const left = Math.min(Math.max(12, position.x), Math.max(12, window.innerWidth - 332));
-		const top = Math.min(Math.max(12, position.y), Math.max(12, window.innerHeight - 400));
+		const left = Math.min(Math.max(12, position.x), Math.max(12, window.innerWidth - 348));
+		const top = Math.min(Math.max(12, position.y), Math.max(12, window.innerHeight - 480));
 		style.left = `${left}px`;
 		style.top = `${top}px`;
 	}
 
+	const bioText = user.bio || "";
+	const isLongBio = bioText.length > 110;
+	const visibleBio = isLongBio && !bioExpanded ? `${bioText.slice(0, 110)}...` : bioText;
+
 	return (
 		<div className="c2-profile-popover" ref={cardRef} style={style}>
-			<div className="c2-popover-banner" style={{ background: banner }} />
+			<div className="c2-popover-banner" style={{ background: banner }}>
+				{!isSelf && (
+					<div className="c2-popover-banner-actions">
+						<button
+							type="button"
+							className="c2-popover-icon-btn"
+							title="Voice Call"
+							onClick={() => onCall?.(user)}
+						>
+							<Icon name="phone" size={14} />
+						</button>
+						<button
+							type="button"
+							className={`c2-popover-icon-btn${isFriend ? " active" : ""}`}
+							title={isFriend ? "Friends" : "Add Friend"}
+							onClick={async () => {
+								if (isFriend) return;
+								try {
+									const msg = await onAddFriend?.(user);
+									setModFeedback({ ok: true, text: msg || "Friend request sent." });
+								} catch (e) {
+									setModFeedback({ ok: false, text: e.message });
+								}
+							}}
+						>
+							<Icon name={isFriend ? "check" : "user-plus"} size={14} />
+						</button>
+						<button
+							type="button"
+							className="c2-popover-icon-btn"
+							title="More"
+							onClick={() => setMoreOpen((v) => !v)}
+						>
+							•••
+						</button>
+					</div>
+				)}
+				{moreOpen && !isSelf && (
+					<div className="c2-popover-more-menu">
+						<button
+							type="button"
+							className="c2-popover-more-item"
+							onClick={() => { setMoreOpen(false); onMessage?.(user); }}
+						>
+							Open DM
+						</button>
+						<button
+							type="button"
+							className="c2-popover-more-item"
+							onClick={() => {
+								navigator.clipboard?.writeText?.(user.name || "").catch(() => {});
+								setMoreOpen(false);
+								setModFeedback({ ok: true, text: `Copied @${user.name}` });
+							}}
+						>
+							Copy Username
+						</button>
+						<button
+							type="button"
+							className={`c2-popover-more-item${isBlocked ? "" : " danger"}`}
+							onClick={() => { setMoreOpen(false); onToggleBlock?.(user, isBlocked); }}
+						>
+							{isBlocked ? "Unblock User" : "Block User"}
+						</button>
+						{isModerator && onModAction && (
+							<>
+								<button
+									type="button"
+									className="c2-popover-more-item"
+									disabled={modBusy}
+									onClick={async () => {
+										setMoreOpen(false);
+										setModBusy(true);
+										try {
+											const msg = await onModAction("mute10m", user);
+											setModFeedback({ ok: true, text: msg || "Muted 10m." });
+										} catch (e) {
+											setModFeedback({ ok: false, text: e.message });
+										} finally {
+											setModBusy(false);
+										}
+									}}
+								>
+									Mute 10m
+								</button>
+								<button
+									type="button"
+									className="c2-popover-more-item danger"
+									disabled={modBusy}
+									onClick={async () => {
+										setMoreOpen(false);
+										setModBusy(true);
+										try {
+											const msg = await onModAction("kick", user);
+											setModFeedback({ ok: true, text: msg || "Kicked." });
+										} catch (e) {
+											setModFeedback({ ok: false, text: e.message });
+										} finally {
+											setModBusy(false);
+										}
+									}}
+								>
+									Kick User
+								</button>
+								<button
+									type="button"
+									className="c2-popover-more-item danger"
+									disabled={modBusy}
+									onClick={async () => {
+										setMoreOpen(false);
+										if (!window.confirm(`Purge all messages from ${displayName}?`)) return;
+										setModBusy(true);
+										try {
+											const msg = await onModAction("purge", user);
+											setModFeedback({ ok: true, text: msg || "Messages purged." });
+										} catch (e) {
+											setModFeedback({ ok: false, text: e.message });
+										} finally {
+											setModBusy(false);
+										}
+									}}
+								>
+									Purge Messages
+								</button>
+							</>
+						)}
+					</div>
+				)}
+			</div>
+
 			<div className="c2-popover-avatar-row">
 				<div className="c2-popover-avatar">
-					{user.avatarFileId
-						? <img src={fileUrl(user.avatarFileId)} alt="" />
+					{user.avatarFileId && !imgFailed
+						? <img src={fileUrl(user.avatarFileId)} alt="" onError={() => setImgFailed(true)} />
 						: <span style={{ color: fallbackColor }}>{initials}</span>
 					}
 					<span className="c2-popover-status-dot" style={{ background: presetColor }} />
@@ -181,116 +364,178 @@ function ProfilePopoverCard({ user, online, isSelf, isBlocked, isModerator, posi
 					)}
 				</div>
 				<div className="c2-popover-handle">
-					@{user.name}
-					{user.pronouns && <span className="c2-popover-pronouns"> · {user.pronouns}</span>}
+					{user.name}
+					{user.pronouns && <span className="c2-popover-pronouns"> • {user.pronouns}</span>}
 				</div>
 
-				<div className="c2-popover-status-pill">
-					<span className="c2-status-dot" style={{ background: presetColor }} />
-					<span>{preset}</span>
-					{user.status && <span className="c2-popover-custom-status">— {user.status}</span>}
-				</div>
-
-				{user.bio && (
-					<div className="c2-popover-section">
-						<div className="c2-popover-section-title">About Me</div>
-						<div className="c2-popover-bio">{user.bio}</div>
+				{(user.status || user.statusPreset) && (
+					<div className="c2-popover-status-pill">
+						<span className="c2-status-dot" style={{ background: presetColor }} />
+						<span>{preset}</span>
+						{user.status && <span className="c2-popover-custom-status">— {user.status}</span>}
 					</div>
 				)}
 
-				<div className="c2-popover-actions">
-					{isSelf ? (
+				{bioText && (
+					<div className="c2-popover-section">
+						<div className="c2-popover-bio">{visibleBio}</div>
+						{isLongBio && (
+							<button
+								type="button"
+								onClick={() => setBioExpanded((v) => !v)}
+								style={{
+									background: "none",
+									border: "none",
+									padding: 0,
+									marginTop: 4,
+									color: "#b5bac1",
+									fontSize: 11,
+									fontWeight: 600,
+									cursor: "pointer",
+								}}
+							>
+								{bioExpanded ? "Show Less" : "View Full Bio"}
+							</button>
+						)}
+					</div>
+				)}
+
+				{(assignedRoles.length > 0 || canManageRoles) && (
+					<div className="c2-popover-section">
+						<div className="c2-popover-section-title" style={{ marginBottom: 6 }}>Roles</div>
+						<div className="c2-popover-roles-wrap">
+							{canManageRoles && (
+								<button
+									type="button"
+									className="c2-popover-role-add-btn"
+									disabled={roleBusy}
+									title="Add role"
+									onClick={() => setRolePickerOpen((v) => !v)}
+								>
+									<span>+</span>
+									{assignedRoles.length === 0 && <span>Add Role</span>}
+								</button>
+							)}
+							{assignedRoles.map((role) => (
+								<span key={role.id} className="c2-popover-role-chip">
+									<span
+										className="c2-popover-role-dot"
+										style={{ background: role.color || "#99aab5" }}
+									/>
+									<span>{role.name}</span>
+									{canManageRoles && canToggleRole(role) && onRemoveRole && (
+										<button
+											type="button"
+											className="c2-popover-role-x"
+											disabled={roleBusy}
+											title={`Remove ${role.name}`}
+											onClick={async () => {
+												setRoleBusy(true);
+												setModFeedback(null);
+												try {
+													await onRemoveRole(user, role.id);
+												} catch (e) {
+													setModFeedback({ ok: false, text: e.message });
+												} finally {
+													setRoleBusy(false);
+												}
+											}}
+										>
+											×
+										</button>
+									)}
+								</span>
+							))}
+
+							{rolePickerOpen && canManageRoles && (
+								<div className="c2-popover-role-picker">
+									{unassignedRoles.length === 0 ? (
+										<div style={{ fontSize: 12, color: "#949ba4", padding: "6px 8px" }}>
+											No more roles to add.
+										</div>
+									) : (
+										unassignedRoles.map((role) => (
+											<button
+												key={role.id}
+												type="button"
+												className="c2-popover-role-option"
+												disabled={roleBusy}
+												onClick={async () => {
+													setRoleBusy(true);
+													setModFeedback(null);
+													try {
+														await onAssignRole?.(user, role.id);
+														setRolePickerOpen(false);
+													} catch (e) {
+														setModFeedback({ ok: false, text: e.message });
+													} finally {
+														setRoleBusy(false);
+													}
+												}}
+											>
+												<span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+													<span
+														className="c2-popover-role-dot"
+														style={{ background: role.color || "#99aab5" }}
+													/>
+													<span>{role.name}</span>
+												</span>
+												<span style={{ color: "#949ba4", fontSize: 11 }}>+ Add</span>
+											</button>
+										))
+									)}
+								</div>
+							)}
+						</div>
+					</div>
+				)}
+
+				{modFeedback && (
+					<div style={{ fontSize: 12, color: modFeedback.ok ? "#23a55a" : "#ed4245" }}>
+						{modFeedback.text}
+					</div>
+				)}
+
+				{isSelf ? (
+					<div className="c2-popover-actions">
 						<button type="button" className="c2-btn-primary" style={{ flex: 1 }} onClick={onEditProfile}>
 							Edit Profile
 						</button>
-					) : (
-						<>
-							<button type="button" className="c2-btn-primary" style={{ flex: 1 }} onClick={() => onMessage(user)}>
-								Message
-							</button>
-							<button type="button" className="c2-btn-success" style={{ flex: 1 }} onClick={() => onCall(user)}>
-								Voice Call
-							</button>
-							<button
-								type="button"
-								className={isBlocked ? "c2-btn-secondary" : "c2-btn-danger"}
-								onClick={() => onToggleBlock?.(user, isBlocked)}
-							>
-								{isBlocked ? "Unblock" : "Block"}
-							</button>
-						</>
-					)}
-				</div>
-
-				{isModerator && !isSelf && onModAction && (
-					<div className="c2-popover-section" style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-						<div className="c2-popover-section-title" style={{ marginBottom: 6 }}>Mod Actions</div>
-						<div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-							<button
-								type="button"
-								className="c2-mod-btn"
-								disabled={modBusy}
-								onClick={async () => {
-									setModBusy(true);
-									setModFeedback(null);
-									try {
-										const msg = await onModAction("mute10m", user);
-										setModFeedback({ ok: true, text: msg || "Muted for 10m." });
-									} catch (e) {
-										setModFeedback({ ok: false, text: e.message });
-									} finally {
-										setModBusy(false);
-									}
-								}}
-							>
-								Mute 10m
-							</button>
-							<button
-								type="button"
-								className="c2-mod-btn"
-								disabled={modBusy}
-								onClick={async () => {
-									setModBusy(true);
-									setModFeedback(null);
-									try {
-										const msg = await onModAction("kick", user);
-										setModFeedback({ ok: true, text: msg || "User kicked." });
-									} catch (e) {
-										setModFeedback({ ok: false, text: e.message });
-									} finally {
-										setModBusy(false);
-									}
-								}}
-							>
-								Kick
-							</button>
-							<button
-								type="button"
-								className="c2-mod-btn danger"
-								disabled={modBusy}
-								onClick={async () => {
-									if (!window.confirm(`Purge all messages from ${displayName}?`)) return;
-									setModBusy(true);
-									setModFeedback(null);
-									try {
-										const msg = await onModAction("purge", user);
-										setModFeedback({ ok: true, text: msg || "Messages purged." });
-									} catch (e) {
-										setModFeedback({ ok: false, text: e.message });
-									} finally {
-										setModBusy(false);
-									}
-								}}
-							>
-								Purge Msgs
-							</button>
-						</div>
-						{modFeedback && (
-							<div style={{ marginTop: 6, fontSize: 12, color: modFeedback.ok ? "#23a55a" : "#ed4245" }}>
-								{modFeedback.text}
-							</div>
-						)}
 					</div>
+				) : (
+					<form
+						className="c2-popover-quick-msg"
+						onSubmit={async (e) => {
+							e.preventDefault();
+							const msg = quickText.trim();
+							if (!msg) {
+								onMessage?.(user);
+								return;
+							}
+							setSendingQuick(true);
+							try {
+								await onQuickMessage?.(user, msg);
+								setQuickText("");
+							} catch (err) {
+								setModFeedback({ ok: false, text: err.message });
+							} finally {
+								setSendingQuick(false);
+							}
+						}}
+					>
+						<input
+							type="text"
+							value={quickText}
+							disabled={sendingQuick}
+							onChange={(e) => setQuickText(e.target.value)}
+							placeholder={`Message @${displayName}`}
+						/>
+						{quickText.trim() && (
+							<button type="submit" disabled={sendingQuick}>
+								{sendingQuick ? "..." : "Send"}
+							</button>
+						)}
+					</form>
 				)}
 			</div>
 		</div>
@@ -1175,11 +1420,15 @@ export default function ChatV2App({ windowId, props }) {
 		if (!user) return;
 		const rect = event?.currentTarget?.getBoundingClientRect?.();
 		const position = rect
-			? { x: rect.right + 10, y: rect.top }
+			? {
+				x: rect.right + 356 > window.innerWidth ? Math.max(12, rect.left - 348) : rect.right + 10,
+				y: rect.top,
+			}
 			: { x: 320, y: 120 };
-		// Merge richer user details from me / friends / dms if available
+		// Merge richer user details from me / serverMembers / friends / dms if available
 		const fullUser =
 			(me && user.id === me.id ? me : null) ||
+			serverMembers.find((m) => m.id === user.id) ||
 			friends.find((f) => f.id === user.id) ||
 			dms.find((d) => d.with?.id === user.id)?.with ||
 			user;
@@ -1693,10 +1942,7 @@ export default function ChatV2App({ windowId, props }) {
 								members={membersData}
 								onlineUsers={onlineUsers}
 								roles={roles}
-								onSelectUser={(u) => {
-									const existing = dms.find((d) => d.with?.id === u.id);
-									selectDm(existing || { id: null, with: u, lastMessageAt: 0, unread: false, unreadCount: 0 });
-								}}
+								onSelectUser={openProfilePopover}
 							/>
 						)}
 						</div>
@@ -1709,10 +1955,44 @@ export default function ChatV2App({ windowId, props }) {
 					user={profilePopover.user}
 					online={onlineUsers.has(profilePopover.user?.id) || profilePopover.user?.online}
 					isSelf={profilePopover.user?.id === me?.id}
+					isFriend={friends.some((f) => f.id === profilePopover.user?.id)}
 					isBlocked={blockedIds.has(profilePopover.user?.id)}
 					isModerator={isModerator}
+					isAdmin={isAdmin}
+					roles={roles}
 					position={profilePopover.position}
 					onClose={() => setProfilePopover(null)}
+					onAddFriend={async (targetUser) => {
+						const res = await api("POST", `${BASE}/friends/request`, { to: targetUser.name || targetUser.id });
+						return res?.status === "accepted" ? "Added as friend!" : "Friend request sent.";
+					}}
+					onAssignRole={async (targetUser, roleId) => {
+						const targetId = targetUser?.id || targetUser?.name;
+						const data = await api("POST", `${BASE}/roles/${encodeURIComponent(roleId)}/members`, { userId: targetId });
+						const updatedUser = data?.user;
+						if (updatedUser) {
+							setServerMembers((prev) => prev.map((m) => (m.id === updatedUser.id ? { ...m, ...updatedUser } : m)));
+							if (me && updatedUser.id === me.id) setMe((prev) => ({ ...prev, ...updatedUser }));
+							setProfilePopover((prev) => prev ? { ...prev, user: { ...prev.user, ...updatedUser } } : prev);
+						}
+					}}
+					onRemoveRole={async (targetUser, roleId) => {
+						const targetId = targetUser?.id || targetUser?.name;
+						const data = await api("DELETE", `${BASE}/roles/${encodeURIComponent(roleId)}/members/${encodeURIComponent(targetId)}`);
+						const updatedUser = data?.user;
+						if (updatedUser) {
+							setServerMembers((prev) => prev.map((m) => (m.id === updatedUser.id ? { ...m, ...updatedUser } : m)));
+							if (me && updatedUser.id === me.id) setMe((prev) => ({ ...prev, ...updatedUser }));
+							setProfilePopover((prev) => prev ? { ...prev, user: { ...prev.user, ...updatedUser } } : prev);
+						}
+					}}
+					onQuickMessage={async (u, text) => {
+						const targetId = u?.id || u?.name;
+						await api("POST", `${BASE}/dms/${encodeURIComponent(targetId)}/messages`, { text });
+						setProfilePopover(null);
+						const existing = dms.find((d) => d.with?.id === u.id);
+						selectDm(existing || { id: null, with: u, lastMessageAt: Date.now(), unread: false, unreadCount: 0 });
+					}}
 					onModAction={async (action, targetUser) => {
 						const targetId = targetUser?.id || targetUser?.name;
 						if (!targetId) throw new Error("Missing user ID");
