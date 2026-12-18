@@ -18,6 +18,8 @@ import ScreenshotApp from "./ScreenshotApp.jsx";
 import NotesApp from "./NotesApp.jsx";
 import SettingsApp from "./SettingsApp.jsx";
 import StoreApp from "./StoreApp.jsx";
+import ArcadeApp from "./ArcadeApp.jsx";
+import ModeratorApp from "./ModeratorApp.jsx";
 import TaskManagerApp from "./TaskManagerApp.jsx";
 import TerminalApp from "./TerminalApp.jsx";
 import VsStudioApp from "./VsStudioApp.jsx";
@@ -27,6 +29,13 @@ import Minesweeper from "./library/games/minesweeper.jsx";
 import TicTacToe from "./library/games/tictactoe.jsx";
 import MemoryGame from "./library/games/memory.jsx";
 import TypingGame from "./library/games/typing.jsx";
+import FlappyGame from "./library/games/flappy.jsx";
+import BreakoutGame from "./library/games/breakout.jsx";
+import ReactionGame from "./library/games/reaction.jsx";
+import AsteroidsGame from "./library/games/asteroids.jsx";
+import AimGame from "./library/games/aim.jsx";
+import WhackGame from "./library/games/whack.jsx";
+import SimonGame from "./library/games/simon.jsx";
 import CalendarApp from "./library/productivity/calendar.jsx";
 import TodoApp from "./library/productivity/todo.jsx";
 import StickiesApp from "./library/productivity/stickies.jsx";
@@ -64,12 +73,14 @@ export const APPS = [
 	{ id: "terminal", title: "Terminal", icon: "terminal", component: TerminalApp, pinned: false, launcher: true },
 	{ id: "vsstudio", title: "VS Studio", icon: "code", component: VsStudioApp, pinned: false, launcher: true },
 	{ id: "store", title: "Store", icon: "store", component: StoreApp, pinned: true, launcher: true },
+	{ id: "arcade", title: "Arcade & Leaderboards", icon: "sparkle", component: ArcadeApp, pinned: true, launcher: true },
 	{ id: "devdocs", title: "Developer Docs", icon: "book", component: DevDocsApp, pinned: false, launcher: true },
 	{ id: "screenshot", title: "Screenshot", icon: "camera", component: ScreenshotApp, pinned: false, launcher: true },
 	{ id: "photos", title: "Photos", icon: "wallpaper", component: PhotosApp, pinned: false, launcher: true },
 	{ id: "reader", title: "Reader", icon: "book", component: ReaderApp, pinned: false, launcher: true },
 	{ id: "forum", title: "Forum", icon: "people", component: ForumApp, pinned: false, launcher: true },
 	{ id: "adminOs", title: "Admin", icon: "shield", component: AdminOsApp, pinned: false, launcher: true, adminOnly: true },
+	{ id: "moderator", title: "Moderator", icon: "shield", component: ModeratorApp, pinned: false, launcher: true, modOnly: true },
 	{ id: "adminTerminal", title: "Admin Terminal", icon: "terminal", component: AdminTerminalApp, pinned: false, launcher: true, adminOnly: true },
 	{ id: "snake", title: "Snake", icon: "snake", component: SnakeGame, pinned: false, launcher: true },
 	{ id: "game2048", title: "2048", icon: "game2048", component: Game2048, pinned: false, launcher: true },
@@ -77,6 +88,13 @@ export const APPS = [
 	{ id: "tictactoe", title: "Tic-Tac-Toe", icon: "tictactoe", component: TicTacToe, pinned: false, launcher: true },
 	{ id: "memory", title: "Memory", icon: "memory", component: MemoryGame, pinned: false, launcher: true },
 	{ id: "typing", title: "Typing Test", icon: "typing", component: TypingGame, pinned: false, launcher: true },
+	{ id: "flappy", title: "Flappy Bird", icon: "activity", component: FlappyGame, pinned: false, launcher: true },
+	{ id: "breakout", title: "Brick Breaker", icon: "puzzle", component: BreakoutGame, pinned: false, launcher: true },
+	{ id: "reaction", title: "Reaction Test", icon: "clock", component: ReactionGame, pinned: false, launcher: true },
+	{ id: "asteroids", title: "Asteroids", icon: "sparkle", component: AsteroidsGame, pinned: false, launcher: true },
+	{ id: "aim", title: "Aim Trainer", icon: "activity", component: AimGame, pinned: false, launcher: true },
+	{ id: "whack", title: "Whack-a-Bug", icon: "puzzle", component: WhackGame, pinned: false, launcher: true },
+	{ id: "simon", title: "Simon Says", icon: "memory", component: SimonGame, pinned: false, launcher: true },
 	{ id: "calendar", title: "Calendar", icon: "calendar", component: CalendarApp, pinned: false, launcher: true },
 	{ id: "todo", title: "To-Do", icon: "todo", component: TodoApp, pinned: false, launcher: true },
 	{ id: "stickies", title: "Stickies", icon: "stickies", component: StickiesApp, pinned: false, launcher: true },
@@ -100,10 +118,15 @@ export const APPS = [
 // Viewer state set by OSRoot. The server enforces admin and safe-mode rules on every request;
 // these client checks only decide what is shown and opened.
 let viewerIsAdmin = false;
+let viewerIsModerator = false;
 let safeMode = false;
 
 export function setViewerIsAdmin(value) {
 	viewerIsAdmin = value === true;
+}
+
+export function setViewerIsModerator(value) {
+	viewerIsModerator = value === true;
 }
 
 export function setSafeMode(value) {
@@ -196,7 +219,7 @@ export function sideloadedAppDescriptors() {
 // Apps the current viewer may see and open. Safe mode leaves out the store
 // and all installed third-party apps.
 export function visibleApps() {
-	const builtin = APPS.filter((a) => (!a.adminOnly || viewerIsAdmin) && !(safeMode && a.id === "store"));
+	const builtin = APPS.filter((a) => (!a.adminOnly || viewerIsAdmin) && (!a.modOnly || viewerIsAdmin || viewerIsModerator) && !(safeMode && a.id === "store"));
 	return [...builtin, ...installedAppDescriptors(), ...sideloadedAppDescriptors()];
 }
 
@@ -205,7 +228,7 @@ export function appById(id) {
 	// Built-in apps
 	const app = APPS.find((a) => a.id === id) ?? null;
 	if (app) {
-		if ((app.adminOnly && !viewerIsAdmin) || (safeMode && app.id === "store")) return null;
+		if ((app.adminOnly && !viewerIsAdmin) || (app.modOnly && !viewerIsAdmin && !viewerIsModerator) || (safeMode && app.id === "store")) return null;
 		return app;
 	}
 	// Installed store apps (id prefix "store:")

@@ -40,7 +40,10 @@ export default function ChatComposer({
 	dmUserId,
 	targetLabel,
 	postMode,
+	slowmodeSeconds = 0,
 	myRole,
+	members = [],
+	roles = [],
 	replyTo,
 	onReplyCancel,
 	editingMsg,
@@ -65,6 +68,7 @@ export default function ChatComposer({
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");
 
+	const [mentionIndex, setMentionIndex] = useState(0);
 	const textareaRef = useRef(null);
 	const fileInputRef = useRef(null);
 	const recorderRef = useRef(null);
@@ -148,7 +152,64 @@ export default function ChatComposer({
 		}, 0);
 	};
 
+	// Discord-style @ mention autocomplete candidates
+	const mentionMatch = !editingMsg ? text.match(/(?:^|\s)@([a-z0-9_.\-]*)$/i) : null;
+	const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : null;
+	const isModOrAdmin = myRole === "owner" || myRole === "admin" || myRole === "moderator";
+	const mentionOptions = mentionQuery === null ? [] : [
+		...(isModOrAdmin && !dmUserId ? [
+			{ key: "everyone", insert: "@everyone ", label: "@everyone", desc: "Notify all members in this server", color: "#faa61a", kind: "special" },
+			{ key: "here", insert: "@here ", label: "@here", desc: "Notify all online members in this channel", color: "#faa61a", kind: "special" },
+		] : []),
+		{ key: "time", insert: `${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} `, label: "@time", desc: "Insert current local time", color: "#949ba4", kind: "special" },
+		...(Array.isArray(roles) ? roles : []).map((r) => ({
+			key: `role-${r.id}`,
+			insert: `@${r.name} `,
+			label: `@${r.name}`,
+			desc: "Notify users with this role",
+			color: r.color || "#8ab4f8",
+			kind: "role",
+		})),
+		...(Array.isArray(members) ? members : []).map((m) => ({
+			key: `user-${m.id}`,
+			insert: `@${m.name} `,
+			label: m.displayName || m.name,
+			desc: `@${m.name}`,
+			online: !!m.online,
+			kind: "member",
+		})),
+	].filter((opt) => !mentionQuery || opt.label.toLowerCase().includes(mentionQuery) || (opt.desc && opt.desc.toLowerCase().includes(mentionQuery))).slice(0, 10);
+
+	const applyMention = (opt) => {
+		if (!opt) return;
+		setText((prev) => prev.replace(/(^|\s)@[a-z0-9_.\-]*$/i, `$1${opt.insert}`));
+		setMentionIndex(0);
+		setTimeout(() => textareaRef.current?.focus(), 0);
+	};
+
 	const handleKeyDown = (e) => {
+		if (mentionOptions.length > 0) {
+			if (e.key === "ArrowDown") {
+				e.preventDefault();
+				setMentionIndex((i) => (i + 1) % mentionOptions.length);
+				return;
+			}
+			if (e.key === "ArrowUp") {
+				e.preventDefault();
+				setMentionIndex((i) => (i - 1 + mentionOptions.length) % mentionOptions.length);
+				return;
+			}
+			if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
+				e.preventDefault();
+				applyMention(mentionOptions[mentionIndex] || mentionOptions[0]);
+				return;
+			}
+			if (e.key === "Escape") {
+				e.preventDefault();
+				setText((prev) => prev.replace(/@[a-z0-9_.\-]*$/i, ""));
+				return;
+			}
+		}
 		if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
 			const k = e.key?.toLowerCase();
 			if (k === "b") {
@@ -565,6 +626,23 @@ export default function ChatComposer({
 						</button>
 					</>
 				)}
+				{slowmodeSeconds > 0 && !dmUserId && (
+					<span
+						className="c2-slowmode-indicator"
+						style={{
+							marginLeft: "auto",
+							fontSize: "11px",
+							color: "#949ba4",
+							display: "inline-flex",
+							alignItems: "center",
+							gap: 4,
+							padding: "0 6px",
+						}}
+						title={`Slowmode is active: 1 message every ${slowmodeSeconds}s`}
+					>
+						Slowmode: {slowmodeSeconds}s
+					</span>
+				)}
 			</div>
 
 			{showSchedule && !editingMsg && (
@@ -679,6 +757,27 @@ export default function ChatComposer({
 				</div>
 			) : (
 				<div className={`c2-composer-box${replyTo || editingMsg ? " has-reply" : ""}`} style={{ position: "relative" }}>
+					{mentionOptions.length > 0 && (
+						<div className="c2-mention-popup" role="listbox" aria-label="Mention suggestions">
+							<div className="c2-mention-popup-hdr">Members, Roles &amp; Mentions</div>
+							{mentionOptions.map((opt, idx) => (
+								<button
+									key={opt.key}
+									type="button"
+									className={`c2-mention-item${idx === mentionIndex ? " active" : ""}`}
+									onMouseDown={(e) => { e.preventDefault(); applyMention(opt); }}
+								>
+									<span className="c2-mention-label" style={opt.color ? { color: opt.color } : undefined}>
+										{opt.kind === "member" && (
+											<span className={`c2-online-dot${opt.online ? "" : " offline"}`} style={{ display: "inline-block", marginRight: 6 }} />
+										)}
+										{opt.label}
+									</span>
+									<span className="c2-mention-desc">{opt.desc}</span>
+								</button>
+							))}
+						</div>
+					)}
 					<button
 						className="c2-composer-action"
 						title="Attach file"

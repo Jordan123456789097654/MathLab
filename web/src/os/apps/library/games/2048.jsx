@@ -153,8 +153,22 @@ export default function Game2048({ windowId, props }) {
 	const [delta,      setDelta]      = useState({ v: 0, id: 0 });
 	const touchRef    = useRef(null);
 	const animTimer   = useRef(null);
+	const submittedRef = useRef(false);
+
+	useEffect(() => {
+		if (!gameOver && !won) return;
+		if (submittedRef.current) return;
+		submittedRef.current = true;
+		fetch("/api/games/score", {
+			method: "POST",
+			credentials: "same-origin",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ game: "2048", score }),
+		}).catch(() => {});
+	}, [gameOver, won, score]);
 
 	const restart = useCallback(() => {
+		submittedRef.current = false;
 		setBoard(initBoard());
 		setScore(0);
 		setGameOver(false);

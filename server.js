@@ -147,7 +147,7 @@ function normalize(parsed = {}) {
 		} : undefined,
 		forum: { topics: {}, posts: [], reports: [], ...(parsed.forum || {}) },
 		adminOs: { crashReports: [], accessLog: [], killList: [], userLimits: {}, ...(parsed.adminOs || {}) },
-		leaderboards: { snake: [], "2048": [], minesweeper: [], typing: [], ...(parsed.leaderboards || {}) },
+		leaderboards: { snake: [], "2048": [], minesweeper: [], typing: [], flappy: [], breakout: [], reaction: [], memory: [], ...(parsed.leaderboards || {}) },
 		autoBackups: Array.isArray(parsed.autoBackups) ? parsed.autoBackups : [],
 		proxyThrottles: { users: {}, domains: [], ...(parsed.proxyThrottles || {}) },
 		config: { ...defaultConfig(), ...(parsed.config || {}) },
@@ -289,7 +289,7 @@ function saveDb() {
 
 // ---------- achievements, auto-backups, and proxy stats ----------
 
-const GAME_NAMES = new Set(["snake", "2048", "minesweeper", "typing"]);
+const GAME_NAMES = new Set(["snake", "2048", "minesweeper", "typing", "flappy", "breakout", "reaction", "memory", "asteroids", "aim", "whack", "simon"]);
 
 function awardAchievement(user, badge) {
 	if (!user) return false;
@@ -1397,6 +1397,8 @@ async function handleApi(req, res, pathname) {
 			email: me.email,
 			username: me.email,
 			isAdmin: isAdminAccount(me.email),
+			isModerator: isAdminAccount(me.email) || user.role === "mod",
+			role: user.role || (isAdminAccount(me.email) ? "admin" : "member"),
 			status: accessOf(me.email),
 			mustChangePassword: user.mustChangePassword === true,
 			mustChangeUsername,
@@ -1933,7 +1935,7 @@ async function handleApi(req, res, pathname) {
 
 	if (req.method === "GET" && pathname === "/api/games/leaderboard") {
 		const game = (url.searchParams.get("game") || "").toLowerCase();
-		db.leaderboards ||= { snake: [], "2048": [], minesweeper: [], typing: [] };
+		db.leaderboards ||= { snake: [], "2048": [], minesweeper: [], typing: [], flappy: [], breakout: [], reaction: [], memory: [] };
 		if (game) {
 			if (!GAME_NAMES.has(game)) return sendJson(res, 400, { error: "Invalid game." });
 			return sendJson(res, 200, { game, scores: db.leaderboards[game] || [], leaderboards: db.leaderboards });
@@ -1947,11 +1949,11 @@ async function handleApi(req, res, pathname) {
 		const user = db.users[session.email];
 		if (!user) return sendJson(res, 404, { error: "Account not found." });
 		const game = typeof body?.game === "string" ? body.game.trim().toLowerCase() : "";
-		if (!GAME_NAMES.has(game)) return sendJson(res, 400, { error: "Game must be snake, 2048, minesweeper, or typing." });
+		if (!GAME_NAMES.has(game)) return sendJson(res, 400, { error: "Invalid game." });
 		const score = Number(body?.score);
 		if (!Number.isFinite(score) || score < 0) return sendJson(res, 400, { error: "Valid non-negative score required." });
 
-		db.leaderboards ||= { snake: [], "2048": [], minesweeper: [], typing: [] };
+		db.leaderboards ||= { snake: [], "2048": [], minesweeper: [], typing: [], flappy: [], breakout: [], reaction: [], memory: [] };
 		db.leaderboards[game] ||= [];
 		db.leaderboards[game].push({ username: session.email, score, at: Date.now() });
 		db.leaderboards[game].sort((a, b) => b.score - a.score || a.at - b.at);
@@ -1959,9 +1961,15 @@ async function handleApi(req, res, pathname) {
 
 		awardAchievement(user, "Gamer");
 		if (game === "typing" && score >= 60) awardAchievement(user, "Speed Typer");
+		if (game === "typing" && score >= 80) awardAchievement(user, "Typing Pro");
+		if (game === "reaction" && score >= 780) awardAchievement(user, "Reflex Master");
 		if ((game === "2048" && score >= 2048) || (game === "minesweeper" && score >= 100)) {
 			awardAchievement(user, "Puzzle Master");
 		}
+		const gamesWithTopScore = [...GAME_NAMES].filter((g) =>
+			Array.isArray(db.leaderboards[g]) && db.leaderboards[g].some((entry) => entry.username === session.email)
+		).length;
+		if (gamesWithTopScore >= 3) awardAchievement(user, "Arcade Legend");
 		saveDb();
 		return sendJson(res, 200, {
 			ok: true,
@@ -2079,6 +2087,98 @@ async function handleApi(req, res, pathname) {
 		audit(session.email, "blocklist-bypass", host);
 		saveDb();
 		return sendJson(res, 200, { ok: true, minutes: 30 });
+	}
+
+	if (pathname.startsWith("/api/mod/")) {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const isMod = session.isAdmin || db.users[session.email]?.role === "mod";
+		if (!isMod) return sendJson(res, 403, { error: "Moderators only." });
+
+		if (req.method === "GET" && pathname === "/api/mod/overview") {
+			const users = Object.entries(db.users || {}).map(([email, u]) => ({
+				username: email,
+				role: u.role || (isAdminAccount(email) ? "admin" : "member"),
+				suspended: !!u.suspended,
+				banned: !!u.banned,
+				locked: !!(u.lockedUntil && u.lockedUntil > Date.now()),
+				mutedUntil: db.chatV2?.mutes?.[email]?.until || 0,
+				lastSignInAt: u.lastSignInAt || 0,
+			}));
+			return sendJson(res, 200, {
+				users,
+				reports: (db.reports || []).slice(0, 50),
+				contacts: (db.contacts || []).slice(0, 50),
+				feedback: (db.feedback || []).slice(-30).reverse(),
+				flags: (db.ai?.flags || []).slice(0, 50),
+			});
+		}
+
+		const modUserMatch = pathname.match(/^\/api\/mod\/users\/([^/]+)\/action$/);
+		if (req.method === "POST" && modUserMatch) {
+			const target = (safeDecode(modUserMatch[1]) || "").toLowerCase();
+			const user = db.users[target];
+			if (!user) return sendJson(res, 404, { error: "User not found." });
+			if (isAdminAccount(target)) return sendJson(res, 403, { error: "Cannot moderate an administrator." });
+			const action = String(body?.action || "");
+			const reason = String(body?.reason || "Moderator action").trim().slice(0, 300);
+			if (action === "warn") {
+				user.notices ??= [];
+				user.notices.unshift({ id: crypto.randomBytes(8).toString("hex"), from: "moderator", text: reason, at: Date.now() });
+			} else if (action === "mute") {
+				const mins = Math.max(1, Math.min(1440, Number(body?.minutes) || 15));
+				db.chatV2 ??= {};
+				db.chatV2.mutes ??= {};
+				db.chatV2.mutes[target] = { until: Date.now() + mins * 60000, reason, by: session.email, at: Date.now() };
+			} else if (action === "unmute") {
+				if (db.chatV2?.mutes) delete db.chatV2.mutes[target];
+			} else if (action === "unlock") {
+				user.failedLogins = 0;
+				delete user.lockedUntil;
+			} else if (action === "kick") {
+				disconnectUserSockets(target);
+			} else if (action === "suspend") {
+				user.suspended = true;
+				disconnectUserSockets(target);
+			} else if (action === "unsuspend") {
+				user.suspended = false;
+			} else {
+				return sendJson(res, 400, { error: "Unknown moderator action." });
+			}
+			appendSecurityLog(user, `mod-${action}`, `${session.email}: ${reason}`, ip);
+			audit(session.email, `mod-${action}`, `${target}: ${reason}`);
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+
+		const modReportMatch = pathname.match(/^\/api\/mod\/reports\/([^/]+)\/resolve$/);
+		if (req.method === "POST" && modReportMatch) {
+			const rep = (db.reports || []).find((r) => r.id === modReportMatch[1]);
+			if (!rep) return sendJson(res, 404, { error: "Report not found." });
+			rep.status = body?.action === "remove" ? "removed" : "dismissed";
+			rep.resolvedBy = session.email;
+			rep.resolvedAt = Date.now();
+			audit(session.email, `mod-report-${rep.status}`, rep.id);
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+
+		const modContactMatch = pathname.match(/^\/api\/mod\/contacts\/([a-f0-9]{10})\/reply$/);
+		if (req.method === "POST" && modContactMatch) {
+			const thread = (db.contacts || []).find((t) => t.id === modContactMatch[1]);
+			if (!thread) return sendJson(res, 404, { error: "Thread not found." });
+			const text = typeof body?.text === "string" ? body.text.trim() : "";
+			if (!text || text.length > 2000) return sendJson(res, 400, { error: "Reply must be 1 to 2000 characters." });
+			thread.messages.push({ from: "mod", author: session.email, text, at: Date.now() });
+			thread.unreadForUser = true;
+			thread.unreadForAdmin = false;
+			thread.updatedAt = Date.now();
+			audit(session.email, "mod-contact-reply", thread.id);
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+
+		return sendJson(res, 404, { error: "Unknown moderator endpoint." });
 	}
 
 	if (pathname.startsWith("/api/admin/")) {
@@ -2575,14 +2675,30 @@ async function handleApi(req, res, pathname) {
 			});
 		}
 
-		const userMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)(\/suspend|\/sign-out|\/force-migrate|\/unlock|\/revoke-sessions)?$/);
+		const userMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)(\/suspend|\/sign-out|\/force-migrate|\/unlock|\/revoke-sessions|\/role)?$/);
 		if (userMatch) {
 			const rawEmail = safeDecode(userMatch[1]);
 			if (!rawEmail) return sendJson(res, 400, { error: "Bad username." });
 			const email = rawEmail.toLowerCase();
 			const action = userMatch[2] || "";
 			if (!db.users[email]) return sendJson(res, 404, { error: "No such user." });
-			if (isAdminAccount(email) && email !== actor) return sendJson(res, 400, { error: "You cannot change another admin." });
+			if (isAdminAccount(email) && email !== actor && action !== "/role") return sendJson(res, 400, { error: "You cannot change another admin." });
+
+			if (req.method === "POST" && action === "/role") {
+				const role = typeof body?.role === "string" ? body.role.trim().toLowerCase() : "";
+				if (!["member", "vip", "helper", "mod", "admin"].includes(role)) {
+					return sendJson(res, 400, { error: "Invalid role. Must be member, vip, helper, mod, or admin." });
+				}
+				if (ADMIN_EMAILS.includes(email) && role !== "admin") {
+					return sendJson(res, 400, { error: "Cannot demote a primary admin." });
+				}
+				const user = db.users[email];
+				if (role === "member") delete user.role;
+				else user.role = role;
+				audit(actor, "role-changed", `${email} -> ${role}`);
+				saveDb();
+				return sendJson(res, 200, { ok: true, role });
+			}
 
 			if (req.method === "POST" && action === "/suspend") {
 				const suspended = !!body?.suspended;

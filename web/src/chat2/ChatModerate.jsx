@@ -38,6 +38,13 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 	const [muteMinutes, setMuteMinutes] = useState("30");
 	const [banTarget, setBanTarget] = useState("");
 	const [banMinutes, setBanMinutes] = useState("");
+	const [kickTarget, setKickTarget] = useState("");
+	const [kickReason, setKickReason] = useState("");
+	const [purgeUserTarget, setPurgeUserTarget] = useState("");
+	const [purgeChannelId, setPurgeChannelId] = useState("");
+	const [slowmodeChannelId, setSlowmodeChannelId] = useState("");
+	const [slowmodeSeconds, setSlowmodeSeconds] = useState("0");
+	const [savingSlowmode, setSavingSlowmode] = useState(false);
 
 	// Auto-Mod state
 	const [automod, setAutomod] = useState({
@@ -75,7 +82,7 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 	const [channelPerms, setChannelPerms] = useState({ canView: true, canSend: true, canAttach: true, canThread: true });
 
 	const canBan = myRole === "owner" || myRole === "admin";
-	const canMod = canBan || myRole === "moderator";
+	const canMod = canBan || myRole === "moderator" || myRole === "mod";
 
 	const refresh = () => {
 		if (!canMod) return;
@@ -114,6 +121,10 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 				const chs = d?.channels || [];
 				setChannels(chs);
 				if (chs.length > 0 && !permChannelId) setPermChannelId(chs[0].id);
+				if (chs.length > 0 && !slowmodeChannelId) {
+					setSlowmodeChannelId(chs[0].id);
+					setSlowmodeSeconds(String(chs[0].slowmodeSeconds ?? chs[0].slowmode ?? 0));
+				}
 			}).catch(() => {}),
 			canBan ? api("GET", `${BASE}/admin/audit`).then((d) => setAudit(d.entries || [])) : Promise.resolve(),
 		]).catch((e) => setError(e.message)).finally(() => setLoading(false));
@@ -181,6 +192,70 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 			refresh();
 		} catch (e) {
 			setError(e.message);
+		}
+	};
+
+	const kickUser = async () => {
+		const target = kickTarget.trim();
+		if (!target) return;
+		setError("");
+		setSuccess("");
+		try {
+			await api("POST", `${BASE}/mod/kick`, {
+				userId: target,
+				...(kickReason.trim() ? { reason: kickReason.trim() } : {}),
+			});
+			setKickTarget("");
+			setKickReason("");
+			setSuccess(`Kicked ${target}.`);
+			setTimeout(() => setSuccess(""), 3000);
+		} catch (e) {
+			setError(e.message);
+		}
+	};
+
+	const purgeUserMessages = async () => {
+		const target = purgeUserTarget.trim();
+		if (!target) return;
+		const chName = purgeChannelId ? (channels.find((c) => c.id === purgeChannelId)?.name || purgeChannelId) : "all channels";
+		if (!window.confirm(`Purge all messages from ${target} in ${chName}?`)) return;
+		setError("");
+		setSuccess("");
+		try {
+			const res = await api("POST", `${BASE}/mod/purge-user`, {
+				userId: target,
+				...(purgeChannelId ? { channelId: purgeChannelId } : {}),
+			});
+			const count = res?.removed ?? res?.purged ?? res?.count;
+			setPurgeUserTarget("");
+			setSuccess(`Purged ${count !== undefined ? `${count} ` : ""}message(s) from ${target}.`);
+			setTimeout(() => setSuccess(""), 3000);
+		} catch (e) {
+			setError(e.message);
+		}
+	};
+
+	const handleSlowmodeChange = async (nextVal) => {
+		if (!slowmodeChannelId) return;
+		const seconds = parseInt(nextVal, 10) || 0;
+		setSlowmodeSeconds(String(seconds));
+		setSavingSlowmode(true);
+		setError("");
+		setSuccess("");
+		try {
+			await api("PUT", `${BASE}/channels/${encodeURIComponent(slowmodeChannelId)}/slowmode`, {
+				seconds,
+				slowmodeSeconds: seconds,
+			});
+			setChannels((prev) => prev.map((c) => (c.id === slowmodeChannelId ? { ...c, slowmodeSeconds: seconds, slowmode: seconds } : c)));
+			onRolesChanged?.();
+			const ch = channels.find((c) => c.id === slowmodeChannelId);
+			setSuccess(`Slowmode for #${ch?.name || slowmodeChannelId} set to ${seconds === 0 ? "Off" : `${seconds}s`}.`);
+			setTimeout(() => setSuccess(""), 3000);
+		} catch (e) {
+			setError(e.message);
+		} finally {
+			setSavingSlowmode(false);
 		}
 	};
 
@@ -544,6 +619,107 @@ export default function ChatModerate({ myRole, channels: propChannels = [], onRo
 							</div>
 						</div>
 					)}
+
+					{/* Mod Actions (Kick, Purge User Messages, Channel Slowmode) */}
+					<div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 14, display: "flex", flexDirection: "column", gap: 16 }}>
+						<div className="c2-form-label" style={{ color: "#f2f3f5", fontSize: 13 }}>Mod Actions</div>
+
+						<div>
+							<div className="c2-form-label">Kick user</div>
+							<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+								<input
+									className="c2-form-input"
+									style={{ flex: "2 1 130px" }}
+									placeholder="Username or ID"
+									value={kickTarget}
+									onChange={(e) => setKickTarget(e.target.value)}
+								/>
+								<input
+									className="c2-form-input"
+									style={{ flex: "2 1 150px" }}
+									placeholder="Reason (optional)"
+									value={kickReason}
+									onChange={(e) => setKickReason(e.target.value)}
+								/>
+								<button
+									type="button"
+									className="c2-btn-primary"
+									style={{ background: "#f0b232", color: "#1e1f22" }}
+									onClick={kickUser}
+									disabled={!kickTarget.trim()}
+								>
+									Kick
+								</button>
+							</div>
+						</div>
+
+						<div>
+							<div className="c2-form-label">Purge user&apos;s messages</div>
+							<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+								<input
+									className="c2-form-input"
+									style={{ flex: "2 1 140px" }}
+									placeholder="Username or ID"
+									value={purgeUserTarget}
+									onChange={(e) => setPurgeUserTarget(e.target.value)}
+								/>
+								<select
+									className="c2-form-input"
+									style={{ flex: "1 1 130px" }}
+									value={purgeChannelId}
+									onChange={(e) => setPurgeChannelId(e.target.value)}
+								>
+									<option value="">All channels</option>
+									{channels.map((ch) => (
+										<option key={ch.id} value={ch.id}>#{ch.name}</option>
+									))}
+								</select>
+								<button
+									type="button"
+									className="c2-btn-primary"
+									style={{ background: "#ed4245" }}
+									onClick={purgeUserMessages}
+									disabled={!purgeUserTarget.trim()}
+								>
+									Purge User
+								</button>
+							</div>
+						</div>
+
+						<div>
+							<div className="c2-form-label">Channel Slowmode</div>
+							<div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+								<select
+									className="c2-form-input"
+									style={{ flex: "2 1 160px" }}
+									value={slowmodeChannelId}
+									onChange={(e) => {
+										const id = e.target.value;
+										setSlowmodeChannelId(id);
+										const ch = channels.find((c) => c.id === id);
+										setSlowmodeSeconds(String(ch?.slowmodeSeconds ?? ch?.slowmode ?? 0));
+									}}
+								>
+									{channels.map((ch) => (
+										<option key={ch.id} value={ch.id}>#{ch.name}</option>
+									))}
+								</select>
+								<select
+									className="c2-form-input"
+									style={{ flex: "1 1 120px" }}
+									value={slowmodeSeconds}
+									disabled={!slowmodeChannelId || savingSlowmode}
+									onChange={(e) => handleSlowmodeChange(e.target.value)}
+								>
+									<option value="0">Off</option>
+									<option value="5">5s</option>
+									<option value="10">10s</option>
+									<option value="30">30s</option>
+									<option value="60">60s</option>
+								</select>
+							</div>
+						</div>
+					</div>
 
 					{mutes.length > 0 && (
 						<div>

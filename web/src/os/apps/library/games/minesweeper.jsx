@@ -129,6 +129,14 @@ export default function Minesweeper({ windowId, props }) {
       setNewBest(true);
       try { localStorage.setItem("mathlabos-minesweeper-best", JSON.stringify(next)); } catch {}
     }
+    const base = preset === "medium" ? 600 : 300;
+    const score = Math.max(100, base - elapsed);
+    fetch("/api/games/score", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ game: "minesweeper", score }),
+    }).catch(() => {});
     // intentionally only on status change
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);

@@ -43,8 +43,17 @@ function Avatar({ name }) {
 	return <span className="os-adminOs-avatar" aria-hidden="true">{name.charAt(0).toUpperCase()}</span>;
 }
 
+const SITE_ROLES = ["member", "vip", "helper", "mod", "admin"];
+
+function normalizeSiteRole(role) {
+	const raw = role ? String(role).toLowerCase() : "member";
+	if (raw === "moderator") return "mod";
+	return SITE_ROLES.includes(raw) ? raw : "member";
+}
+
 function RoleBadge({ role }) {
-	return <span className={"os-adminOs-badge os-adminOs-role-" + role}>{role}</span>;
+	const normalized = normalizeSiteRole(role);
+	return <span className={"os-adminOs-badge os-adminOs-role-" + normalized}>{role || normalized}</span>;
 }
 
 function VersionBadge({ user }) {
@@ -102,10 +111,13 @@ function Detail({ user, onChanged, onClose, setNotice }) {
 	const [securityLoading, setSecurityLoading] = useState(false);
 	const [securityErr, setSecurityErr] = useState("");
 	const [securityData, setSecurityData] = useState(null);
+	const [roleBusy, setRoleBusy] = useState(false);
+	const [roleFeedback, setRoleFeedback] = useState(null);
 
 	const isAdmin = user.role === "admin";
 	const locked = isUserLocked(user);
 	const userId = user.email || user.username;
+	const currentRole = normalizeSiteRole(user.role);
 
 	useEffect(() => {
 		setTemp("");
@@ -113,7 +125,24 @@ function Detail({ user, onChanged, onClose, setNotice }) {
 		setSecurityOpen(false);
 		setSecurityErr("");
 		setSecurityData(null);
+		setRoleFeedback(null);
 	}, [user.username]);
+
+	async function handleRoleChange(nextRole) {
+		setRoleBusy(true);
+		setRoleFeedback(null);
+		setError("");
+		try {
+			await api("POST", `/api/admin/users/${encodeURIComponent(userId)}/role`, { role: nextRole });
+			setRoleFeedback({ ok: true, text: `Role updated to ${nextRole}.` });
+			setNotice(`Updated role for ${user.username} to ${nextRole}.`);
+			onChanged();
+		} catch (e) {
+			setRoleFeedback({ ok: false, text: e.message });
+		} finally {
+			setRoleBusy(false);
+		}
+	}
 
 	async function run(action, reason, extra = {}) {
 		setBusy(true);
@@ -223,6 +252,28 @@ function Detail({ user, onChanged, onClose, setNotice }) {
 				<dt>Storage used</dt><dd>{formatBytes(user.storageBytes)}</dd>
 				<dt>Storage limit</dt><dd>{user.storageLimit ? formatBytes(user.storageLimit) : "shared pool"}</dd>
 			</dl>
+
+			<div className="os-adminOs-row" style={{ marginBottom: 10, alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+				<label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+					<strong>Role</strong>
+					<select
+						className="os-adminOs-input"
+						style={{ width: "auto", padding: "4px 8px" }}
+						value={currentRole}
+						disabled={roleBusy || busy}
+						onChange={(e) => handleRoleChange(e.target.value)}
+					>
+						{SITE_ROLES.map((r) => (
+							<option key={r} value={r}>{r}</option>
+						))}
+					</select>
+				</label>
+				{roleFeedback && (
+					<span style={{ fontSize: 12, color: roleFeedback.ok ? "#23a55a" : "#ed4245" }}>
+						{roleFeedback.text}
+					</span>
+				)}
+			</div>
 
 			{error && <p className="os-adminOs-error">{error}</p>}
 			{temp && (

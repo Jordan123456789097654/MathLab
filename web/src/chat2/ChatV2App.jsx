@@ -66,8 +66,14 @@ const BADGE_META = {
 	"Early Migrator": { label: "Early Migrator", color: "#faa61a", icon: "★" },
 };
 
-function ProfilePopoverCard({ user, online, isSelf, isBlocked, position, onClose, onMessage, onCall, onEditProfile, onToggleBlock }) {
+function ProfilePopoverCard({ user, online, isSelf, isBlocked, isModerator, position, onClose, onMessage, onCall, onEditProfile, onToggleBlock, onModAction }) {
 	const cardRef = useRef(null);
+	const [modBusy, setModBusy] = useState(false);
+	const [modFeedback, setModFeedback] = useState(null);
+
+	useEffect(() => {
+		setModFeedback(null);
+	}, [user?.id]);
 
 	useEffect(() => {
 		const onKey = (e) => {
@@ -189,6 +195,77 @@ function ProfilePopoverCard({ user, online, isSelf, isBlocked, position, onClose
 						</>
 					)}
 				</div>
+
+				{isModerator && !isSelf && onModAction && (
+					<div className="c2-popover-section" style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+						<div className="c2-popover-section-title" style={{ marginBottom: 6 }}>Mod Actions</div>
+						<div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+							<button
+								type="button"
+								className="c2-mod-btn"
+								disabled={modBusy}
+								onClick={async () => {
+									setModBusy(true);
+									setModFeedback(null);
+									try {
+										const msg = await onModAction("mute10m", user);
+										setModFeedback({ ok: true, text: msg || "Muted for 10m." });
+									} catch (e) {
+										setModFeedback({ ok: false, text: e.message });
+									} finally {
+										setModBusy(false);
+									}
+								}}
+							>
+								Mute 10m
+							</button>
+							<button
+								type="button"
+								className="c2-mod-btn"
+								disabled={modBusy}
+								onClick={async () => {
+									setModBusy(true);
+									setModFeedback(null);
+									try {
+										const msg = await onModAction("kick", user);
+										setModFeedback({ ok: true, text: msg || "User kicked." });
+									} catch (e) {
+										setModFeedback({ ok: false, text: e.message });
+									} finally {
+										setModBusy(false);
+									}
+								}}
+							>
+								Kick
+							</button>
+							<button
+								type="button"
+								className="c2-mod-btn danger"
+								disabled={modBusy}
+								onClick={async () => {
+									if (!window.confirm(`Purge all messages from ${displayName}?`)) return;
+									setModBusy(true);
+									setModFeedback(null);
+									try {
+										const msg = await onModAction("purge", user);
+										setModFeedback({ ok: true, text: msg || "Messages purged." });
+									} catch (e) {
+										setModFeedback({ ok: false, text: e.message });
+									} finally {
+										setModBusy(false);
+									}
+								}}
+							>
+								Purge Msgs
+							</button>
+						</div>
+						{modFeedback && (
+							<div style={{ marginTop: 6, fontSize: 12, color: modFeedback.ok ? "#23a55a" : "#ed4245" }}>
+								{modFeedback.text}
+							</div>
+						)}
+					</div>
+				)}
 			</div>
 		</div>
 	);
@@ -709,6 +786,9 @@ export default function ChatV2App({ windowId, props }) {
 				lastChannelRef.current = first;
 				setActiveChannelId(first.id);
 				setActiveChannel(first);
+			} else if (activeChannelIdRef.current) {
+				const updatedActive = nextChannels.find((c) => c.id === activeChannelIdRef.current);
+				if (updatedActive) setActiveChannel(updatedActive);
 			}
 
 			const udms = {};
@@ -750,6 +830,9 @@ export default function ChatV2App({ windowId, props }) {
 				setOnlineUsers(new Set(Array.isArray(event.online) ? event.online : []));
 			} else if (type === "channel-created" && event.channel) {
 				setChannels((prev) => prev.some((c) => c.id === event.channel.id) ? prev : [...prev, event.channel]);
+			} else if (type === "channel-updated" && event.channel) {
+				setChannels((prev) => prev.map((c) => (c.id === event.channel.id ? { ...c, ...event.channel } : c)));
+				setActiveChannel((prev) => (prev && prev.id === event.channel.id ? { ...prev, ...event.channel } : prev));
 			} else if (type === "friend-update") {
 				loadData();
 			} else if (type === "reminder") {
@@ -1045,7 +1128,7 @@ export default function ChatV2App({ windowId, props }) {
 	};
 
 	const isAdmin = me?.role === "owner" || me?.role === "admin";
-	const isModerator = isAdmin || me?.role === "moderator";
+	const isModerator = isAdmin || me?.role === "moderator" || me?.role === "mod";
 
 	const totalUnreadDms = Object.values(unreadDms).reduce((sum, n) => sum + (Number(n) || 0), 0);
 	const pendingInCount = friendRequests.incoming?.length || 0;
@@ -1509,7 +1592,10 @@ export default function ChatV2App({ windowId, props }) {
 								dmUserId={activeDmUserId}
 								targetLabel={targetLabel}
 								postMode={activeChannel?.postMode || "all"}
+								slowmodeSeconds={activeChannel?.slowmodeSeconds || activeChannel?.slowmode || 0}
 								myRole={me?.role}
+								members={rawMembers}
+								roles={roles}
 								replyTo={replyTo}
 								onReplyCancel={() => setReplyTo(null)}
 								editingMsg={editingMsg}
@@ -1563,8 +1649,26 @@ export default function ChatV2App({ windowId, props }) {
 					online={onlineUsers.has(profilePopover.user?.id) || profilePopover.user?.online}
 					isSelf={profilePopover.user?.id === me?.id}
 					isBlocked={blockedIds.has(profilePopover.user?.id)}
+					isModerator={isModerator}
 					position={profilePopover.position}
 					onClose={() => setProfilePopover(null)}
+					onModAction={async (action, targetUser) => {
+						const targetId = targetUser?.id || targetUser?.name;
+						if (!targetId) throw new Error("Missing user ID");
+						if (action === "mute10m") {
+							await api("POST", `${BASE}/mod/users/${encodeURIComponent(targetId)}/mute`, { minutes: 10 });
+							return `Muted ${targetUser.displayName || targetUser.name} for 10m.`;
+						}
+						if (action === "kick") {
+							await api("POST", `${BASE}/mod/kick`, { userId: targetId });
+							return `Kicked ${targetUser.displayName || targetUser.name}.`;
+						}
+						if (action === "purge") {
+							const res = await api("POST", `${BASE}/mod/purge-user`, { userId: targetId });
+							const count = res?.removed ?? res?.purged ?? res?.count;
+							return `Purged ${count !== undefined ? `${count} ` : ""}message(s).`;
+						}
+					}}
 					onToggleBlock={async (u, currentlyBlocked) => {
 						if (!u?.id) return;
 						try {

@@ -73,6 +73,13 @@ export default function MemoryGame({ windowId, props }) {
 							saveBest(nb);
 							return nb;
 						});
+						const score = Math.max(10, 1000 - newMoves * 20);
+						fetch("/api/games/score", {
+							method: "POST",
+							credentials: "same-origin",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({ game: "memory", score }),
+						}).catch(() => {});
 					}
 					return matched;
 				} else {

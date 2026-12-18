@@ -3,9 +3,9 @@
 import crypto from "node:crypto";
 
 export const DEFAULT_CHANNELS = [
-	{ id: "general", name: "general", topic: "General discussion", postMode: "all" },
-	{ id: "off-topic", name: "off-topic", topic: "Off-topic chat", postMode: "all" },
-	{ id: "announcements", name: "announcements", topic: "Announcements", postMode: "admins" },
+	{ id: "general", name: "general", topic: "General discussion", postMode: "all", slowmodeSeconds: 0 },
+	{ id: "off-topic", name: "off-topic", topic: "Off-topic chat", postMode: "all", slowmodeSeconds: 0 },
+	{ id: "announcements", name: "announcements", topic: "Announcements", postMode: "admins", slowmodeSeconds: 0 },
 ];
 
 // Return (and lazily-initialise) the chatV2 namespace.
@@ -34,6 +34,9 @@ export function data(getDb) {
 	}
 	const v2 = db.chatV2;
 	v2.channels       ??= DEFAULT_CHANNELS.map((c) => ({ ...c }));
+	for (const ch of v2.channels) {
+		ch.slowmodeSeconds = ch.slowmodeSeconds || 0;
+	}
 	v2.messages       ??= [];
 	v2.dmMessages     ??= [];
 	v2.dms            ??= {};

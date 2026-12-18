@@ -166,6 +166,12 @@ export default function SnakeGame({ windowId, props }) {
 				const high = loadHigh();
 				if (g.score > high) saveHigh(g.score);
 				setDisplay({ score: g.score, high: Math.max(g.score, high), state: "dead", scoreFlash: false });
+				fetch("/api/games/score", {
+					method: "POST",
+					credentials: "same-origin",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ game: "snake", score: g.score }),
+				}).catch(() => {});
 				draw();
 				return;
 			}
@@ -175,6 +181,12 @@ export default function SnakeGame({ windowId, props }) {
 				const high = loadHigh();
 				if (g.score > high) saveHigh(g.score);
 				setDisplay({ score: g.score, high: Math.max(g.score, high), state: "dead", scoreFlash: false });
+				fetch("/api/games/score", {
+					method: "POST",
+					credentials: "same-origin",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ game: "snake", score: g.score }),
+				}).catch(() => {});
 				draw();
 				return;
 			}

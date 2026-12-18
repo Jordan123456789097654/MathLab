@@ -142,6 +142,8 @@ export function createChatV2(ctx) {
 
 	// ---- helpers ----
 
+	const slowmodeTracker = new Map(); // `${channelId}:${userId}` -> lastSentAt
+
 	function v2() { return data(getDb); }
 	function db() { return getDb(); }
 
@@ -540,7 +542,7 @@ export function createChatV2(ctx) {
 
 		// ----- GET /channels -----
 		if (req.method === "GET" && path === "/channels") {
-			return sendJson(res, 200, { channels: store.channels });
+			return sendJson(res, 200, { channels: store.channels.map((ch) => ({ ...ch, slowmodeSeconds: ch.slowmodeSeconds || 0 })) });
 		}
 
 		// ----- POST /channels -----
@@ -551,12 +553,30 @@ export function createChatV2(ctx) {
 			if (store.channels.find((c) => c.name === name)) return sendJson(res, 409, { error: "Channel name already in use." });
 			const postMode = body?.postMode === "admins" ? "admins" : "all";
 			const topic = typeof body?.topic === "string" ? body.topic.trim().slice(0, 200) : "";
-			const ch = { id: newId(), name, topic, postMode };
+			const ch = { id: newId(), name, topic, postMode, slowmodeSeconds: 0 };
 			store.channels.push(ch);
 			writeAudit(store, { by: me, action: "channel-created", target: ch.id, detail: name });
 			saveDb();
 			notifyChannel({ type: "channel-created", channel: ch });
 			return sendJson(res, 201, { channel: ch });
+		}
+
+		// ----- PUT /channels/:id/slowmode -----
+		const chSlowmodeMatch = path.match(/^\/channels\/([^/]+)\/slowmode$/);
+		if (req.method === "PUT" && chSlowmodeMatch) {
+			if (!mod && !admin) return sendJson(res, 403, { error: "Moderators only." });
+			const ch = store.channels.find((c) => c.id === chSlowmodeMatch[1]);
+			if (!ch) return sendJson(res, 404, { error: "Channel not found." });
+			const raw = body?.seconds !== undefined ? body.seconds : body?.slowmodeSeconds;
+			const seconds = Number(raw);
+			if (!Number.isFinite(seconds) || seconds < 0 || seconds > 120) {
+				return sendJson(res, 400, { error: "slowmodeSeconds must be between 0 and 120." });
+			}
+			ch.slowmodeSeconds = Math.floor(seconds);
+			writeAudit(store, { by: me, action: "channel-slowmode", target: ch.id, detail: `${ch.slowmodeSeconds}s` });
+			saveDb();
+			notifyChannel({ type: "channel-updated", channel: ch });
+			return sendJson(res, 200, { ok: true, channel: ch });
 		}
 
 		// ----- GET /unread (lightweight unread summary for toolbar badges) -----
@@ -598,6 +618,16 @@ export function createChatV2(ctx) {
 				return sendJson(res, 403, { error: "You cannot post in this channel." });
 			}
 			if (rateLimited("chatv2:" + me, 5, 10 * 1000)) return sendJson(res, 429, { error: "Slow down." });
+			const slowmode = ch.slowmodeSeconds || 0;
+			if (slowmode > 0 && !mod && !admin) {
+				const key = `${ch.id}:${me}`;
+				const lastSentAt = slowmodeTracker.get(key) || 0;
+				const elapsedSec = (Date.now() - lastSentAt) / 1000;
+				if (lastSentAt > 0 && elapsedSec < slowmode) {
+					const waitSec = Math.ceil(slowmode - elapsedSec);
+					return sendJson(res, 429, { error: `Slowmode active. Wait ${waitSec} seconds.` });
+				}
+			}
 			const rawText = typeof body?.text === "string" ? body.text.trim() : "";
 			const hasFiles = Array.isArray(body?.attachments) && body.attachments.length > 0;
 			const hasPoll = body?.poll !== undefined && body?.poll !== null;
@@ -667,6 +697,9 @@ export function createChatV2(ctx) {
 				deleted: false,
 			};
 			store.messages.push(msg);
+			if (slowmode > 0 && !mod && !admin) {
+				slowmodeTracker.set(`${ch.id}:${me}`, Date.now());
+			}
 			// Claim files.
 			for (const fid of attachments) {
 				const f = store.files.find((x) => x.id === fid);
@@ -1423,6 +1456,39 @@ export function createChatV2(ctx) {
 			return sendJson(res, 200, { ok: true });
 		}
 
+		// ----- POST /mod/kick -----
+		if (req.method === "POST" && path === "/mod/kick") {
+			if (!mod && !admin) return sendJson(res, 403, { error: "Moderators only." });
+			const target = typeof body?.userId === "string" ? body.userId.trim().toLowerCase() : "";
+			if (!target) return sendJson(res, 400, { error: "userId required." });
+			if (!db().users?.[target]) return sendJson(res, 404, { error: "User not found." });
+			if (isAdminAccount(target)) return sendJson(res, 403, { error: "Cannot kick an administrator." });
+			const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 200) : "";
+			disconnectUser(target);
+			writeAudit(store, { by: me, action: "kick", target, detail: reason || undefined });
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+
+		// ----- POST /mod/purge-user -----
+		if (req.method === "POST" && path === "/mod/purge-user") {
+			if (!mod && !admin) return sendJson(res, 403, { error: "Moderators only." });
+			const target = typeof body?.userId === "string" ? body.userId.trim().toLowerCase() : "";
+			if (!target) return sendJson(res, 400, { error: "userId required." });
+			if (!db().users?.[target]) return sendJson(res, 404, { error: "User not found." });
+			if (isAdminAccount(target)) return sendJson(res, 403, { error: "Cannot purge an administrator." });
+			const channelId = typeof body?.channelId === "string" && body.channelId.trim() ? body.channelId.trim() : null;
+			const matching = store.messages.filter((m) => !m.deleted && m.author === target && (!channelId || m.channelId === channelId));
+			const toDelete = matching.slice(-100);
+			for (const m of toDelete) {
+				deleteMessageAndFiles(store, m, me);
+			}
+			const removed = toDelete.length;
+			writeAudit(store, { by: me, action: "purge-user", target, detail: `${removed} message(s)${channelId ? ` in #${channelId}` : ""}` });
+			saveDb();
+			return sendJson(res, 200, { ok: true, removed });
+		}
+
 		// ----- GET /admin/audit -----
 		if (req.method === "GET" && path === "/admin/audit") {
 			if (!admin) return sendJson(res, 403, { error: "Admins only." });
@@ -1678,6 +1744,42 @@ export function createChatV2(ctx) {
 			writeAudit(store, { by: me, action: "user-roles-updated", target, detail: roleIds.join(",") });
 			saveDb();
 			return sendJson(res, 200, { user: userShape(target) });
+		}
+		const roleMembersMatch = path.match(/^\/roles\/([^/]+)\/members$/);
+		if (req.method === "POST" && roleMembersMatch) {
+			if (!mod && !admin) return sendJson(res, 403, { error: "Moderators only." });
+			const roleId = safeDecode(roleMembersMatch[1]);
+			const role = (store.roles || []).find((r) => r.id === roleId);
+			if (!role) return sendJson(res, 404, { error: "Role not found." });
+			if (!admin && (role.permissions?.manage || role.name?.toLowerCase() === "admin")) {
+				return sendJson(res, 403, { error: "Only admins can assign this role." });
+			}
+			const target = typeof body?.userId === "string" ? body.userId.trim().toLowerCase() : "";
+			if (!target) return sendJson(res, 400, { error: "userId required." });
+			const user = db().users?.[target];
+			if (!user) return sendJson(res, 404, { error: "User not found." });
+			user.chatV2Roles ??= [];
+			if (!user.chatV2Roles.includes(role.id)) user.chatV2Roles.push(role.id);
+			writeAudit(store, { by: me, action: "role-member-added", target, detail: role.id });
+			saveDb();
+			return sendJson(res, 200, { ok: true, user: userShape(target) });
+		}
+		const roleMemberDelMatch = path.match(/^\/roles\/([^/]+)\/members\/([^/]+)$/);
+		if (req.method === "DELETE" && roleMemberDelMatch) {
+			if (!mod && !admin) return sendJson(res, 403, { error: "Moderators only." });
+			const roleId = safeDecode(roleMemberDelMatch[1]);
+			const role = (store.roles || []).find((r) => r.id === roleId);
+			if (!role) return sendJson(res, 404, { error: "Role not found." });
+			if (!admin && (role.permissions?.manage || role.name?.toLowerCase() === "admin")) {
+				return sendJson(res, 403, { error: "Only admins can remove this role." });
+			}
+			const target = (safeDecode(roleMemberDelMatch[2]) || "").toLowerCase();
+			const user = db().users?.[target];
+			if (!user) return sendJson(res, 404, { error: "User not found." });
+			user.chatV2Roles = (user.chatV2Roles || []).filter((rid) => rid !== role.id);
+			writeAudit(store, { by: me, action: "role-member-removed", target, detail: role.id });
+			saveDb();
+			return sendJson(res, 200, { ok: true, user: userShape(target) });
 		}
 		const chPermsMatch = path.match(/^\/channels\/([^/]+)\/permissions$/);
 		if (req.method === "PUT" && chPermsMatch) {

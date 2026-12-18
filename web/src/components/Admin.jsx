@@ -1333,6 +1333,14 @@ function MigrationDashboard({ users, reload, onInspect }) {
 	);
 }
 
+const SITE_ROLES = ["member", "vip", "helper", "mod", "admin"];
+
+function normalizeSiteRole(u) {
+	const raw = u?.role ? String(u.role).toLowerCase() : (u?.isAdmin ? "admin" : "member");
+	if (raw === "moderator") return "mod";
+	return SITE_ROLES.includes(raw) ? raw : "member";
+}
+
 function Users({ users, reload, onInspect }) {
 	const [q, setQ] = useState("");
 	const [filter, setFilter] = useState("all");
@@ -1340,6 +1348,8 @@ function Users({ users, reload, onInspect }) {
 	const [tempPassBanner, setTempPassBanner] = useState(null);
 	const [statusMsg, setStatusMsg] = useState("");
 	const [errMsg, setErrMsg] = useState("");
+	const [roleBusy, setRoleBusy] = useState(null);
+	const [roleFeedback, setRoleFeedback] = useState({});
 
 	const shown = users.filter((u) => {
 		if (q.trim() && !(u.email || "").toLowerCase().includes(q.trim().toLowerCase())) return false;
@@ -1391,6 +1401,25 @@ function Users({ users, reload, onInspect }) {
 			reload();
 		} catch (e) {
 			setErrMsg(e.message);
+		}
+	}
+
+	async function handleRoleChange(u, nextRole) {
+		const emailKey = u.email;
+		setRoleBusy(emailKey);
+		setRoleFeedback((prev) => ({ ...prev, [emailKey]: null }));
+		setErrMsg("");
+		try {
+			await api("POST", `/api/admin/users/${encodeURIComponent(emailKey)}/role`, { role: nextRole });
+			setRoleFeedback((prev) => ({ ...prev, [emailKey]: { ok: true, text: `Role: ${nextRole}` } }));
+			reload();
+			setTimeout(() => {
+				setRoleFeedback((prev) => (prev[emailKey]?.ok ? { ...prev, [emailKey]: null } : prev));
+			}, 2500);
+		} catch (e) {
+			setRoleFeedback((prev) => ({ ...prev, [emailKey]: { ok: false, text: e.message } }));
+		} finally {
+			setRoleBusy(null);
 		}
 	}
 
@@ -1447,12 +1476,20 @@ function Users({ users, reload, onInspect }) {
 							const legacy = isUserLegacy(u);
 							const locked = isUserLocked(u);
 							const banned = isUserBanned(u);
+							const role = normalizeSiteRole(u);
+							const fb = roleFeedback[u.email];
+							const roleBadgeClass =
+								role === "admin" ? "is-admin" :
+								role === "mod" ? "is-warn" :
+								role === "vip" || role === "helper" ? "is-v2" : "";
 							return (
 								<div key={u.email} className="list-row admin-row adm-user-row">
 									<span className="what">
 										<span className="adm-row-title">
 											<strong>{u.email}</strong>
-											{u.isAdmin && <span className="adm-badge is-admin">Admin</span>}
+											<span className={"adm-badge" + (roleBadgeClass ? " " + roleBadgeClass : "")}>
+												{role}
+											</span>
 											<span className={"adm-badge " + (legacy ? "is-legacy" : "is-v2")}>
 												{legacy ? "Legacy v1" : "v2 Secured"}
 											</span>
@@ -1467,6 +1504,26 @@ function Users({ users, reload, onInspect }) {
 										</small>
 									</span>
 									<span className="row-actions">
+										<label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+											<span style={{ opacity: 0.75 }}>Role</span>
+											<select
+												className="adm-select"
+												aria-label={`Role for ${u.email}`}
+												value={role}
+												disabled={roleBusy === u.email}
+												onChange={(e) => handleRoleChange(u, e.target.value)}
+												style={{ padding: "4px 8px", borderRadius: 6, fontSize: 12 }}
+											>
+												{SITE_ROLES.map((r) => (
+													<option key={r} value={r}>{r}</option>
+												))}
+											</select>
+										</label>
+										{fb && (
+											<span style={{ fontSize: 12, color: fb.ok ? "#23a55a" : "#ed4245" }}>
+												{fb.text}
+											</span>
+										)}
 										<button type="button" className="adm-btn" onClick={() => onInspect(u.email)}>
 											Inspect Security
 										</button>

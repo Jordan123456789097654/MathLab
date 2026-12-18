@@ -8,7 +8,7 @@ import { NotificationsProvider, useNotifications } from "./shell/Notifications.j
 import { setKilled } from "./apps/killed.js";
 import { toggleDictation } from "./dictation.js";
 import { usePerfMode } from "./perf.js";
-import { setViewerIsAdmin, setSafeMode, appById } from "./apps/registry.js";
+import { setViewerIsAdmin, setViewerIsModerator, setSafeMode, appById } from "./apps/registry.js";
 import Boot from "./shell/Boot.jsx";
 import Lock from "./shell/Lock.jsx";
 import Desktop from "./shell/Desktop.jsx";
@@ -590,9 +590,16 @@ function OSRootInner({ account, isAdmin, onExit }) {
 		};
 	}, [account, isAdmin, onExit]);
 
-	// The registry hides admin apps from everyone who isn't an admin.
+	// The registry hides admin/mod apps from everyone who isn't an admin/mod.
 	useEffect(() => {
 		setViewerIsAdmin(isAdmin === true);
+		if (isAdmin) setViewerIsModerator(true);
+		fetch("/api/me", { credentials: "same-origin" })
+			.then((r) => (r.ok ? r.json() : null))
+			.then((d) => {
+				if (d) setViewerIsModerator(d.isModerator === true || d.role === "mod" || d.isAdmin === true);
+			})
+			.catch(() => {});
 	}, [isAdmin]);
 
 	// If the account is signed out, suspended or banned while the desktop is open, return to the sign-in screen.
