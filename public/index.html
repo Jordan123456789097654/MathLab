@@ -12,6 +12,14 @@
 </head>
 <body>
 	<div id="root"></div>
+	<script>
+		// Ensure stale service workers update immediately so /scramjet/scramjet.js never gets stuck on an old 503 handler.
+		if ("serviceWorker" in navigator) {
+			navigator.serviceWorker.getRegistrations().then(function (regs) {
+				regs.forEach(function (r) { try { r.update(); } catch (e) {} });
+			}).catch(function () {});
+		}
+	</script>
 	<!-- Scramjet's browser globals must load before the app module runs. -->
 	<script src="/scramjet/scramjet.js"></script>
 	<script src="/controller/controller.api.js"></script>
