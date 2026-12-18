@@ -4,7 +4,7 @@ import { CHANGELOG } from "../../changelog.js";
 
 // The version shown is always the newest entry in the changelog, so the two never disagree.
 const OS_VERSION = CHANGELOG[0]?.version ?? "1.0";
-const OS_CODENAME = "Chalkboard";
+const OS_CODENAME = "Command Center";
 
 const HOW_IT_WORKS = [
 	"MathLabOS runs in your browser. Each app is a small program that opens in its own window on the desktop.",

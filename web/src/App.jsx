@@ -12,6 +12,7 @@ import { restoreBrowserState, startBrowserSync, clearBrowserState } from "./lib/
 import { runExtensions, hostMatches } from "./lib/extensions.js";
 import { actionFor, comboFrom } from "./lib/shortcuts.js";
 import Account from "./components/Account.jsx";
+import HolidayPopup from "./components/HolidayPopup.jsx";
 import Settings from "./components/Settings.jsx";
 import History from "./components/History.jsx";
 import Admin from "./components/Admin.jsx";
@@ -1706,6 +1707,8 @@ export default function App() {
 			</main>
 
 			{menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+
+			<HolidayPopup account={account} />
 
 			<Account
 				open={accountOpen}

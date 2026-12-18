@@ -17,6 +17,7 @@ import Launcher from "./shell/Launcher.jsx";
 import SafeMode from "./shell/SafeMode.jsx";
 import Tour from "./shell/Tour.jsx";
 import StorageWatch from "./shell/StorageWatch.jsx";
+import HolidayPopup from "../components/HolidayPopup.jsx";
 import "./os.css";
 import "./chrome-look.css";
 import "./chrome-v2.css";
@@ -436,6 +437,8 @@ function DesktopLayer({ account, onLock, hidden }) {
 			<StorageWatch />
 
 			{tourOpen && <Tour account={account} onDone={() => setTourOpen(false)} />}
+
+			<HolidayPopup account={account} />
 		</div>
 	);
 }
