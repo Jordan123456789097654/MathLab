@@ -349,10 +349,28 @@ function Detail({ appId, installed, onChange, onBack, onOpenApp, onRemoveApp, on
 						<StarRating avgRating={app.avgRating} ratingCount={app.ratingCount} />
 					</div>
 					<p className="st-summary">{app.summary}</p>
+					{app.category === "Games" && (
+						<div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, fontSize: 12, color: "var(--os-muted, #9aa0a6)" }}>
+							<code>mathlab://games/{app.id}</code>
+							<button
+								type="button"
+								className="st-btn"
+								style={{ padding: "2px 8px", fontSize: 11 }}
+								onClick={() => navigator.clipboard?.writeText?.(`mathlab://games/${app.id}`).catch(() => {})}
+							>
+								Copy link
+							</button>
+						</div>
+					)}
 					<div className="st-actions">
+						{app.category === "Games" && (
+							<button className="st-btn st-btn--primary" onClick={() => onOpenApp(app.id, app)}>
+								Play in Browser
+							</button>
+						)}
 						{status === "none" && <button className="st-btn st-btn--primary" onClick={doInstall}>Install</button>}
 						{status === "update" && <button className="st-btn st-btn--primary" onClick={doInstall}>Update to {app.version}</button>}
-						{status !== "none" && <button className="st-btn st-btn--primary" onClick={() => onOpenApp(app.id)}>Open</button>}
+						{status !== "none" && app.category !== "Games" && <button className="st-btn st-btn--primary" onClick={() => onOpenApp(app.id, app)}>Open</button>}
 						{status !== "none" && !confirmUninstall && (
 							<button className="st-btn" onClick={() => setConfirmUninstall(true)}>Uninstall</button>
 						)}
@@ -839,7 +857,12 @@ export default function StoreApp() {
 											Update available
 										</span>
 									)}
-									<button className="st-btn" onClick={() => openApp("store:" + app.id)}>Open</button>
+									<button
+										className="st-btn"
+										onClick={() => app.category === "Games" ? openApp("browser", { url: `mathlab://games/${app.id}` }) : openApp("store:" + app.id)}
+									>
+										Open
+									</button>
 								</li>
 							))}
 						</ul>
@@ -856,7 +879,14 @@ export default function StoreApp() {
 						installed={installed}
 						onChange={refreshInstalled}
 						onBack={() => setView(previousView)}
-						onOpenApp={(id) => openApp("store:" + id)}
+						onOpenApp={(id, appObj) => {
+							const target = appObj || (apps || []).find((a) => a.id === id);
+							if (target?.category === "Games") {
+								openApp("browser", { url: `mathlab://games/${id}` });
+							} else {
+								openApp("store:" + id);
+							}
+						}}
 						onRemoveApp={(id) => {
 							setApps((prev) => (prev || []).filter((a) => a.id !== id));
 							setView(previousView);

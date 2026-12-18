@@ -218,10 +218,13 @@ function shortcutsFor(state) {
 	return [...counts.values()].sort((a, b) => b.count - a.count).slice(0, 8);
 }
 
-// "mathlab://settings", "chrome://history", or just "settings" all open an internal page.
+// "mathlab://settings", "mathlab://games/<id>", "chrome://history", or just "settings" all open an internal page.
 function internalPageFor(input, customPages = {}) {
-	const match = input.trim().toLowerCase().match(/^(?:mathlab|scramjet|chrome):\/\/(\w+)\/?$/);
-	const name = match ? match[1] : input.trim().toLowerCase();
+	const trimmed = input.trim().toLowerCase();
+	const gameMatch = trimmed.match(/^(?:mathlab|scramjet|chrome):\/\/games\/([a-f0-9]+)\/?$/);
+	if (gameMatch) return `games/${gameMatch[1]}`;
+	const match = trimmed.match(/^(?:mathlab|scramjet|chrome):\/\/(\w+)\/?$/);
+	const name = match ? match[1] : trimmed;
 	return INTERNAL[name] || customPages[name] ? name : null;
 }
 
@@ -579,6 +582,25 @@ export default function App() {
 			window.removeEventListener("focus", pull);
 		};
 	}, [auth, onDesktopPath]);
+
+	// Open ?url=... on launch and listen for mathlab-open-url messages from BrowserApp.
+	useEffect(() => {
+		const initialUrl = new URLSearchParams(window.location.search).get("url");
+		if (initialUrl) {
+			const page = internalPageFor(initialUrl, customPages);
+			const target = page ? `mathlab://${page}` : initialUrl;
+			dispatch({ type: "new", url: target, title: page?.startsWith("games/") ? "Game" : (customPages[page]?.title || INTERNAL[page] || target) });
+		}
+		const onMsg = (e) => {
+			const d = e.data;
+			if (!d || d.type !== "mathlab-open-url" || typeof d.url !== "string" || !d.url.trim()) return;
+			const page = internalPageFor(d.url, customPages);
+			const target = page ? `mathlab://${page}` : d.url.trim();
+			dispatch({ type: "new", url: target, title: page?.startsWith("games/") ? "Game" : (customPages[page]?.title || INTERNAL[page] || target) });
+		};
+		window.addEventListener("message", onMsg);
+		return () => window.removeEventListener("message", onMsg);
+	}, []);
 
 	// Site status (maintenance and announcement). Checked every 30 seconds, so a maintenance switch reaches open pages.
 	const [site, setSite] = useState(null);
@@ -1823,6 +1845,8 @@ function TabPage({
 	const [query, setQuery] = useState("");
 	const isInternal = tab.url.startsWith("mathlab://");
 	const page = isInternal ? tab.url.slice("mathlab://".length) : null;
+	const isGamePage = Boolean(isInternal && page && page.startsWith("games/"));
+	const gameId = isGamePage ? page.slice("games/".length) : null;
 	const host = !isInternal && tab.url ? hostOf(tab.url) : "";
 	const zoom = host ? (state.zoom[host] ?? 1) : 1;
 
@@ -2004,12 +2028,13 @@ function TabPage({
 				</div>
 			)}
 			{showInternal && (
-				<div className="internal active">
-					{page !== "chat" && (
+				<div className="internal active" style={isGamePage ? { padding: 0, display: "flex", flexDirection: "column", height: "100%" } : undefined}>
+					{page !== "chat" && !isGamePage && (
 						<div className="internal-header">
 							<h1>{customPages[page]?.title || INTERNAL[page]}</h1>
 						</div>
 					)}
+					{isGamePage && <StoreGameFrame gameId={gameId} />}
 					{page === "settings" && (
 						<Settings
 							state={state}
@@ -2034,6 +2059,58 @@ function TabPage({
 				</div>
 			)}
 		</>
+	);
+}
+
+function StoreGameFrame({ gameId }) {
+	const [srcDoc, setSrcDoc] = useState("");
+	const [error, setError] = useState("");
+	const [title, setTitle] = useState("Loading game…");
+
+	useEffect(() => {
+		let cancelled = false;
+		setSrcDoc("");
+		setError("");
+		setTitle("Loading game…");
+		api("GET", `/api/store/apps/${encodeURIComponent(gameId)}`)
+			.then(async (res) => {
+				const app = res?.app;
+				if (!app) throw new Error("Game not found.");
+				if (!cancelled) setTitle(app.name || "Game");
+				const pkgRes = await fetch(`/api/store/apps/${encodeURIComponent(app.id)}/package/${encodeURIComponent(app.version)}`, {
+					credentials: "same-origin",
+				});
+				if (!pkgRes.ok) throw new Error(`HTTP ${pkgRes.status}`);
+				const pkg = await pkgRes.json();
+				if (!cancelled) setSrcDoc(pkg.html || "");
+			})
+			.catch((err) => {
+				if (!cancelled) setError(err?.message || "Failed to load game.");
+			});
+		return () => { cancelled = true; };
+	}, [gameId]);
+
+	if (error) {
+		return (
+			<div style={{ padding: 24, color: "#f28b82", fontSize: 14 }}>
+				Could not load game ({gameId}): {error}
+			</div>
+		);
+	}
+	if (!srcDoc) {
+		return (
+			<div style={{ display: "flex", alignItems: "center", justifyContent: "center", flex: 1, color: "#9aa0a6", fontSize: 14 }}>
+				Loading {title}…
+			</div>
+		);
+	}
+	return (
+		<iframe
+			title={title}
+			srcDoc={srcDoc}
+			sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-popups"
+			style={{ width: "100%", height: "100%", flex: 1, border: "none", display: "block", background: "#0b0d12" }}
+		/>
 	);
 }
 
