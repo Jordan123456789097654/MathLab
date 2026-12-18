@@ -152,19 +152,32 @@ export function createStore(ctx) {
 
 		const session = sessionFor(req);
 
+		// --- GET /api/store/games  (dedicated catalog for mathlab://games)
+		if (req.method === "GET" && pathname === "/api/store/games") {
+			const url = new URL("http://x" + req.url);
+			const q = (url.searchParams.get("q") || "").toLowerCase().trim();
+			const store = data(getDb);
+			const removedCatalog = store.removedCatalogIds || {};
+			let games = YES_CATALOG.list.filter((a) => !removedCatalog[a.id]);
+			if (q) games = games.filter((a) => a.name.toLowerCase().includes(q));
+			return sendJson(res, 200, {
+				games: games.map((g) => ({
+					id: g.id,
+					name: g.name,
+					developer: g.developer,
+					icon: g.icon,
+					featured: !!g.featured,
+				})),
+			});
+		}
+
 		// --- GET /api/store/apps?category=
 		if (req.method === "GET" && pathname === "/api/store/apps") {
 			const url = new URL("http://x" + req.url);
 			const category = url.searchParams.get("category") || null;
 			const q = (url.searchParams.get("q") || "").toLowerCase().trim();
 			const store = data(getDb);
-			const removedCatalog = store.removedCatalogIds || {};
-			const catalogRatings = store.catalogRatings || {};
-			const customApps = Object.values(store.apps).filter((a) => a.status === "approved");
-			const catalogApps = YES_CATALOG.list
-				.filter((a) => !removedCatalog[a.id] && !store.apps[a.id])
-				.map((a) => ({ ...a, ratings: catalogRatings[a.id] || {} }));
-			let apps = [...customApps, ...catalogApps];
+			let apps = Object.values(store.apps).filter((a) => a.status === "approved");
 			if (category) apps = apps.filter((a) => a.category === category);
 			if (q) apps = apps.filter((a) => a.name.toLowerCase().includes(q) || (a.summary || "").toLowerCase().includes(q));
 			return sendJson(res, 200, { apps: apps.map(publicApp) });
