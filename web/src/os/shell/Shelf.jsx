@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { APPS, visibleApps } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
 import { useWindows } from "../windows/WindowManager.jsx";
-import { useBellSchedule, saveBellLabels } from "./DesktopWidgets.jsx";
+import { useBellSchedule } from "./DesktopWidgets.jsx";
 import Tray from "./Tray.jsx";
 import "./shelfMenu.css";
 
@@ -162,7 +162,7 @@ export default function Shelf({
 		restoreWindow,
 	} = useWindows();
 
-	const { schedule, bell, customLabels } = useBellSchedule();
+	const { schedule, bell } = useBellSchedule();
 	const [bellOpen, setBellOpen] = useState(false);
 	const bellWrapRef = useRef(null);
 
@@ -529,28 +529,13 @@ export default function Shelf({
 					<div className="os-bell-popover" role="dialog" aria-label="Bell Schedule">
 						<div className="os-bell-pop-head">
 							<span>Today's Schedule</span>
-							<button
-								type="button"
-								className="os-bell-pop-link"
-								onClick={() => { setBellOpen(false); openApp("settings", { section: "personalization" }); }}
-							>
-								Customize
-							</button>
 						</div>
 						<div className="os-bell-pop-list">
 							{schedule.map((p) => {
 								const isCur = bell.current?.id === p.id;
 								return (
 									<div key={p.id} className={"os-bell-pop-row" + (isCur ? " is-current" : "")}>
-										<input
-											type="text"
-											className="os-bell-pop-label-input"
-											value={customLabels[p.id] ?? ""}
-											placeholder={p.defaultLabel}
-											maxLength={24}
-											onChange={(e) => saveBellLabels({ ...customLabels, [p.id]: e.target.value })}
-											aria-label={`Label for ${p.defaultLabel}`}
-										/>
+										<span className="os-bell-pop-label">{p.label}</span>
 										<span className="os-bell-pop-time">{p.start} – {p.end}</span>
 									</div>
 								);

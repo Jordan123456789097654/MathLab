@@ -5,7 +5,6 @@ import { getPerfMode, setPerfMode } from "../perf.js";
 import { APPS } from "./registry.js";
 import { useWindows } from "../windows/WindowManager.jsx";
 import { WALLPAPER_NAMES, DYNAMIC_WALLPAPERS } from "../shell/Desktop.jsx";
-import { DEFAULT_BELL_SCHEDULE, loadBellLabels, saveBellLabels } from "../shell/DesktopWidgets.jsx";
 import { SOUND_PACKS, SOUND_NAMES, getSoundSettings, saveSoundSettings, playSound } from "../sounds.js";
 import "./settingsApp.css";
 
@@ -436,7 +435,6 @@ function PersonalizationSection() {
 	const [glassBlur, setGlassBlur] = useState(() => Number(readShell().glassBlur ?? 12));
 	const [cornerRadius, setCornerRadius] = useState(() => readShell().cornerRadius ?? "rounded");
 	const [iconPack, setIconPack] = useState(() => readShell().iconPack ?? "default");
-	const [bellLabels, setBellLabels] = useState(loadBellLabels);
 	const [showSec, setShowSec] = useState(() => !!readShell().showSeconds);
 	const [use24h,  setUse24h]  = useState(() => !!readShell().use24h);
 	const [dateFmtPref, setDateFmtPref] = useState(() => readShell().dateFormat ?? "browser");
@@ -482,12 +480,6 @@ function PersonalizationSection() {
 		writeShell({ iconPack: val });
 		document.documentElement.setAttribute("data-icon-pack", val);
 		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { iconPack: val } }));
-	}
-
-	function handleBellLabel(id, val) {
-		const next = { ...bellLabels, [id]: val };
-		setBellLabels(next);
-		saveBellLabels(next);
 	}
 
 	function handleTheme(val) {
@@ -652,39 +644,6 @@ function PersonalizationSection() {
 							<option value="monochrome">Monochrome</option>
 							<option value="vibrant">Vibrant</option>
 						</select>
-					}
-				/>
-			</SettingsCard>
-
-			<SettingsCard title="Bell Schedule Labels">
-				{DEFAULT_BELL_SCHEDULE.map(p => (
-					<SettingsRow
-						key={p.id}
-						label={`${p.label} (${p.start} – ${p.end})`}
-						control={
-							<input
-								type="text"
-								className="os-sinput-inline"
-								value={bellLabels[p.id] ?? ""}
-								placeholder={p.label}
-								maxLength={28}
-								onChange={e => handleBellLabel(p.id, e.target.value)}
-								aria-label={`Custom label for ${p.label}`}
-							/>
-						}
-					/>
-				))}
-				<SettingsRow
-					label="Reset period labels"
-					description="Restore default Period 1–7 labels"
-					control={
-						<button
-							type="button"
-							className="os-sbtn"
-							onClick={() => { setBellLabels({}); saveBellLabels({}); }}
-						>
-							Reset
-						</button>
 					}
 				/>
 			</SettingsCard>
@@ -1040,46 +999,6 @@ function ShelfSection() {
 
 	return (
 		<>
-			<SettingsCard title="Focus / Study Mode">
-				<SettingsRow
-					label="Enable Focus Mode"
-					description="Blocks distracting apps (Games & Chat) and silences chat notifications"
-					control={
-						<Toggle
-							id="focus-mode-toggle"
-							checked={focusCfg.active}
-							onChange={val => updateFocus({
-								active: val,
-								durationMin: focusCfg.durationMin,
-								endsAt: val ? Date.now() + focusCfg.durationMin * 60000 : null,
-							})}
-						/>
-					}
-				/>
-				<SettingsRow
-					label="Focus duration"
-					description="Choose session length"
-					control={
-						<div className="os-sseg-row">
-							{[15, 25, 45].map(m => (
-								<button
-									key={m}
-									type="button"
-									className={"os-sbtn" + (focusCfg.durationMin === m ? " os-sbtn--primary" : "")}
-									onClick={() => updateFocus({
-										active: focusCfg.active,
-										durationMin: m,
-										endsAt: focusCfg.active ? Date.now() + m * 60000 : null,
-									})}
-								>
-									{m}m
-								</button>
-							))}
-						</div>
-					}
-				/>
-			</SettingsCard>
-
 			<SettingsCard title="Behaviour">
 				<SettingsRow
 					label="Auto-hide shelf"

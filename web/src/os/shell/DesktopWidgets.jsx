@@ -420,22 +420,13 @@ function SystemMonitorWidget({ onClose }) {
 }
 
 function BellCountdownWidget({ onClose }) {
-	const { schedule, bell, customLabels } = useBellSchedule();
-	const [editing, setEditing] = useState(false);
-
-	function updateLabel(id, val) {
-		const next = { ...customLabels, [id]: val };
-		saveBellLabels(next);
-	}
+	const { schedule, bell } = useBellSchedule();
 
 	return (
 		<div className="os-widget-card os-widget-bell" role="region" aria-label="Bell countdown widget">
 			<div className="os-widget-head">
 				<span className="os-widget-title">Bell Schedule</span>
 				<div className="os-widget-actions">
-					<button type="button" className="os-widget-pill" onClick={() => setEditing((v) => !v)}>
-						{editing ? "Done" : "Edit"}
-					</button>
 					<button type="button" className="os-widget-close" onClick={onClose} aria-label="Hide Bell Countdown">×</button>
 				</div>
 			</div>
@@ -454,24 +445,6 @@ function BellCountdownWidget({ onClose }) {
 							? "Bell schedule disabled"
 							: `All ${schedule.length} periods complete`}
 			</div>
-			{editing && (
-				<div className="os-widget-bell-edit">
-					{schedule.map((p) => (
-						<div key={p.id} className="os-widget-bell-edit-row">
-							<span className="os-widget-bell-time">{p.start}</span>
-							<input
-								type="text"
-								className="os-widget-bell-input"
-								value={customLabels[p.id] ?? ""}
-								placeholder={p.defaultLabel}
-								maxLength={28}
-								onChange={(e) => updateLabel(p.id, e.target.value)}
-								aria-label={`Custom label for ${p.defaultLabel}`}
-							/>
-						</div>
-					))}
-				</div>
-			)}
 		</div>
 	);
 }
