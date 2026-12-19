@@ -1422,9 +1422,26 @@ function getServerBuildId() {
 			createdAt: user.createdAt,
 			migratedAt: user.migratedAt || null,
 			achievements: user.achievements || [],
+			acknowledgedHolidays: Array.isArray(user.acknowledgedHolidays) ? user.acknowledgedHolidays : [],
 			securityLog: (user.securityLog || []).slice(0, 20),
 			notices: (user.notices || []).slice(0, 10),
 		});
+	}
+
+	if (req.method === "POST" && pathname === "/api/me/holiday-ack") {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		const id = typeof body?.id === "string" ? body.id.trim() : "";
+		if (!id || id.length > 32) return sendJson(res, 400, { error: "Invalid holiday id." });
+		const user = db.users[me.email];
+		if (!user) return sendJson(res, 404, { error: "User not found." });
+		user.acknowledgedHolidays ||= [];
+		if (!user.acknowledgedHolidays.includes(id)) {
+			user.acknowledgedHolidays.push(id);
+			if (user.acknowledgedHolidays.length > 50) user.acknowledgedHolidays.splice(0, user.acknowledgedHolidays.length - 50);
+			saveDb();
+		}
+		return sendJson(res, 200, { ok: true, acknowledgedHolidays: user.acknowledgedHolidays });
 	}
 
 	if (req.method === "POST" && pathname === "/api/auth/logout") {

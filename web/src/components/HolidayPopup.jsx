@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-
-const STORAGE_KEY = "mathlabos-holiday-seen-v3";
+import { api } from "../lib/api.js";
 
 function detectHoliday(now = new Date()) {
 	const m = now.getMonth() + 1;
@@ -49,31 +48,25 @@ function detectHoliday(now = new Date()) {
 	return null;
 }
 
-function hasSeen(holidayId, account) {
-	try {
-		const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {};
-		return raw[`${account || "anon"}:${holidayId}`] === true;
-	} catch {
-		return false;
-	}
-}
-
-function markSeen(holidayId, account) {
-	try {
-		const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {};
-		raw[`${account || "anon"}:${holidayId}`] = true;
-		localStorage.setItem(STORAGE_KEY, JSON.stringify(raw));
-	} catch {}
-}
-
 export default function HolidayPopup({ account }) {
 	const [holiday, setHoliday] = useState(null);
 
 	useEffect(() => {
-		const h = detectHoliday();
-		if (h && !hasSeen(h.id, account)) {
-			setHoliday(h);
+		if (!account) {
+			setHoliday(null);
+			return;
 		}
+		const h = detectHoliday();
+		if (!h) return;
+		let cancelled = false;
+		api("GET", "/api/me")
+			.then((me) => {
+				if (cancelled) return;
+				const acked = Array.isArray(me?.acknowledgedHolidays) ? me.acknowledgedHolidays : [];
+				if (!acked.includes(h.id)) setHoliday(h);
+			})
+			.catch(() => {});
+		return () => { cancelled = true; };
 	}, [account]);
 
 	useEffect(() => {
@@ -86,7 +79,9 @@ export default function HolidayPopup({ account }) {
 	});
 
 	function dismiss(remember = true) {
-		if (remember && holiday) markSeen(holiday.id, account);
+		if (remember && holiday) {
+			api("POST", "/api/me/holiday-ack", { id: holiday.id }).catch(() => {});
+		}
 		setHoliday(null);
 	}
 
