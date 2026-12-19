@@ -1147,12 +1147,22 @@ async function handleApi(req, res, pathname) {
 		return res.end(icon.body);
 	}
 
+function getServerBuildId() {
+	try {
+		const html = fs.readFileSync(path.join(PUBLIC_DIR, "index.html"), "utf8");
+		return crypto.createHash("sha256").update(html).digest("hex").slice(0, 12);
+	} catch {
+		return process.env.RAILWAY_DEPLOYMENT_ID || "dev";
+	}
+}
+
 	if (req.method === "GET" && pathname === "/api/config") {
 		return sendJson(res, 200, {
 			announcement: db.config.announcement,
 			maintenance: db.config.maintenance,
 			maintenanceUntil: db.config.maintenanceUntil ?? null,
 			scheduledMaintenance: db.config.scheduledMaintenance || null,
+			buildId: getServerBuildId(),
 		});
 	}
 

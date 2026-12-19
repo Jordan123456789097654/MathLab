@@ -370,6 +370,109 @@ function BlockedPage({ host, onStartPage }) {
 	);
 }
 
+function UpdatingScreen() {
+	const [seconds, setSeconds] = useState(5);
+	const steps = [
+		"Downloading new MathLabOS build…",
+		"Updating desktop & system apps…",
+		"Finishing update…",
+	];
+	const stepIdx = seconds >= 4 ? 0 : seconds >= 2 ? 1 : 2;
+	const pct = Math.min(100, Math.round(((5 - seconds) / 5) * 100));
+
+	useEffect(() => {
+		const id = setInterval(() => {
+			setSeconds((s) => {
+				if (s <= 1) {
+					clearInterval(id);
+					window.location.reload();
+					return 0;
+				}
+				return s - 1;
+			});
+		}, 1000);
+		return () => clearInterval(id);
+	}, []);
+
+	return (
+		<div
+			style={{
+				position: "fixed",
+				inset: 0,
+				zIndex: 99999,
+				display: "flex",
+				alignItems: "center",
+				justifyContent: "center",
+				background: "radial-gradient(circle at 50% 35%, #16223d 0%, #0a0d16 70%)",
+				color: "#e8eaed",
+				fontFamily: "system-ui, -apple-system, sans-serif",
+				padding: 24,
+			}}
+		>
+			<div
+				style={{
+					width: 420,
+					maxWidth: "100%",
+					background: "rgba(22, 26, 36, 0.92)",
+					border: "1px solid rgba(255,255,255,0.1)",
+					borderRadius: 18,
+					padding: "32px 28px",
+					textAlign: "center",
+					boxShadow: "0 24px 64px rgba(0,0,0,0.6)",
+				}}
+			>
+				<div style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-0.5px", marginBottom: 8 }}>
+					<span>MathLab</span>
+					<span style={{ color: "#8ab4f8" }}>OS</span>
+				</div>
+				<h1 style={{ margin: "0 0 8px", fontSize: 19, fontWeight: 700 }}>MathLabOS is updating</h1>
+				<p style={{ margin: "0 0 20px", fontSize: 13, color: "#9aa0a6" }}>
+					A new deployment is ready. {steps[stepIdx]}
+				</p>
+				<div
+					style={{
+						width: "100%",
+						height: 6,
+						borderRadius: 999,
+						background: "rgba(255,255,255,0.1)",
+						overflow: "hidden",
+						marginBottom: 14,
+					}}
+				>
+					<div
+						style={{
+							width: `${Math.max(12, pct)}%`,
+							height: "100%",
+							borderRadius: 999,
+							background: "linear-gradient(90deg, #8ab4f8, #c58af9)",
+							transition: "width 0.4s ease",
+						}}
+					/>
+				</div>
+				<div style={{ fontSize: 12, color: "#9aa0a6", marginBottom: 18 }}>
+					Restarting automatically in {seconds}s…
+				</div>
+				<button
+					type="button"
+					onClick={() => window.location.reload()}
+					style={{
+						padding: "9px 20px",
+						borderRadius: 999,
+						border: "none",
+						background: "#8ab4f8",
+						color: "#111",
+						fontSize: 13,
+						fontWeight: 700,
+						cursor: "pointer",
+					}}
+				>
+					Restart now
+				</button>
+			</div>
+		</div>
+	);
+}
+
 function MaintenanceBanner({ scheduledMaintenance }) {
 	const startAt = scheduledMaintenance?.startAt;
 	const targetMs = typeof startAt === "number" ? startAt : startAt ? Date.parse(startAt) : NaN;
@@ -603,15 +706,27 @@ export default function App() {
 		return () => window.removeEventListener("message", onMsg);
 	}, []);
 
-	// Site status (maintenance and announcement). Checked every 30 seconds, so a maintenance switch reaches open pages.
+	// Site status (maintenance, announcement, and live deployment buildId). Checked every 20 seconds.
 	const [site, setSite] = useState(null);
+	const [updateReady, setUpdateReady] = useState(false);
+	const [adminMaintenanceBypass, setAdminMaintenanceBypass] = useState(false);
+	const initialBuildIdRef = useRef(null);
 	useEffect(() => {
 		const check = () =>
 			api("GET", "/api/config")
-				.then(setSite)
+				.then((d) => {
+					setSite(d);
+					if (d?.buildId) {
+						if (!initialBuildIdRef.current) {
+							initialBuildIdRef.current = d.buildId;
+						} else if (d.buildId !== initialBuildIdRef.current) {
+							setUpdateReady(true);
+						}
+					}
+				})
 				.catch(() => {});
 		check();
-		const timer = setInterval(check, 30000);
+		const timer = setInterval(check, 20000);
 		return () => clearInterval(timer);
 	}, []);
 
@@ -1197,8 +1312,17 @@ export default function App() {
 	}
 	if (auth === "changeusername") return <ForceUsernameChange currentUsername={account} onDone={recheck} onSignOut={signOut} />;
 	if (auth === "pending") return <Pending email={account} onRecheck={recheck} onSignOut={signOut} />;
-	// Maintenance: signed-in people other than admins see the maintenance screen.
-	if (auth === "ok" && site?.maintenance && !isAdmin) return <Maintenance site={site} onRecheck={() => window.location.reload()} />;
+	if (updateReady) return <UpdatingScreen />;
+	// Maintenance: blocks everyone (even before Sign-In) except admins.
+	if (site?.maintenance && !isAdmin && !adminMaintenanceBypass) {
+		return (
+			<Maintenance
+				site={site}
+				onRecheck={() => window.location.reload()}
+				onAdminSignIn={() => setAdminMaintenanceBypass(true)}
+			/>
+		);
+	}
 	if (!account) {
 		return (
 			<SignInScreen
