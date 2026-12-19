@@ -67,7 +67,7 @@ function GamesBrowserApp({ windowId, props }) {
 
 export const APPS = [
 	{ id: "browser", title: "Browser", icon: "globe", component: BrowserApp, pinned: true, launcher: true },
-	{ id: "games", title: "Games", icon: "sparkle", component: GamesBrowserApp, pinned: true, launcher: true },
+	{ id: "games", title: "Games", icon: "gamepad", component: GamesBrowserApp, pinned: true, launcher: true },
 	{ id: "bible", title: "Bible", icon: "book", component: BibleApp, pinned: false, launcher: true },
 	{ id: "appbuilder", title: "App Builder", icon: "code", component: AppBuilderApp, pinned: false, launcher: true },
 	{ id: "files", title: "Files", icon: "folder", component: FilesApp, pinned: true, launcher: true },
@@ -80,8 +80,8 @@ export const APPS = [
 	{ id: "taskmanager", title: "Task Manager", icon: "activity", component: TaskManagerApp, pinned: false, launcher: true },
 	{ id: "terminal", title: "Terminal", icon: "terminal", component: TerminalApp, pinned: false, launcher: true },
 	{ id: "vsstudio", title: "VS Studio", icon: "code", component: VsStudioApp, pinned: false, launcher: true },
-	{ id: "store", title: "Store", icon: "store", component: StoreApp, pinned: true, launcher: true },
-	{ id: "arcade", title: "Arcade & Leaderboards", icon: "sparkle", component: ArcadeApp, pinned: true, launcher: true },
+	{ id: "store", title: "Store", icon: "store", component: StoreApp, pinned: false, launcher: true },
+	{ id: "arcade", title: "Arcade & Leaderboards", icon: "sparkle", component: ArcadeApp, pinned: false, launcher: true },
 	{ id: "devdocs", title: "Developer Docs", icon: "book", component: DevDocsApp, pinned: false, launcher: true },
 	{ id: "screenshot", title: "Screenshot", icon: "camera", component: ScreenshotApp, pinned: false, launcher: true },
 	{ id: "photos", title: "Photos", icon: "wallpaper", component: PhotosApp, pinned: false, launcher: true },

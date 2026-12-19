@@ -11,7 +11,7 @@ import Tray from "./Tray.jsx";
 import "./shelfMenu.css";
 
 const SHELL_KEY = "mathlabos-shell-v1";
-const PINS_KEY  = "mathlabos-pins-v1";
+const PINS_KEY  = "mathlabos-pins-v2";
 
 // ---- Shell prefs ------------------------------------------------------------
 
