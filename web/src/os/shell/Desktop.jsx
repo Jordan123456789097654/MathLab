@@ -69,6 +69,11 @@ export const DYNAMIC_WALLPAPERS = [
 	{ id: "waves", name: "Gradient Waves" },
 	{ id: "starfield", name: "Starfield" },
 	{ id: "sky", name: "Time-of-Day Sky" },
+	{ id: "aurora", name: "Aurora Borealis" },
+	{ id: "matrix", name: "Matrix Rain" },
+	{ id: "bokeh", name: "Floating Bokeh" },
+	{ id: "synthwave", name: "Synthwave Grid" },
+	{ id: "fireflies", name: "Midnight Fireflies" },
 ];
 
 function getSkyBackground(hour) {
@@ -149,6 +154,174 @@ function StarfieldCanvas() {
 	return <canvas ref={canvasRef} className="os-wp-canvas" aria-hidden="true" />;
 }
 
+function MatrixCanvas() {
+	const canvasRef = useRef(null);
+	useEffect(() => {
+		const canvas = canvasRef.current;
+		if (!canvas) return undefined;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) return undefined;
+		let rafId = 0;
+		const fontSize = 15;
+		let w = (canvas.width = window.innerWidth);
+		let h = (canvas.height = window.innerHeight);
+		let cols = Math.ceil(w / fontSize);
+		let drops = Array.from({ length: cols }, () => Math.random() * -40);
+		const chars = "01∑π√∞ΔλθαβMathLab";
+		const reduceMotion = document.documentElement.classList.contains("os-reduce-motion")
+			|| document.querySelector(".os-root")?.classList.contains("os-low-perf");
+
+		function onResize() {
+			w = canvas.width = window.innerWidth;
+			h = canvas.height = window.innerHeight;
+			cols = Math.ceil(w / fontSize);
+			drops = Array.from({ length: cols }, (_, i) => drops[i] ?? Math.random() * -30);
+		}
+		window.addEventListener("resize", onResize);
+
+		let last = 0;
+		function draw(ts) {
+			if (ts - last > 55) {
+				last = ts;
+				ctx.fillStyle = "rgba(4, 12, 8, 0.14)";
+				ctx.fillRect(0, 0, w, h);
+				ctx.font = `${fontSize}px monospace`;
+				for (let i = 0; i < drops.length; i++) {
+					const ch = chars[Math.floor(Math.random() * chars.length)];
+					ctx.fillStyle = Math.random() > 0.92 ? "#bbf7d0" : "#22c55e";
+					ctx.fillText(ch, i * fontSize, drops[i] * fontSize);
+					if (!reduceMotion) {
+						drops[i] += 1;
+						if (drops[i] * fontSize > h && Math.random() > 0.975) drops[i] = 0;
+					}
+				}
+			}
+			if (!reduceMotion) rafId = requestAnimationFrame(draw);
+		}
+		rafId = requestAnimationFrame(draw);
+		return () => {
+			cancelAnimationFrame(rafId);
+			window.removeEventListener("resize", onResize);
+		};
+	}, []);
+	return <canvas ref={canvasRef} className="os-wp-canvas" aria-hidden="true" />;
+}
+
+function BokehCanvas() {
+	const canvasRef = useRef(null);
+	useEffect(() => {
+		const canvas = canvasRef.current;
+		if (!canvas) return undefined;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) return undefined;
+		let rafId = 0;
+		let w = (canvas.width = window.innerWidth);
+		let h = (canvas.height = window.innerHeight);
+		const colors = ["rgba(56,189,248,0.22)", "rgba(168,85,247,0.2)", "rgba(236,72,153,0.18)", "rgba(45,212,191,0.2)"];
+		const orbs = Array.from({ length: 28 }, (_, i) => ({
+			x: Math.random() * w,
+			y: Math.random() * h,
+			r: 28 + Math.random() * 68,
+			vx: (Math.random() - 0.5) * 0.45,
+			vy: -0.15 - Math.random() * 0.35,
+			color: colors[i % colors.length],
+		}));
+		const reduceMotion = document.documentElement.classList.contains("os-reduce-motion")
+			|| document.querySelector(".os-root")?.classList.contains("os-low-perf");
+
+		function onResize() {
+			w = canvas.width = window.innerWidth;
+			h = canvas.height = window.innerHeight;
+		}
+		window.addEventListener("resize", onResize);
+
+		function draw() {
+			ctx.clearRect(0, 0, w, h);
+			for (const o of orbs) {
+				if (!reduceMotion) {
+					o.x += o.vx;
+					o.y += o.vy;
+					if (o.y < -o.r) { o.y = h + o.r; o.x = Math.random() * w; }
+					if (o.x < -o.r) o.x = w + o.r;
+					if (o.x > w + o.r) o.x = -o.r;
+				}
+				const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.r);
+				g.addColorStop(0, o.color);
+				g.addColorStop(1, "rgba(0,0,0,0)");
+				ctx.fillStyle = g;
+				ctx.beginPath();
+				ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+				ctx.fill();
+			}
+			if (!reduceMotion) rafId = requestAnimationFrame(draw);
+		}
+		draw();
+		return () => {
+			cancelAnimationFrame(rafId);
+			window.removeEventListener("resize", onResize);
+		};
+	}, []);
+	return <canvas ref={canvasRef} className="os-wp-canvas" aria-hidden="true" />;
+}
+
+function FirefliesCanvas() {
+	const canvasRef = useRef(null);
+	useEffect(() => {
+		const canvas = canvasRef.current;
+		if (!canvas) return undefined;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) return undefined;
+		let rafId = 0;
+		let w = (canvas.width = window.innerWidth);
+		let h = (canvas.height = window.innerHeight);
+		const flies = Array.from({ length: 48 }, () => ({
+			x: Math.random() * w,
+			y: Math.random() * h,
+			r: 1.5 + Math.random() * 2.5,
+			vx: (Math.random() - 0.5) * 0.6,
+			vy: (Math.random() - 0.5) * 0.6,
+			phase: Math.random() * Math.PI * 2,
+		}));
+		const reduceMotion = document.documentElement.classList.contains("os-reduce-motion")
+			|| document.querySelector(".os-root")?.classList.contains("os-low-perf");
+
+		function onResize() {
+			w = canvas.width = window.innerWidth;
+			h = canvas.height = window.innerHeight;
+		}
+		window.addEventListener("resize", onResize);
+
+		let t = 0;
+		function draw() {
+			t += 0.035;
+			ctx.clearRect(0, 0, w, h);
+			for (const f of flies) {
+				if (!reduceMotion) {
+					f.x += f.vx + Math.sin(t + f.phase) * 0.25;
+					f.y += f.vy + Math.cos(t * 0.8 + f.phase) * 0.25;
+					if (f.x < 0) f.x = w; if (f.x > w) f.x = 0;
+					if (f.y < 0) f.y = h; if (f.y > h) f.y = 0;
+				}
+				const a = 0.25 + 0.7 * (0.5 + 0.5 * Math.sin(t + f.phase));
+				const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 5);
+				g.addColorStop(0, `rgba(253, 224, 71, ${a.toFixed(2)})`);
+				g.addColorStop(1, "rgba(253, 224, 71, 0)");
+				ctx.fillStyle = g;
+				ctx.beginPath();
+				ctx.arc(f.x, f.y, f.r * 5, 0, Math.PI * 2);
+				ctx.fill();
+			}
+			if (!reduceMotion) rafId = requestAnimationFrame(draw);
+		}
+		draw();
+		return () => {
+			cancelAnimationFrame(rafId);
+			window.removeEventListener("resize", onResize);
+		};
+	}, []);
+	return <canvas ref={canvasRef} className="os-wp-canvas" aria-hidden="true" />;
+}
+
 function DynamicWallpaper({ preset }) {
 	const [hour, setHour] = useState(() => new Date().getHours());
 
@@ -162,6 +335,48 @@ function DynamicWallpaper({ preset }) {
 		return (
 			<div className="os-wp-dynamic os-wp-starfield" aria-hidden="true">
 				<StarfieldCanvas />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "aurora") {
+		return (
+			<div className="os-wp-dynamic os-wp-aurora" aria-hidden="true">
+				<div className="os-wp-aurora-band os-wp-aurora-band--1" />
+				<div className="os-wp-aurora-band os-wp-aurora-band--2" />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "matrix") {
+		return (
+			<div className="os-wp-dynamic os-wp-matrix" aria-hidden="true">
+				<MatrixCanvas />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "bokeh") {
+		return (
+			<div className="os-wp-dynamic os-wp-bokeh" aria-hidden="true">
+				<BokehCanvas />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "synthwave") {
+		return (
+			<div className="os-wp-dynamic os-wp-synthwave" aria-hidden="true">
+				<div className="os-wp-synth-sun" />
+				<div className="os-wp-synth-grid" />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "fireflies") {
+		return (
+			<div className="os-wp-dynamic os-wp-fireflies" aria-hidden="true">
+				<FirefliesCanvas />
 				<div className="os-wp-logo-overlay" />
 			</div>
 		);

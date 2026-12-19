@@ -1617,6 +1617,72 @@
 	100% { transform: translate(4%, 3%) rotate(18deg) scale(1.08); }
 }
 
+.os-wp-aurora {
+	background: linear-gradient(180deg, #030712 0%, #071929 55%, #0b1120 100%);
+}
+.os-wp-aurora-band {
+	position: absolute;
+	width: 170%;
+	height: 75%;
+	left: -35%;
+	top: -10%;
+	filter: blur(55px);
+	opacity: 0.55;
+	animation: os-aurora-flow 16s ease-in-out infinite alternate;
+}
+.os-wp-aurora-band--1 {
+	background: linear-gradient(90deg, transparent, #10b981, #06b6d4, #8b5cf6, transparent);
+}
+.os-wp-aurora-band--2 {
+	top: 15%;
+	background: linear-gradient(90deg, transparent, #34d399, #3b82f6, #ec4899, transparent);
+	animation-duration: 22s;
+	animation-direction: alternate-reverse;
+}
+@keyframes os-aurora-flow {
+	0%   { transform: translateX(-8%) skewY(-6deg) scaleY(0.95); }
+	100% { transform: translateX(8%) skewY(6deg) scaleY(1.1); }
+}
+
+.os-wp-matrix { background: #020a05; }
+.os-wp-bokeh { background: radial-gradient(circle at 30% 25%, #172554 0%, #090d16 65%, #030712 100%); }
+.os-wp-fireflies { background: linear-gradient(180deg, #040914 0%, #0a192f 65%, #07141f 100%); }
+
+.os-wp-synthwave {
+	background: linear-gradient(180deg, #0f0728 0%, #2e1065 45%, #701a75 62%, #090514 63%, #05020a 100%);
+	perspective: 480px;
+}
+.os-wp-synth-sun {
+	position: absolute;
+	width: 240px;
+	height: 240px;
+	left: 50%;
+	top: 32%;
+	transform: translate(-50%, -50%);
+	border-radius: 50%;
+	background: linear-gradient(180deg, #fde047 0%, #f97316 55%, #ec4899 100%);
+	box-shadow: 0 0 80px rgba(236, 72, 153, 0.55);
+	opacity: 0.72;
+}
+.os-wp-synth-grid {
+	position: absolute;
+	left: -50%;
+	right: -50%;
+	bottom: -20%;
+	height: 58%;
+	background-image:
+		linear-gradient(to right, rgba(236, 72, 153, 0.35) 1px, transparent 1px),
+		linear-gradient(to bottom, rgba(56, 189, 248, 0.35) 1px, transparent 1px);
+	background-size: 48px 48px;
+	transform: rotateX(68deg);
+	transform-origin: center top;
+	animation: os-synth-scroll 3.5s linear infinite;
+}
+@keyframes os-synth-scroll {
+	0%   { background-position: 0 0; }
+	100% { background-position: 0 48px; }
+}
+
 .os-wallpaper-dynamic-row {
 	margin-top: 10px;
 	display: flex;

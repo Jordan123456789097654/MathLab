@@ -1320,7 +1320,6 @@
 	font-weight: 700;
 	color: #fff;
 	flex-shrink: 0;
-	overflow: hidden;
 	position: relative;
 }
 .c2-member-avatar img {
@@ -1328,16 +1327,18 @@
 	height: 100%;
 	object-fit: cover;
 	border-radius: 50%;
+	display: block;
 }
 .c2-member-status-dot {
 	position: absolute;
-	bottom: -1px;
-	right: -1px;
+	bottom: -2px;
+	right: -2px;
 	width: 10px;
 	height: 10px;
 	border-radius: 50%;
 	background: #23a55a;
 	border: 2px solid #2b2d31;
+	z-index: 2;
 }
 .c2-member-status-dot.idle   { background: #f0b232; }
 .c2-member-status-dot.dnd    { background: #f23f43; }
