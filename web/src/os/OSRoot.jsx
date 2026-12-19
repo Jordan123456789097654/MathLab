@@ -24,6 +24,7 @@ import "./chrome-v2.css";
 import OsErrorBoundary from "./shell/OsErrorBoundary.jsx";
 import { autoUpdateInstalledApps } from "./apps/autoUpdate.js";
 import { initCloseWarning } from "./closeWarning.js";
+import { chatRealtime } from "../chat2/ChatRealtime.js";
 
 // Safe mode starts on request (?safe=1) or after three crashes in a row.
 const CRASH_LIMIT = 3;
@@ -54,7 +55,27 @@ const ACCENT_HEX = {
 	green:  { dark: "#81c995", light: "#1e8e3e" },
 	purple: { dark: "#c58af9", light: "#9334e6" },
 	red:    { dark: "#f28b82", light: "#d93025" },
+	amber:  { dark: "#fdd663", light: "#e37400" },
+	teal:   { dark: "#78d9ec", light: "#007b83" },
+	pink:   { dark: "#ff8bcb", light: "#d01884" },
 };
+
+const CORNER_RADIUS_PX = {
+	sharp: "2px",
+	rounded: "12px",
+	pill: "22px",
+};
+
+function isFocusModeActive() {
+	try {
+		const raw = JSON.parse(localStorage.getItem("mathlabos-focus-v1") || "null");
+		if (!raw || !raw.active) return false;
+		if (raw.endsAt && Date.now() >= raw.endsAt) return false;
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 function resolveEffectiveTheme() {
 	let pref = "system";
@@ -112,6 +133,16 @@ function applyAllShellPrefs() {
 	if (shell.cursorSize) root.setAttribute("data-cursor-size", String(shell.cursorSize));
 	else root.removeAttribute("data-cursor-size");
 
+	const glassBlur = Number(shell.glassBlur ?? 12);
+	root.style.setProperty("--os-glass-blur", `${Math.max(0, Math.min(24, glassBlur))}px`);
+
+	const radiusPx = CORNER_RADIUS_PX[shell.cornerRadius] || CORNER_RADIUS_PX.rounded;
+	root.style.setProperty("--os-window-radius", radiusPx);
+	root.style.setProperty("--os-radius", radiusPx);
+
+	const iconPack = shell.iconPack || "default";
+	root.setAttribute("data-icon-pack", iconPack);
+
 	let a11y = {};
 	try { a11y = JSON.parse(localStorage.getItem("mathlabos-a11y-v1") ?? "{}") || {}; } catch {}
 	root.classList.toggle("os-reduce-motion", Boolean(a11y.reduceMotion));
@@ -149,14 +180,23 @@ function tourSeen(account) {
 function loadWallpaper() {
 	try {
 		const p = JSON.parse(localStorage.getItem("mathlabos-shell-v1") ?? "{}");
+		if (p.wallpaperType === "dynamic" && p.dynamicWallpaper) {
+			return { type: "dynamic", preset: p.dynamicWallpaper };
+		}
 		return { type: "gradient", index: Number(p.wallpaperIndex ?? 0) };
 	} catch { return { type: "gradient", index: 0 }; }
 }
 
-function saveWallpaperIndex(index) {
+function saveWallpaperPref(wp) {
 	try {
 		const all = JSON.parse(localStorage.getItem("mathlabos-shell-v1") ?? "{}");
-		all.wallpaperIndex = index;
+		if (wp.type === "dynamic") {
+			all.wallpaperType = "dynamic";
+			all.dynamicWallpaper = wp.preset || "waves";
+		} else if (wp.type === "gradient") {
+			all.wallpaperType = "gradient";
+			all.wallpaperIndex = wp.index;
+		}
 		localStorage.setItem("mathlabos-shell-v1", JSON.stringify(all));
 	} catch {}
 }
@@ -165,10 +205,98 @@ function saveWallpaperIndex(index) {
 // Desktop layer — must live inside WindowManagerProvider to use useWindows()
 // ---------------------------------------------------------------------------
 
-function DesktopLayer({ account, onLock, hidden }) {
+function DesktopLayer({ account, onLock, onExit, hidden }) {
 	const { windows, openApp, closeWindow, switcher = null } = useWindows();
 	const { notify } = useNotifications();
+	const [airdropOffer, setAirdropOffer] = useState(null);
+	const [liveAlert, setLiveAlert] = useState(null);
+	const [kickedReason, setKickedReason] = useState(null);
 	useWindowShortcuts(); // wires Alt+Tab → cycleFocus / switcher
+
+	// Notify user when Focus Mode blocks a distracting app
+	useEffect(() => {
+		function onFocusBlocked(e) {
+			const title = e.detail?.title || "This app";
+			notify({
+				title: "Focus Mode Active",
+				body: `${title} is blocked while Focus Mode is on. Turn off Focus Mode in Quick Settings to open it.`,
+			});
+		}
+		window.addEventListener("mathlabos-focus-blocked", onFocusBlocked);
+		return () => window.removeEventListener("mathlabos-focus-blocked", onFocusBlocked);
+	}, [notify]);
+
+	// Realtime AirDrop offers, admin live alerts, and session kicks
+	useEffect(() => {
+		function handleEvent(ev) {
+			if (!ev || typeof ev !== "object") return;
+			if (ev.type === "airdrop_offer") {
+				if (ev.to && ev.to !== "nearby" && account && ev.to !== account) return;
+				if (ev.from && account && ev.from === account && ev.to !== account) return;
+				setAirdropOffer({
+					id: ev.id || String(Date.now()),
+					from: ev.from || "Nearby User",
+					title: ev.title || ev.filename || "Shared Item",
+					url: ev.url || "",
+					content: ev.content || "",
+				});
+			} else if (ev.type === "live_alert") {
+				if (ev.fullscreen || ev.urgent) {
+					setLiveAlert({
+						title: ev.title || "Administrator Alert",
+						message: ev.message || ev.text || "",
+						from: ev.from || "Admin",
+					});
+				} else {
+					notify({
+						title: ev.title || "Administrator Alert",
+						body: ev.message || ev.text || "",
+					});
+				}
+			} else if (ev.type === "session_kick") {
+				setKickedReason(ev.reason || "Your session was terminated by an administrator.");
+			}
+		}
+
+		chatRealtime.connect();
+		const unsub = chatRealtime.subscribe(handleEvent);
+		const onCustomAirdrop = (e) => handleEvent({ type: "airdrop_offer", ...(e.detail || {}) });
+		const onCustomAlert = (e) => handleEvent({ type: "live_alert", ...(e.detail || {}) });
+		const onCustomKick = (e) => handleEvent({ type: "session_kick", ...(e.detail || {}) });
+
+		window.addEventListener("mathlabos-airdrop-offer", onCustomAirdrop);
+		window.addEventListener("mathlabos-live-alert", onCustomAlert);
+		window.addEventListener("mathlabos-session-kick", onCustomKick);
+		return () => {
+			unsub();
+			chatRealtime.disconnect();
+			window.removeEventListener("mathlabos-airdrop-offer", onCustomAirdrop);
+			window.removeEventListener("mathlabos-live-alert", onCustomAlert);
+			window.removeEventListener("mathlabos-session-kick", onCustomKick);
+		};
+	}, [account, notify]);
+
+	async function acceptAirdrop() {
+		if (!airdropOffer) return;
+		const offer = airdropOffer;
+		setAirdropOffer(null);
+		if (offer.url) {
+			openApp("browser", { url: offer.url });
+			notify({ title: "AirDrop Accepted", body: `Opened ${offer.title} in Browser.` });
+			return;
+		}
+		const filename = `${(offer.title || "airdrop-note").replace(/[^a-zA-Z0-9._-]+/g, "_")}.txt`;
+		const bodyText = offer.content || offer.title || "";
+		try {
+			await fetch("/api/os/files", {
+				method: "POST",
+				credentials: "same-origin",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ name: filename, content: bodyText }),
+			});
+		} catch {}
+		notify({ title: "AirDrop Saved", body: `Saved "${filename}" to Files.`, appId: "files", action: { appId: "files", label: "Open Files" } });
+	}
 
 	// Dictation shortcut: Ctrl+Shift+Space starts or stops speaking into the focused field.
 	useEffect(() => {
@@ -219,7 +347,7 @@ function DesktopLayer({ account, onLock, hidden }) {
 					try { localStorage.setItem("mathlabos-seen-notices-v1", JSON.stringify([...seenSet].slice(-200))); } catch {}
 				}
 
-				if (chatRes && typeof chatRes === "object") {
+				if (chatRes && typeof chatRes === "object" && !isFocusModeActive()) {
 					const friendReqs = Array.isArray(chatRes.friendRequests)
 						? chatRes.friendRequests
 						: (Array.isArray(chatRes.requests) ? chatRes.requests : null);
@@ -356,9 +484,11 @@ function DesktopLayer({ account, onLock, hidden }) {
 			}
 			return wp;
 		});
-		if (wp.type === "gradient") {
-			saveWallpaperIndex(wp.index);
-			window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { wallpaperIndex: wp.index } }));
+		if (wp.type === "gradient" || wp.type === "dynamic") {
+			saveWallpaperPref(wp);
+			window.dispatchEvent(new CustomEvent("mathlabos-shell", {
+				detail: wp.type === "dynamic" ? { wallpaperType: "dynamic", dynamicWallpaper: wp.preset } : { wallpaperType: "gradient", wallpaperIndex: wp.index },
+			}));
 		}
 	}
 
@@ -439,6 +569,53 @@ function DesktopLayer({ account, onLock, hidden }) {
 			{tourOpen && <Tour account={account} onDone={() => setTourOpen(false)} />}
 
 			<HolidayPopup account={account} />
+
+			{/* AirDrop Offer Toast */}
+			{airdropOffer && (
+				<div className="os-airdrop-toast" role="dialog" aria-label="Incoming AirDrop">
+					<div className="os-airdrop-toast-title">AirDrop from {airdropOffer.from}</div>
+					<div className="os-airdrop-toast-body">
+						{airdropOffer.title}
+						{airdropOffer.url ? ` (${airdropOffer.url})` : ""}
+					</div>
+					<div className="os-airdrop-toast-actions">
+						<button type="button" className="os-airdrop-btn os-airdrop-btn--accept" onClick={acceptAirdrop}>
+							{airdropOffer.url ? "Open Link" : "Save to Files"}
+						</button>
+						<button type="button" className="os-airdrop-btn" onClick={() => setAirdropOffer(null)}>
+							Decline
+						</button>
+					</div>
+				</div>
+			)}
+
+			{/* Full-screen Admin Live Alert */}
+			{liveAlert && (
+				<div className="os-live-alert-overlay" role="alertdialog" aria-modal="true">
+					<div className="os-live-alert-card">
+						<div className="os-live-alert-badge">Administrator Alert</div>
+						<h2>{liveAlert.title}</h2>
+						<p>{liveAlert.message}</p>
+						<button type="button" className="os-live-alert-btn" onClick={() => setLiveAlert(null)}>
+							Acknowledge
+						</button>
+					</div>
+				</div>
+			)}
+
+			{/* Forced Session Kick Overlay */}
+			{kickedReason && (
+				<div className="os-live-alert-overlay" role="alertdialog" aria-modal="true">
+					<div className="os-live-alert-card os-live-alert-card--kick">
+						<div className="os-live-alert-badge">Session Ended</div>
+						<h2>You have been signed out</h2>
+						<p>{kickedReason}</p>
+						<button type="button" className="os-live-alert-btn" onClick={() => onExit?.()}>
+							Return to Sign In
+						</button>
+					</div>
+				</div>
+			)}
 		</div>
 	);
 }
@@ -640,6 +817,7 @@ function OSRootInner({ account, isAdmin, onExit }) {
 					<DesktopLayer
 						account={account}
 						onLock={() => setPhase("lock")}
+						onExit={onExit}
 						hidden={phase === "lock"}
 					/>
 				)}

@@ -1539,3 +1539,520 @@
 	border-color: var(--os-accent, #8ab4f8);
 }
 
+/* ============================================================
+   DYNAMIC WALLPAPERS, DESKS, BELL SCHEDULE, FOCUS, AIRDROP, ICON PACKS
+   ============================================================ */
+
+[data-icon-pack="monochrome"] .os-desktop-icon .os-icon-graphic,
+[data-icon-pack="monochrome"] .os-shelf-app-icon {
+	filter: grayscale(1) contrast(1.1);
+}
+
+[data-icon-pack="vibrant"] .os-desktop-icon .os-icon-graphic,
+[data-icon-pack="vibrant"] .os-shelf-app-icon {
+	filter: saturate(1.55) brightness(1.06);
+}
+
+.os-shelf,
+.os-launcher,
+.os-quick-settings,
+.os-widget-card {
+	backdrop-filter: blur(var(--os-glass-blur, 12px));
+	-webkit-backdrop-filter: blur(var(--os-glass-blur, 12px));
+}
+
+.os-wp-dynamic {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+	z-index: 0;
+}
+
+.os-wp-canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	display: block;
+}
+
+.os-wp-logo-overlay {
+	position: absolute;
+	inset: 0;
+	background: url(/mathlabos-logo.svg) center 42% / min(70vw, 720px) no-repeat;
+	opacity: 0.9;
+}
+
+.os-wp-waves {
+	background: linear-gradient(135deg, #0b1e3d 0%, #16224a 50%, #091326 100%);
+}
+
+.os-wp-wave {
+	position: absolute;
+	width: 160%;
+	height: 160%;
+	left: -30%;
+	top: -30%;
+	border-radius: 42%;
+	opacity: 0.42;
+	filter: blur(48px);
+	animation: os-wave-drift 18s ease-in-out infinite alternate;
+}
+
+.os-wp-wave--1 {
+	background: radial-gradient(circle at 35% 35%, #00d4c2, #2563eb 55%, transparent 75%);
+}
+
+.os-wp-wave--2 {
+	background: radial-gradient(circle at 65% 65%, #c026d3, #5b21b6 55%, transparent 75%);
+	animation-duration: 24s;
+	animation-direction: alternate-reverse;
+}
+
+@keyframes os-wave-drift {
+	0%   { transform: translate(-4%, -3%) rotate(0deg) scale(1); }
+	100% { transform: translate(4%, 3%) rotate(18deg) scale(1.08); }
+}
+
+.os-wallpaper-dynamic-row {
+	margin-top: 10px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.os-wallpaper-dynamic-label {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--os-text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.os-wallpaper-dynamic-btns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.os-wallpaper-dyn-btn {
+	padding: 5px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.os-wallpaper-dyn-btn.active {
+	background: var(--os-accent);
+	border-color: var(--os-accent);
+	color: #111;
+	font-weight: 600;
+}
+
+/* ── Bell Countdown Widget ── */
+.os-widget-bell-status {
+	font-size: 17px;
+	font-weight: 700;
+	color: var(--os-text);
+	margin-bottom: 6px;
+}
+
+.os-widget-bell-bar {
+	height: 5px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.14);
+	overflow: hidden;
+	margin-bottom: 6px;
+}
+
+.os-widget-bell-fill {
+	height: 100%;
+	background: var(--os-accent, #8ab4f8);
+	border-radius: 999px;
+	transition: width 0.4s ease;
+}
+
+.os-widget-bell-sub {
+	font-size: 11.5px;
+	color: var(--os-text-muted);
+}
+
+.os-widget-bell-edit {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid var(--os-border);
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.os-widget-bell-edit-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.os-widget-bell-time {
+	font-size: 11px;
+	color: var(--os-text-muted);
+	width: 38px;
+	flex-shrink: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.os-widget-bell-input {
+	flex: 1;
+	min-width: 0;
+	padding: 4px 7px;
+	border-radius: 6px;
+	border: 1px solid var(--os-border);
+	background: rgba(0, 0, 0, 0.22);
+	color: var(--os-text);
+	font-size: 11.5px;
+}
+
+/* ── Shelf Desk Switcher ── */
+.os-desk-switcher {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-right: 6px;
+}
+
+.os-desk-pill {
+	display: inline-flex;
+	align-items: center;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.08);
+	border: 1px solid transparent;
+	overflow: hidden;
+}
+
+.os-desk-pill.active {
+	background: var(--os-accent-bg, rgba(138, 180, 248, 0.22));
+	border-color: var(--os-accent, #8ab4f8);
+}
+
+.os-desk-pill-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 9px;
+	border: none;
+	background: transparent;
+	color: var(--os-text);
+	font-size: 11.5px;
+	font-weight: 500;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.os-desk-pill-count {
+	font-size: 10px;
+	padding: 0 5px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.14);
+}
+
+.os-desk-pill-close {
+	border: none;
+	background: transparent;
+	color: var(--os-text-muted);
+	cursor: pointer;
+	padding: 2px 6px 2px 0;
+	font-size: 13px;
+	line-height: 1;
+}
+
+.os-desk-pill-close:hover {
+	color: var(--os-danger, #f28b82);
+}
+
+.os-desk-add-btn {
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	border: 1px solid var(--os-border);
+	background: rgba(255, 255, 255, 0.07);
+	color: var(--os-text);
+	font-size: 14px;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+/* ── Shelf Bell Pill & Popover ── */
+.os-bell-shelf-wrap {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	margin-right: 6px;
+}
+
+.os-bell-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px;
+	border-radius: 999px;
+	border: 1px solid var(--os-border);
+	background: rgba(255, 255, 255, 0.08);
+	color: var(--os-text);
+	font-size: 11.5px;
+	font-weight: 500;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.os-bell-pill.is-active .os-bell-dot {
+	background: #81c995;
+}
+
+.os-bell-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--os-accent, #8ab4f8);
+}
+
+.os-bell-popover {
+	position: absolute;
+	bottom: calc(100% + 10px);
+	right: 0;
+	width: 270px;
+	padding: 12px;
+	border-radius: var(--os-radius, 12px);
+	background: var(--os-surface);
+	border: 1px solid var(--os-border);
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+	z-index: 9500;
+}
+
+.os-bell-pop-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	font-size: 12px;
+	font-weight: 600;
+	margin-bottom: 8px;
+}
+
+.os-bell-pop-link {
+	border: none;
+	background: transparent;
+	color: var(--os-accent, #8ab4f8);
+	font-size: 11.5px;
+	cursor: pointer;
+}
+
+.os-bell-pop-list {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.os-bell-pop-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 3px 6px;
+	border-radius: 6px;
+}
+
+.os-bell-pop-row.is-current {
+	background: var(--os-accent-bg);
+}
+
+.os-bell-pop-label-input {
+	flex: 1;
+	min-width: 0;
+	border: 1px solid transparent;
+	background: transparent;
+	color: var(--os-text);
+	font-size: 12px;
+	padding: 2px 4px;
+	border-radius: 4px;
+}
+
+.os-bell-pop-label-input:focus {
+	outline: none;
+	border-color: var(--os-accent);
+	background: var(--os-surface2);
+}
+
+.os-bell-pop-time {
+	font-size: 11px;
+	color: var(--os-text-muted);
+	font-variant-numeric: tabular-nums;
+	flex-shrink: 0;
+}
+
+/* ── Tray Focus Pill & AirDrop ── */
+.os-tray-focus-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 8px;
+	border-radius: 999px;
+	border: 1px solid var(--os-accent, #8ab4f8);
+	background: var(--os-accent-bg);
+	color: var(--os-text);
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+	margin-right: 4px;
+}
+
+.os-qs-airdrop-box {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px;
+	border-radius: 10px;
+	background: var(--os-surface2);
+	border: 1px solid var(--os-border);
+}
+
+.os-qs-airdrop-input {
+	padding: 6px 8px;
+	border-radius: 6px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface);
+	color: var(--os-text);
+	font-size: 12px;
+}
+
+.os-qs-airdrop-status {
+	font-size: 11.5px;
+	color: #81c995;
+}
+
+/* ── AirDrop Toast & Live Alert / Kick Overlays ── */
+.os-airdrop-toast {
+	position: fixed;
+	right: 16px;
+	bottom: 72px;
+	width: 310px;
+	padding: 14px;
+	border-radius: var(--os-radius, 12px);
+	background: var(--os-surface);
+	border: 1px solid var(--os-accent, #8ab4f8);
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+	z-index: 9600;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.os-airdrop-toast-title {
+	font-size: 13px;
+	font-weight: 700;
+	color: var(--os-text);
+}
+
+.os-airdrop-toast-body {
+	font-size: 12.5px;
+	color: var(--os-text-muted);
+	word-break: break-word;
+}
+
+.os-airdrop-toast-actions {
+	display: flex;
+	gap: 8px;
+}
+
+.os-airdrop-btn {
+	flex: 1;
+	padding: 6px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.os-airdrop-btn--accept {
+	background: var(--os-accent, #8ab4f8);
+	border-color: var(--os-accent, #8ab4f8);
+	color: #111;
+}
+
+.os-live-alert-overlay {
+	position: fixed;
+	inset: 0;
+	background: rgba(8, 12, 20, 0.82);
+	backdrop-filter: blur(8px);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 99000;
+	padding: 20px;
+}
+
+.os-live-alert-card {
+	width: min(440px, 100%);
+	padding: 24px;
+	border-radius: 16px;
+	background: var(--os-surface);
+	border: 1px solid var(--os-accent, #8ab4f8);
+	box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+	text-align: center;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	align-items: center;
+}
+
+.os-live-alert-card--kick {
+	border-color: var(--os-danger, #f28b82);
+}
+
+.os-live-alert-badge {
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: var(--os-accent-bg);
+	color: var(--os-accent);
+}
+
+.os-live-alert-card--kick .os-live-alert-badge {
+	background: rgba(242, 139, 130, 0.18);
+	color: var(--os-danger, #f28b82);
+}
+
+.os-live-alert-card h2 {
+	margin: 0;
+	font-size: 19px;
+	color: var(--os-text);
+}
+
+.os-live-alert-card p {
+	margin: 0;
+	font-size: 13.5px;
+	color: var(--os-text-muted);
+	line-height: 1.5;
+}
+
+.os-live-alert-btn {
+	margin-top: 4px;
+	padding: 8px 18px;
+	border-radius: 8px;
+	border: none;
+	background: var(--os-accent, #8ab4f8);
+	color: #111;
+	font-size: 13px;
+	font-weight: 700;
+	cursor: pointer;
+}
+

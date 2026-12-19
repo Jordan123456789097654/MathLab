@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { chatRealtime } from "./ChatRealtime.js";
 import { Icon } from "../components/Icons.jsx";
+import "./ChatVoice.css";
+import { VoiceHangoutDock, voiceExtrasActions, useVoiceExtrasState } from "./ChatVoiceExtras.jsx";
 
 const BASE = "/api/v2/chat";
 const ICE_SERVERS = [
@@ -82,6 +84,13 @@ export function useChatVoice({ me, friends = [], dms = [] }) {
 	useEffect(() => { noiseSuppressionRef.current = noiseSuppression; }, [noiseSuppression]);
 	useEffect(() => { pttEnabledRef.current = pttEnabled; }, [pttEnabled]);
 	useEffect(() => { pttActiveRef.current = pttActive; }, [pttActive]);
+	useEffect(() => {
+		voiceExtrasActions.syncContext({
+			activeRoomId,
+			dmCallActive: dmCall?.status === "active",
+			me,
+		});
+	}, [activeRoomId, dmCall?.status, me]);
 
 	const resolveUser = useCallback((userId, fallbackUser) => {
 		if (fallbackUser && (fallbackUser.displayName || fallbackUser.name)) return fallbackUser;
@@ -384,7 +393,7 @@ export function useChatVoice({ me, friends = [], dms = [] }) {
 			}
 		}
 		if (localScreenRef.current) {
-			for (const track of localScreenRef.current.getVideoTracks()) {
+			for (const track of localScreenRef.current.getTracks()) {
 				pc.addTrack(track, localScreenRef.current);
 			}
 		}
@@ -399,7 +408,11 @@ export function useChatVoice({ me, friends = [], dms = [] }) {
 			const track = e.track;
 			const stream = e.streams?.[0] || new MediaStream([track]);
 			if (track.kind === "audio") {
-				setRemoteAudioStreams((prev) => ({ ...prev, [peerId]: stream }));
+				if (stream.getVideoTracks().length > 0) {
+					setRemoteScreenStreams((prev) => ({ ...prev, [peerId]: stream }));
+				} else {
+					setRemoteAudioStreams((prev) => ({ ...prev, [peerId]: stream }));
+				}
 			} else if (track.kind === "video") {
 				setRemoteScreenStreams((prev) => ({ ...prev, [peerId]: stream }));
 				track.onended = () => {
@@ -523,7 +536,7 @@ export function useChatVoice({ me, friends = [], dms = [] }) {
 	const stopScreenShare = useCallback(async () => {
 		const oldStream = localScreenRef.current;
 		if (oldStream) {
-			for (const track of oldStream.getVideoTracks()) {
+			for (const track of oldStream.getTracks()) {
 				for (const pc of peersRef.current.values()) {
 					const sender = pc.getSenders().find((s) => s.track === track);
 					if (sender) {
@@ -552,7 +565,7 @@ export function useChatVoice({ me, friends = [], dms = [] }) {
 			return;
 		}
 		try {
-			const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+			const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
 			localScreenRef.current = stream;
 			setLocalScreenStream(stream);
 			setScreenSharing(true);
@@ -563,12 +576,14 @@ export function useChatVoice({ me, friends = [], dms = [] }) {
 				videoTrack.onended = () => {
 					stopScreenShare();
 				};
+			}
+			for (const track of stream.getTracks()) {
 				for (const pc of peersRef.current.values()) {
-					pc.addTrack(videoTrack, stream);
+					pc.addTrack(track, stream);
 				}
-				for (const peerId of peersRef.current.keys()) {
-					await negotiateWithPeer(peerId);
-				}
+			}
+			for (const peerId of peersRef.current.keys()) {
+				await negotiateWithPeer(peerId);
 			}
 
 			if (activeRoomRef.current) {
@@ -848,7 +863,45 @@ export function VoiceMediaRenderer({
 	onStopScreenShare,
 }) {
 	const screenEntries = Object.entries(remoteScreenStreams || {});
-	const hasAnyScreen = Boolean(localScreenStream) || screenEntries.length > 0;
+	const allScreens = [
+		...(localScreenStream ? [{ id: "__local__", label: "Your Screen", stream: localScreenStream, isLocal: true }] : []),
+		...screenEntries.map(([peerId, stream]) => ({ id: peerId, label: `${peerId} (Screen)`, stream, isLocal: false })),
+	];
+	const [spotlightId, setSpotlightId] = useState(null);
+	const [isFullscreen, setIsFullscreen] = useState(false);
+	const spotlightRef = useRef(null);
+
+	useEffect(() => {
+		if (allScreens.length === 0) {
+			setSpotlightId(null);
+			return;
+		}
+		if (!spotlightId || !allScreens.some((s) => s.id === spotlightId)) {
+			setSpotlightId(allScreens[0].id);
+		}
+	}, [allScreens.length, localScreenStream, remoteScreenStreams]);
+
+	useEffect(() => {
+		const onFsChange = () => {
+			setIsFullscreen(Boolean(document.fullscreenElement && document.fullscreenElement === spotlightRef.current));
+		};
+		document.addEventListener("fullscreenchange", onFsChange);
+		return () => document.removeEventListener("fullscreenchange", onFsChange);
+	}, []);
+
+	const toggleFullscreen = async () => {
+		const el = spotlightRef.current;
+		if (!el) return;
+		try {
+			if (document.fullscreenElement === el) {
+				await document.exitFullscreen();
+			} else {
+				await el.requestFullscreen();
+			}
+		} catch {}
+	};
+
+	const activeScreen = allScreens.find((s) => s.id === spotlightId) || allScreens[0] || null;
 
 	return (
 		<>
@@ -859,30 +912,59 @@ export function VoiceMediaRenderer({
 				))}
 			</div>
 
-			{/* Screen share stage when someone is sharing */}
-			{hasAnyScreen && (
-				<div className="c2-voice-stage">
-					{localScreenStream && (
-						<div className="c2-voice-screen-card">
-							<RemoteVideo stream={localScreenStream} muted />
-							<div className="c2-voice-screen-label">
-								<span>Your Screen</span>
-								<button className="c2-voice-stage-stop" onClick={onStopScreenShare}>
-									Stop Sharing
-								</button>
+			{/* Spotlight Screen Share Stage */}
+			{activeScreen && (
+				<div className="c2-voice-stage-spotlight">
+					<div className="c2-voice-spotlight-main" ref={spotlightRef}>
+						<RemoteVideo stream={activeScreen.stream} muted={activeScreen.isLocal} />
+						<div className="c2-voice-spotlight-overlay">
+							<div className="c2-voice-spotlight-badge">
+								<span className="c2-voice-spotlight-dot" />
+								<span>{activeScreen.label}</span>
 							</div>
+							<div className="c2-voice-spotlight-actions">
+								<button
+									type="button"
+									className="c2-voice-stage-btn"
+									onClick={toggleFullscreen}
+									title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+								>
+									{isFullscreen ? "⤢ Exit Fullscreen" : "⛶ Fullscreen"}
+								</button>
+								{activeScreen.isLocal && (
+									<button
+										type="button"
+										className="c2-voice-stage-btn danger"
+										onClick={onStopScreenShare}
+									>
+										Stop Sharing
+									</button>
+								)}
+							</div>
+						</div>
+					</div>
+
+					{allScreens.length > 1 && (
+						<div className="c2-voice-spotlight-thumbs">
+							{allScreens.map((scr) => (
+								<button
+									key={scr.id}
+									type="button"
+									className={`c2-voice-thumb-btn${scr.id === activeScreen.id ? " active" : ""}`}
+									onClick={() => setSpotlightId(scr.id)}
+									title={`Spotlight ${scr.label}`}
+								>
+									<RemoteVideo stream={scr.stream} muted />
+									<span className="c2-voice-thumb-label">{scr.label}</span>
+								</button>
+							))}
 						</div>
 					)}
-					{screenEntries.map(([peerId, stream]) => (
-						<div key={peerId} className="c2-voice-screen-card">
-							<RemoteVideo stream={stream} muted={false} />
-							<div className="c2-voice-screen-label">
-								<span>{peerId} (Screen)</span>
-							</div>
-						</div>
-					))}
 				</div>
 			)}
+
+			{/* Voice Room Hangouts: Watch Together, Lo-Fi Bot, Soundboard, Live Captions (CC) */}
+			<VoiceHangoutDock />
 		</>
 	);
 }
@@ -966,6 +1048,7 @@ export function VoiceConnectedBar({
 	onDisconnect,
 }) {
 	const [showSettings, setShowSettings] = useState(false);
+	const extras = useVoiceExtrasState();
 	const isRoom = Boolean(activeRoomId);
 	const isDm = dmCall?.status === "active" || dmCall?.status === "outgoing";
 	if (!isRoom && !isDm) return null;
@@ -1075,6 +1158,40 @@ export function VoiceConnectedBar({
 						</svg>
 					</button>
 				</div>
+			</div>
+			<div className="c2-voice-bar-extras">
+				<button
+					type="button"
+					className={`c2-voice-extra-btn${extras.activePanel === "watch" ? " active" : ""}`}
+					onClick={() => voiceExtrasActions.togglePanel("watch")}
+					title="Watch Together"
+				>
+					📺 Watch
+				</button>
+				<button
+					type="button"
+					className={`c2-voice-extra-btn${extras.activePanel === "lofi" ? " active" : extras.lofi.playing ? " active-green" : ""}`}
+					onClick={() => voiceExtrasActions.togglePanel("lofi")}
+					title="Lo-Fi Radio Bot"
+				>
+					🎧 Lo-Fi
+				</button>
+				<button
+					type="button"
+					className={`c2-voice-extra-btn${extras.activePanel === "soundboard" ? " active" : ""}`}
+					onClick={() => voiceExtrasActions.togglePanel("soundboard")}
+					title="Soundboard"
+				>
+					🎛️ SFX
+				</button>
+				<button
+					type="button"
+					className={`c2-voice-extra-btn${extras.captions.enabled ? " active-green" : ""}`}
+					onClick={() => voiceExtrasActions.toggleCaptions()}
+					title="Live Subtitles (CC)"
+				>
+					CC
+				</button>
 			</div>
 		</div>
 	);

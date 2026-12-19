@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { Icon } from "../../../icons/OsIcon.jsx";
+import EquationBuilderModal from "../../../../components/EquationBuilderModal.jsx";
 import "../library-math.css";
 import "../app-css/equations.css";
 
@@ -206,6 +207,7 @@ export default function EquationsApp({ windowId, props }) {
 	const [hintsShown, setHintsShown] = useState([]);
 	const [wrongAnswers, setWrongAnswers] = useState([]);
 	const [bouncing,   setBouncing]   = useState(false);
+	const [builderOpen, setBuilderOpen] = useState(false);
 
 	const inputRef        = useRef(null);
 	const feedbackTimerRef = useRef(null);
@@ -329,6 +331,14 @@ export default function EquationsApp({ windowId, props }) {
 			<div className="os-math-header">
 				<Icon name="equations" size={22} />
 				<h1 className="os-math-title">Equations</h1>
+				<button
+					className="os-math-btn os-math-btn-sm"
+					onClick={() => setBuilderOpen(true)}
+					title="Open LaTeX / Scientific Equation Builder"
+					style={{ marginLeft: 8 }}
+				>
+					∑ Equation Builder
+				</button>
 				<div className="eqn-header-spacer" />
 				<div className="eqn-header-stats">
 					{streak >= 3 && (
@@ -459,6 +469,13 @@ export default function EquationsApp({ windowId, props }) {
 				)}
 
 			</div>
+			{builderOpen && (
+				<EquationBuilderModal
+					isOpen={builderOpen}
+					onClose={() => setBuilderOpen(false)}
+					initialLatex={formatEquation(equation)}
+				/>
+			)}
 		</div>
 	);
 }

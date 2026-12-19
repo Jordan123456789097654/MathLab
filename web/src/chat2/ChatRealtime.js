@@ -95,6 +95,10 @@ class ChatRealtimeClient {
 			try { this._ws.send(JSON.stringify(data)); } catch {}
 		}
 	}
+
+	sendGameLobby(payload) {
+		this.send({ type: "game_lobby_event", ...payload });
+	}
 }
 
 export const chatRealtime = new ChatRealtimeClient();

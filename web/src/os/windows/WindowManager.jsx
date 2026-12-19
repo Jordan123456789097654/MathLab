@@ -8,7 +8,26 @@ const WindowsContext = createContext(null);
 
 const STORAGE_KEY = "mathlabos-windows-v1";
 const DESKS_KEY = "mathlabos-desks-v1";
+const FOCUS_KEY = "mathlabos-focus-v1";
 const MAX_DESKS = 4;
+
+const DISTRACTING_APPS = new Set([
+	"games", "chat", "arcade", "forum",
+	"snake", "game2048", "minesweeper", "tictactoe", "memory", "typing",
+	"flappy", "breakout", "reaction", "asteroids", "aim", "whack", "simon",
+	"piano", "drums", "synth", "dice", "eightball", "puzzle",
+]);
+
+function isFocusActive() {
+	try {
+		const raw = JSON.parse(localStorage.getItem(FOCUS_KEY) || "null");
+		if (!raw || !raw.active) return false;
+		if (raw.endsAt && Date.now() >= raw.endsAt) return false;
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 let gId = 1;
 
@@ -41,7 +60,10 @@ function loadDesks() {
 		const saved = JSON.parse(localStorage.getItem(DESKS_KEY) || "null");
 		if (Array.isArray(saved) && saved.length > 0) return saved.slice(0, MAX_DESKS);
 	} catch {}
-	return [{ id: "desk-1", name: "Desk 1" }];
+	return [
+		{ id: "desk-1", name: "Desk 1 (School)" },
+		{ id: "desk-2", name: "Desk 2 (Chill)" },
+	];
 }
 
 function loadFromStorage() {
@@ -67,6 +89,8 @@ function loadFromStorage() {
 				minimized: Boolean(s.minimized),
 				maximized: Boolean(s.maximized),
 				snap:      s.snap || null,
+				pinnedTop: Boolean(s.pinnedTop),
+				opacity:   typeof s.opacity === "number" ? Math.min(1, Math.max(0.35, s.opacity)) : 1,
 				z:         i + 1,
 				props:     s.props ?? {},
 			};
@@ -87,6 +111,8 @@ function saveToStorage(windows) {
 				id: w.id, appId: w.appId, deskId: w.deskId || "desk-1",
 				x: w.x, y: w.y, w: w.w, h: w.h,
 				minimized: w.minimized, maximized: w.maximized, snap: w.snap,
+				pinnedTop: Boolean(w.pinnedTop),
+				opacity: typeof w.opacity === "number" ? w.opacity : 1,
 				props: w.props,
 			}))
 		));
@@ -174,6 +200,12 @@ export function WindowManagerProvider({ children }) {
 		const app = appById(appId);
 		if (!app) return null;
 		if (isComingSoon(appId) || isKilled(appId)) return null;
+		if (DISTRACTING_APPS.has(appId) && isFocusActive()) {
+			window.dispatchEvent(new CustomEvent("mathlabos-focus-blocked", {
+				detail: { appId, title: app.title },
+			}));
+			return null;
+		}
 		const id = String(gId++);
 		const wa = workArea();
 		const { w, h } = defaultSizeFor(appId, wa);
@@ -187,6 +219,7 @@ export function WindowManagerProvider({ children }) {
 				id, appId, title: app.title, deskId: activeDeskId,
 				x, y, w, h,
 				minimized: false, maximized: startMax, snap: null,
+				pinnedTop: false, opacity: 1,
 				z: maxZ + 1, props,
 			};
 			return normalizeZ([...ws, win]);
@@ -280,6 +313,15 @@ export function WindowManagerProvider({ children }) {
 
 	const cancelSwitcher = useCallback(() => setSwitcher(null), []);
 
+	const togglePinTop = useCallback((id) => {
+		setWindows((ws) => ws.map((w) => (w.id === id ? { ...w, pinnedTop: !w.pinnedTop } : w)));
+	}, []);
+
+	const setWindowOpacity = useCallback((id, opacity) => {
+		const clamped = Math.min(1, Math.max(0.35, Number(opacity) || 1));
+		setWindows((ws) => ws.map((w) => (w.id === id ? { ...w, opacity: clamped } : w)));
+	}, []);
+
 	const endTask = closeWindow;
 
 	const ctx = {
@@ -301,6 +343,8 @@ export function WindowManagerProvider({ children }) {
 		moveWindow,
 		resizeWindow,
 		snapWindow,
+		togglePinTop,
+		setWindowOpacity,
 		cycleFocus,
 		commitSwitcher,
 		cancelSwitcher,
@@ -339,11 +383,15 @@ export function useWindowShortcuts() {
 				cancelSwitcher();
 				return;
 			}
-			if (e.ctrlKey && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+			if (
+				(e.ctrlKey && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) ||
+				(e.ctrlKey && e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight" || e.key === "[" || e.key === "]" || e.key === "{" || e.key === "}"))
+			) {
 				if (desks.length > 1) {
 					e.preventDefault();
 					const idx = desks.findIndex((d) => d.id === activeDeskId);
-					const next = desks[(idx + (e.key === "ArrowRight" ? 1 : -1) + desks.length) % desks.length];
+					const dir = (e.key === "ArrowRight" || e.code === "BracketRight" || e.key === "]" || e.key === "}") ? 1 : -1;
+					const next = desks[(idx + dir + desks.length) % desks.length];
 					if (next) switchDesk(next.id);
 				}
 				return;

@@ -4,7 +4,8 @@ import { useState, useEffect, useRef } from "react";
 import { getPerfMode, setPerfMode } from "../perf.js";
 import { APPS } from "./registry.js";
 import { useWindows } from "../windows/WindowManager.jsx";
-import { WALLPAPER_NAMES } from "../shell/Desktop.jsx";
+import { WALLPAPER_NAMES, DYNAMIC_WALLPAPERS } from "../shell/Desktop.jsx";
+import { DEFAULT_BELL_SCHEDULE, loadBellLabels, saveBellLabels } from "../shell/DesktopWidgets.jsx";
 import { SOUND_PACKS, SOUND_NAMES, getSoundSettings, saveSoundSettings, playSound } from "../sounds.js";
 import "./settingsApp.css";
 
@@ -50,6 +51,9 @@ const ACCENT_OPTIONS = [
 	{ id: "green",  label: "Green",  color: "#34a853" },
 	{ id: "purple", label: "Purple", color: "#9334e6" },
 	{ id: "red",    label: "Red",    color: "#ea4335" },
+	{ id: "amber",  label: "Amber",  color: "#fbbc04" },
+	{ id: "teal",   label: "Teal",   color: "#24c1e0" },
+	{ id: "pink",   label: "Pink",   color: "#f06292" },
 ];
 
 function accentColor(id) {
@@ -96,11 +100,11 @@ export const GROUPS = [
 	{ id: "network",           label: "Network",              keywords: "wifi wi-fi online offline internet connection network" },
 	{ id: "accounts",          label: "Accounts",             keywords: "account sign in signout user admin login" },
 	{ id: "device",            label: "Device",               keywords: "displays brightness storage power performance keyboard battery disk files device trash empty" },
-	{ id: "personalization",   label: "Personalization",      keywords: "wallpaper theme light dark system appearance background accent colour color clock seconds 24h" },
+	{ id: "personalization",   label: "Personalization",      keywords: "wallpaper dynamic live starfield sky waves theme light dark system appearance background accent colour color glass blur corner radius icon pack bell schedule periods clock seconds 24h" },
 	{ id: "sound",             label: "Sound",                keywords: "sound audio volume mute notification system master" },
-	{ id: "notifications",     label: "Notifications",        keywords: "notifications dnd do not disturb toast groups alerts bell" },
+	{ id: "notifications",     label: "Notifications",        keywords: "notifications dnd do not disturb toast groups alerts bell focus study blocker" },
 	{ id: "shelf",             label: "Shelf",                keywords: "shelf taskbar dock auto-hide autohide pinned running apps position bottom" },
-	{ id: "privacy",           label: "Security and Privacy", keywords: "privacy security clear data local storage delete sign out every device sessions close warning" },
+	{ id: "privacy",           label: "Security and Privacy", keywords: "privacy security clear data local storage delete sign out every device sessions close warning panic key boss shortcut" },
 	{ id: "apps",              label: "Apps",                 keywords: "apps launcher visibility show hide applications store adblock ad block ads" },
 	{ id: "accessibility",     label: "Accessibility",        keywords: "motion contrast font text scale a11y accessibility reduce larger cursor sticky shelf screen reader" },
 	{ id: "advanced",          label: "Advanced",             keywords: "advanced developer debug developer-mode sideload reset" },
@@ -424,9 +428,15 @@ function DeviceSection() {
 
 // ── Personalization ───────────────────────────────────────────────
 function PersonalizationSection() {
+	const [wallpaperType, setWallpaperType] = useState(() => readShell().wallpaperType ?? "gradient");
 	const [wallpaperIndex, setWallpaperIndex] = useState(() => readShell().wallpaperIndex ?? 0);
+	const [dynamicPreset, setDynamicPreset] = useState(() => readShell().dynamicWallpaper ?? "waves");
 	const [theme,   setTheme]   = useState(() => readJson("mathlabos-theme-v1") ?? "system");
 	const [accent,  setAccent]  = useState(() => readShell().accent ?? "blue");
+	const [glassBlur, setGlassBlur] = useState(() => Number(readShell().glassBlur ?? 12));
+	const [cornerRadius, setCornerRadius] = useState(() => readShell().cornerRadius ?? "rounded");
+	const [iconPack, setIconPack] = useState(() => readShell().iconPack ?? "default");
+	const [bellLabels, setBellLabels] = useState(loadBellLabels);
 	const [showSec, setShowSec] = useState(() => !!readShell().showSeconds);
 	const [use24h,  setUse24h]  = useState(() => !!readShell().use24h);
 	const [dateFmtPref, setDateFmtPref] = useState(() => readShell().dateFormat ?? "browser");
@@ -437,9 +447,47 @@ function PersonalizationSection() {
 	}
 
 	function handleWallpaper(idx) {
+		setWallpaperType("gradient");
 		setWallpaperIndex(idx);
-		writeShell({ wallpaperIndex: idx });
+		writeShell({ wallpaperType: "gradient", wallpaperIndex: idx });
 		window.dispatchEvent(new CustomEvent("mathlabos-wallpaper", { detail: idx }));
+	}
+
+	function handleDynamicWallpaper(preset) {
+		setWallpaperType("dynamic");
+		setDynamicPreset(preset);
+		writeShell({ wallpaperType: "dynamic", dynamicWallpaper: preset });
+		window.dispatchEvent(new CustomEvent("mathlabos-wallpaper", { detail: { type: "dynamic", preset } }));
+	}
+
+	function handleGlassBlur(val) {
+		const n = Number(val);
+		setGlassBlur(n);
+		writeShell({ glassBlur: n });
+		document.documentElement.style.setProperty("--os-glass-blur", `${n}px`);
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { glassBlur: n } }));
+	}
+
+	function handleCornerRadius(val) {
+		setCornerRadius(val);
+		writeShell({ cornerRadius: val });
+		const px = val === "sharp" ? "2px" : val === "pill" ? "22px" : "12px";
+		document.documentElement.style.setProperty("--os-window-radius", px);
+		document.documentElement.style.setProperty("--os-radius", px);
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { cornerRadius: val } }));
+	}
+
+	function handleIconPack(val) {
+		setIconPack(val);
+		writeShell({ iconPack: val });
+		document.documentElement.setAttribute("data-icon-pack", val);
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { iconPack: val } }));
+	}
+
+	function handleBellLabel(id, val) {
+		const next = { ...bellLabels, [id]: val };
+		setBellLabels(next);
+		saveBellLabels(next);
 	}
 
 	function handleTheme(val) {
@@ -478,18 +526,40 @@ function PersonalizationSection() {
 		<>
 			<SettingsCard title="Background">
 				<SettingsRow
-					label="Wallpaper"
-					description="Choose a background for your desktop"
+					label="Static wallpaper"
+					description="Choose a gradient background for your desktop"
 					control={
 						<select
 							className="os-sselect"
-							value={wallpaperIndex}
-							onChange={e => handleWallpaper(Number(e.target.value))}
+							value={wallpaperType === "gradient" ? wallpaperIndex : -1}
+							onChange={e => {
+								const v = Number(e.target.value);
+								if (v >= 0) handleWallpaper(v);
+							}}
 						>
+							{wallpaperType === "dynamic" && <option value={-1}>Live wallpaper active</option>}
 							{WALLPAPERS.map((w, i) => (
 								<option key={i} value={i}>{w}</option>
 							))}
 						</select>
+					}
+				/>
+				<SettingsRow
+					label="Live animated wallpaper"
+					description="Use an animated canvas or time-of-day sky wallpaper"
+					control={
+						<div className="os-sseg-row">
+							{DYNAMIC_WALLPAPERS.map(dw => (
+								<button
+									key={dw.id}
+									type="button"
+									className={"os-sbtn" + (wallpaperType === "dynamic" && dynamicPreset === dw.id ? " os-sbtn--primary" : "")}
+									onClick={() => handleDynamicWallpaper(dw.id)}
+								>
+									{dw.name}
+								</button>
+							))}
+						</div>
 					}
 				/>
 			</SettingsCard>
@@ -528,6 +598,93 @@ function PersonalizationSection() {
 								/>
 							))}
 						</div>
+					}
+				/>
+				<SettingsRow
+					label="Glass blur intensity"
+					description={`${glassBlur}px backdrop blur on shelf, launcher, and overlays`}
+					control={
+						<input
+							type="range"
+							className="os-sslider"
+							min={0}
+							max={24}
+							step={1}
+							value={glassBlur}
+							onChange={e => handleGlassBlur(e.target.value)}
+							aria-label="Glass blur intensity"
+						/>
+					}
+				/>
+				<SettingsRow
+					label="Window corner radius"
+					description="Adjust window and card corner roundness"
+					control={
+						<div className="os-sseg-row" role="group" aria-label="Window corner radius">
+							{[
+								{ id: "sharp", label: "Sharp" },
+								{ id: "rounded", label: "Rounded" },
+								{ id: "pill", label: "Pill" },
+							].map(opt => (
+								<button
+									key={opt.id}
+									type="button"
+									className={"os-sbtn" + (cornerRadius === opt.id ? " os-sbtn--primary" : "")}
+									onClick={() => handleCornerRadius(opt.id)}
+								>
+									{opt.label}
+								</button>
+							))}
+						</div>
+					}
+				/>
+				<SettingsRow
+					label="Icon pack style"
+					description="Customize desktop and shelf icon appearance"
+					control={
+						<select
+							className="os-sselect"
+							value={iconPack}
+							onChange={e => handleIconPack(e.target.value)}
+							aria-label="Icon pack style"
+						>
+							<option value="default">Default</option>
+							<option value="monochrome">Monochrome</option>
+							<option value="vibrant">Vibrant</option>
+						</select>
+					}
+				/>
+			</SettingsCard>
+
+			<SettingsCard title="Bell Schedule Labels">
+				{DEFAULT_BELL_SCHEDULE.map(p => (
+					<SettingsRow
+						key={p.id}
+						label={`${p.label} (${p.start} – ${p.end})`}
+						control={
+							<input
+								type="text"
+								className="os-sinput-inline"
+								value={bellLabels[p.id] ?? ""}
+								placeholder={p.label}
+								maxLength={28}
+								onChange={e => handleBellLabel(p.id, e.target.value)}
+								aria-label={`Custom label for ${p.label}`}
+							/>
+						}
+					/>
+				))}
+				<SettingsRow
+					label="Reset period labels"
+					description="Restore default Period 1–7 labels"
+					control={
+						<button
+							type="button"
+							className="os-sbtn"
+							onClick={() => { setBellLabels({}); saveBellLabels({}); }}
+						>
+							Reset
+						</button>
 					}
 				/>
 			</SettingsCard>
@@ -749,6 +906,18 @@ function NotificationsSection() {
 	const [dnd,      setDnd]      = useState(() => !!readShell().dnd);
 	const [toasts,   setToasts]   = useState(() => readShell().toasts !== false);
 	const [grouping, setGrouping] = useState(() => readShell().grouping !== false);
+	const [focusCfg, setFocusCfg] = useState(() => {
+		const f = readJson("mathlabos-focus-v1");
+		return f && typeof f === "object"
+			? { active: Boolean(f.active && (!f.endsAt || Date.now() < f.endsAt)), durationMin: [15, 25, 45].includes(f.durationMin) ? f.durationMin : 25, endsAt: f.endsAt || null }
+			: { active: false, durationMin: 25, endsAt: null };
+	});
+
+	function updateFocus(next) {
+		setFocusCfg(next);
+		writeJson("mathlabos-focus-v1", next);
+		window.dispatchEvent(new CustomEvent("mathlabos-focus", { detail: next }));
+	}
 
 	function handleDnd(val) {
 		setDnd(val);
@@ -780,6 +949,46 @@ function NotificationsSection() {
 							checked={dnd}
 							onChange={handleDnd}
 						/>
+					}
+				/>
+			</SettingsCard>
+
+			<SettingsCard title="Focus / Study Mode">
+				<SettingsRow
+					label="Enable Focus Mode"
+					description="Blocks distracting apps (Games & Chat) and silences chat notifications"
+					control={
+						<Toggle
+							id="focus-mode-toggle"
+							checked={focusCfg.active}
+							onChange={val => updateFocus({
+								active: val,
+								durationMin: focusCfg.durationMin,
+								endsAt: val ? Date.now() + focusCfg.durationMin * 60000 : null,
+							})}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="Focus duration"
+					description="Choose session length"
+					control={
+						<div className="os-sseg-row">
+							{[15, 25, 45].map(m => (
+								<button
+									key={m}
+									type="button"
+									className={"os-sbtn" + (focusCfg.durationMin === m ? " os-sbtn--primary" : "")}
+									onClick={() => updateFocus({
+										active: focusCfg.active,
+										durationMin: m,
+										endsAt: focusCfg.active ? Date.now() + m * 60000 : null,
+									})}
+								>
+									{m}m
+								</button>
+							))}
+						</div>
 					}
 				/>
 			</SettingsCard>
@@ -831,6 +1040,46 @@ function ShelfSection() {
 
 	return (
 		<>
+			<SettingsCard title="Focus / Study Mode">
+				<SettingsRow
+					label="Enable Focus Mode"
+					description="Blocks distracting apps (Games & Chat) and silences chat notifications"
+					control={
+						<Toggle
+							id="focus-mode-toggle"
+							checked={focusCfg.active}
+							onChange={val => updateFocus({
+								active: val,
+								durationMin: focusCfg.durationMin,
+								endsAt: val ? Date.now() + focusCfg.durationMin * 60000 : null,
+							})}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="Focus duration"
+					description="Choose session length"
+					control={
+						<div className="os-sseg-row">
+							{[15, 25, 45].map(m => (
+								<button
+									key={m}
+									type="button"
+									className={"os-sbtn" + (focusCfg.durationMin === m ? " os-sbtn--primary" : "")}
+									onClick={() => updateFocus({
+										active: focusCfg.active,
+										durationMin: m,
+										endsAt: focusCfg.active ? Date.now() + m * 60000 : null,
+									})}
+								>
+									{m}m
+								</button>
+							))}
+						</div>
+					}
+				/>
+			</SettingsCard>
+
 			<SettingsCard title="Behaviour">
 				<SettingsRow
 					label="Auto-hide shelf"
@@ -894,9 +1143,23 @@ const PRIVACY_ITEMS = [
 
 function PrivacySection() {
 	const [closeWarning, setCloseWarning] = useState(() => !!readShell().closeWarning);
+	const [panicEnabled, setPanicEnabled] = useState(() => readShell().panicEnabled !== false);
+	const [panicShortcut, setPanicShortcut] = useState(() => readShell().panicShortcut || "ctrl+shift+x");
 	const [confirmed, setConfirmed] = useState(false);
 	const [signoutConfirm, setSignoutConfirm] = useState(false);
 	const [signoutMsg, setSignoutMsg] = useState(null);
+
+	function handlePanicEnabled(val) {
+		setPanicEnabled(val);
+		writeShell({ panicEnabled: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { panicEnabled: val } }));
+	}
+
+	function handlePanicShortcut(val) {
+		setPanicShortcut(val);
+		writeShell({ panicShortcut: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { panicShortcut: val } }));
+	}
 
 	function handleCloseWarning(val) {
 		setCloseWarning(val);
@@ -941,6 +1204,35 @@ function PrivacySection() {
 
 	return (
 		<>
+			<SettingsCard title="Panic Key (Boss Key)">
+				<SettingsRow
+					label="Enable Panic Key"
+					description="Instantly switch to an Algebra Practice / Google Classroom screen and mute audio"
+					control={
+						<Toggle
+							id="panic-key-enabled"
+							checked={panicEnabled}
+							onChange={handlePanicEnabled}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="Panic shortcut"
+					description="Key combination to toggle the overlay"
+					control={
+						<select
+							className="os-sselect"
+							value={panicShortcut}
+							onChange={e => handlePanicShortcut(e.target.value)}
+							aria-label="Panic shortcut"
+						>
+							<option value="ctrl+shift+x">Ctrl + Shift + X</option>
+							<option value="double-esc">Double Escape</option>
+						</select>
+					}
+				/>
+			</SettingsCard>
+
 			<SettingsCard title="Browser behaviour">
 				<SettingsRow
 					label="Warn before closing"

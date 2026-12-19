@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { APPS, visibleApps } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
 import { useWindows } from "../windows/WindowManager.jsx";
+import { useBellSchedule, saveBellLabels } from "./DesktopWidgets.jsx";
 import Tray from "./Tray.jsx";
 import "./shelfMenu.css";
 
@@ -149,13 +150,39 @@ export default function Shelf({
 }) {
 	const {
 		windows,
+		desks = [{ id: "desk-1", name: "Desk 1 (School)" }],
 		activeDeskId = "desk-1",
+		addDesk,
+		removeDesk,
+		switchDesk,
 		openApp,
 		focusWindow,
 		closeWindow,
 		minimizeWindow,
 		restoreWindow,
 	} = useWindows();
+
+	const { schedule, bell, customLabels } = useBellSchedule();
+	const [bellOpen, setBellOpen] = useState(false);
+	const bellWrapRef = useRef(null);
+
+	useEffect(() => {
+		if (!bellOpen) return;
+		function onDown(e) {
+			if (bellWrapRef.current && !bellWrapRef.current.contains(e.target)) {
+				setBellOpen(false);
+			}
+		}
+		function onKey(e) {
+			if (e.key === "Escape") setBellOpen(false);
+		}
+		document.addEventListener("mousedown", onDown);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onDown);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [bellOpen]);
 
 	const [autoHide,    setAutoHide]    = useState(() => loadShellPref("autoHide", false));
 	const [showRunning, setShowRunning] = useState(() => loadShellPref("showRunning", true));
@@ -441,6 +468,97 @@ export default function Shelf({
 			))}
 
 			<div className="os-shelf-spacer" />
+
+			{/* Virtual Desks Switcher */}
+			<div className="os-desk-switcher" role="group" aria-label="Virtual desktops">
+				{desks.map((d) => {
+					const active = d.id === activeDeskId;
+					const count = windows.filter((w) => (w.deskId || "desk-1") === d.id).length;
+					return (
+						<div key={d.id} className={"os-desk-pill" + (active ? " active" : "")}>
+							<button
+								type="button"
+								className="os-desk-pill-btn"
+								onClick={() => switchDesk?.(d.id)}
+								title={`${d.name}${count ? ` (${count} window${count === 1 ? "" : "s"})` : ""}`}
+								aria-pressed={active}
+							>
+								<span className="os-desk-pill-name">{d.name}</span>
+								{count > 0 && <span className="os-desk-pill-count">{count}</span>}
+							</button>
+							{desks.length > 1 && (
+								<button
+									type="button"
+									className="os-desk-pill-close"
+									onClick={(e) => { e.stopPropagation(); removeDesk?.(d.id); }}
+									aria-label={`Close ${d.name}`}
+									title={`Close ${d.name}`}
+								>
+									×
+								</button>
+							)}
+						</div>
+					);
+				})}
+				{desks.length < 4 && (
+					<button
+						type="button"
+						className="os-desk-add-btn"
+						onClick={() => addDesk?.()}
+						title="New Desk (Ctrl+Shift+])"
+						aria-label="New Desk"
+					>
+						+
+					</button>
+				)}
+			</div>
+
+			{/* Bell Schedule Pill */}
+			<div className="os-bell-shelf-wrap" ref={bellWrapRef}>
+				<button
+					type="button"
+					className={"os-bell-pill" + (bell.status === "in-period" ? " is-active" : "")}
+					onClick={() => setBellOpen((v) => !v)}
+					title="Bell Schedule"
+					aria-expanded={bellOpen}
+				>
+					<span className="os-bell-dot" aria-hidden="true" />
+					<span>{bell.pillText}</span>
+				</button>
+				{bellOpen && (
+					<div className="os-bell-popover" role="dialog" aria-label="Bell Schedule">
+						<div className="os-bell-pop-head">
+							<span>Today's Schedule</span>
+							<button
+								type="button"
+								className="os-bell-pop-link"
+								onClick={() => { setBellOpen(false); openApp("settings", { section: "personalization" }); }}
+							>
+								Customize
+							</button>
+						</div>
+						<div className="os-bell-pop-list">
+							{schedule.map((p) => {
+								const isCur = bell.current?.id === p.id;
+								return (
+									<div key={p.id} className={"os-bell-pop-row" + (isCur ? " is-current" : "")}>
+										<input
+											type="text"
+											className="os-bell-pop-label-input"
+											value={customLabels[p.id] ?? ""}
+											placeholder={p.defaultLabel}
+											maxLength={24}
+											onChange={(e) => saveBellLabels({ ...customLabels, [p.id]: e.target.value })}
+											aria-label={`Label for ${p.defaultLabel}`}
+										/>
+										<span className="os-bell-pop-time">{p.start} – {p.end}</span>
+									</div>
+								);
+							})}
+						</div>
+					</div>
+				)}
+			</div>
 
 			{/* Overview toggle */}
 			<button

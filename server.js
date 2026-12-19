@@ -129,6 +129,10 @@ function normalize(parsed = {}) {
 			mutes: {},
 			bans: {},
 			readReceipts: {},
+			followedThreads: {},
+			groups: {},
+			groupMessages: [],
+			events: [],
 			lastPurgeWeek: null,
 			...parsed.chatV2,
 		} : undefined,
@@ -150,12 +154,34 @@ function normalize(parsed = {}) {
 		leaderboards: { snake: [], "2048": [], minesweeper: [], typing: [], flappy: [], breakout: [], reaction: [], memory: [], ...(parsed.leaderboards || {}) },
 		autoBackups: Array.isArray(parsed.autoBackups) ? parsed.autoBackups : [],
 		proxyThrottles: { users: {}, domains: [], ...(parsed.proxyThrottles || {}) },
-		config: { ...defaultConfig(), ...(parsed.config || {}) },
+		config: {
+			...defaultConfig(),
+			...(parsed.config || {}),
+			bellSchedule: parsed.config?.bellSchedule && Array.isArray(parsed.config.bellSchedule.periods)
+				? parsed.config.bellSchedule
+				: defaultBellSchedule(),
+		},
+	};
+}
+
+function defaultBellSchedule() {
+	return {
+		enabled: true,
+		name: "Standard Schedule",
+		periods: [
+			{ id: "p1", label: "Period 1", start: "09:00", end: "09:54" },
+			{ id: "p2", label: "Period 2", start: "09:55", end: "10:47" },
+			{ id: "p3", label: "Period 3", start: "10:48", end: "12:45" },
+			{ id: "p4", label: "Period 4", start: "12:46", end: "13:38" },
+			{ id: "p5", label: "Period 5", start: "13:39", end: "14:31" },
+			{ id: "p6", label: "Period 6", start: "14:32", end: "15:24" },
+			{ id: "p7", label: "Period 7", start: "15:25", end: "16:15" },
+		],
 	};
 }
 
 function defaultConfig() {
-	return { signupMode: "open", invites: [], maintenance: false, maintenanceUntil: null, announcement: "", limits: { loginPer15Min: 30 } };
+	return { signupMode: "open", invites: [], maintenance: false, maintenanceUntil: null, announcement: "", limits: { loginPer15Min: 30 }, bellSchedule: defaultBellSchedule() };
 }
 
 const store = await openStore(process.env.DATABASE_URL);
@@ -281,6 +307,552 @@ const chatV2 = createChatV2({
 	rateLimited,
 	audit,
 });
+
+// Track connected /ws/chat sockets per user for targeted live alerts, session kicks, group DMs, and relays.
+const chatV2SocketsByUser = new Map();
+const gameLobbyRooms = new Map();
+const chatV2SlowModeLastSent = new Map();
+
+function sendWsJson(ws, payload) {
+	if (ws && ws.readyState === 1) {
+		try { ws.send(JSON.stringify(payload)); } catch {}
+	}
+}
+
+function broadcastChatV2(payload, targetUserId = null) {
+	if (targetUserId) {
+		const set = chatV2SocketsByUser.get(String(targetUserId).toLowerCase());
+		if (!set) return 0;
+		let sent = 0;
+		for (const ws of set) {
+			if (ws.readyState === 1) {
+				sendWsJson(ws, payload);
+				sent++;
+			}
+		}
+		return sent;
+	}
+	let sent = 0;
+	for (const set of chatV2SocketsByUser.values()) {
+		for (const ws of set) {
+			if (ws.readyState === 1) {
+				sendWsJson(ws, payload);
+				sent++;
+			}
+		}
+	}
+	return sent;
+}
+
+function broadcastChatV2Users(payload, userIds) {
+	const seen = new Set();
+	for (const uid of userIds || []) {
+		const key = String(uid || "").toLowerCase();
+		if (!key || seen.has(key)) continue;
+		seen.add(key);
+		broadcastChatV2(payload, key);
+	}
+}
+
+chatV2.wss.on("connection", (ws, req) => {
+	const session = sessionFor(req);
+	if (!session || session.status === "pending") return;
+	const userId = session.email;
+	let set = chatV2SocketsByUser.get(userId);
+	if (!set) {
+		set = new Set();
+		chatV2SocketsByUser.set(userId, set);
+	}
+	set.add(ws);
+
+	const cleanup = () => {
+		const s = chatV2SocketsByUser.get(userId);
+		if (s) {
+			s.delete(ws);
+			if (s.size === 0) chatV2SocketsByUser.delete(userId);
+		}
+		for (const members of gameLobbyRooms.values()) members.delete(userId);
+	};
+	ws.on("close", cleanup);
+	ws.on("error", cleanup);
+
+	ws.on("message", (raw) => {
+		let msg;
+		try { msg = JSON.parse(String(raw)); } catch { return; }
+		if (!msg || typeof msg !== "object") return;
+
+		if (msg.type === "airdrop_offer" || msg.type === "airdrop_response") {
+			const toUserId = typeof msg.toUserId === "string" ? msg.toUserId.trim().toLowerCase() : "";
+			if (!toUserId) return;
+			const u = db.users[userId];
+			const fromUser = msg.fromUser && typeof msg.fromUser === "object"
+				? msg.fromUser
+				: { username: userId, displayName: u?.displayName || userId, avatar: u?.avatar || "" };
+			broadcastChatV2({
+				type: msg.type,
+				toUserId,
+				fromUser,
+				fromUserId: userId,
+				item: msg.item ?? null,
+				accepted: msg.accepted !== undefined ? Boolean(msg.accepted) : undefined,
+				ts: Date.now(),
+			}, toUserId);
+			return;
+		}
+
+		if (msg.type === "game_lobby_event") {
+			const lobbyId = typeof msg.lobbyId === "string" ? msg.lobbyId.trim().slice(0, 64) : "";
+			const gameType = typeof msg.gameType === "string" ? msg.gameType.trim().slice(0, 40) : "";
+			const action = typeof msg.action === "string" ? msg.action.trim().slice(0, 40) : "";
+			if (!lobbyId || !action) return;
+			let room = gameLobbyRooms.get(lobbyId);
+			if (!room) {
+				room = new Set();
+				gameLobbyRooms.set(lobbyId, room);
+			}
+			if (action === "leave") room.delete(userId);
+			else room.add(userId);
+			const out = {
+				type: "game_lobby_event",
+				lobbyId,
+				gameType,
+				action,
+				payload: msg.payload ?? null,
+				fromUserId: userId,
+				ts: Date.now(),
+			};
+			if ((action === "move" || action === "draw") && room.size > 0) {
+				broadcastChatV2Users(out, [...room]);
+			} else {
+				broadcastChatV2(out);
+			}
+			return;
+		}
+
+		if (msg.type === "voice_room_event") {
+			const roomId = typeof msg.roomId === "string" ? msg.roomId.trim().slice(0, 64) : "";
+			const event = typeof msg.event === "string"
+				? msg.event.trim().slice(0, 40)
+				: (typeof msg.action === "string" ? msg.action.trim().slice(0, 40) : "");
+			if (!["watch_together", "soundboard", "captions", "lofi_state"].includes(event)) return;
+			broadcastChatV2({
+				type: "voice_room_event",
+				roomId,
+				event,
+				payload: msg.payload ?? null,
+				fromUserId: userId,
+				ts: Date.now(),
+			});
+		}
+	});
+});
+
+const FLAIR_CATALOG = [
+	{ id: "frame-neon", type: "frame", name: "Neon Pulse", description: "Glowing cyan-magenta avatar border.", cssClass: "flair-frame-neon", icon: "⚡", unlockHint: "Granted by admin or event" },
+	{ id: "frame-gold", type: "frame", name: "Golden Laurel", description: "Warm gold metallic profile frame.", cssClass: "flair-frame-gold", icon: "👑", unlockHint: "Granted by admin or achievement" },
+	{ id: "frame-cosmic", type: "frame", name: "Cosmic Nebula", description: "Deep violet starfield ring.", cssClass: "flair-frame-cosmic", icon: "🌌", unlockHint: "Granted by admin" },
+	{ id: "frame-aurora", type: "frame", name: "Aurora Borealis", description: "Shifting emerald-teal rim.", cssClass: "flair-frame-aurora", icon: "✨", unlockHint: "Granted by admin" },
+	{ id: "plate-rainbow", type: "nameplate", name: "Prism Gradient", description: "Animated spectrum nameplate.", cssClass: "flair-plate-rainbow", icon: "🌈", unlockHint: "Granted by admin" },
+	{ id: "plate-cyber", type: "nameplate", name: "Cyber Grid", description: "Electric blue animated nameplate.", cssClass: "flair-plate-cyber", icon: "💠", unlockHint: "Granted by admin" },
+	{ id: "plate-emerald", type: "nameplate", name: "Emerald Wave", description: "Soft green shimmer nameplate.", cssClass: "flair-plate-emerald", icon: "🍀", unlockHint: "Granted by admin" },
+	{ id: "plate-sunset", type: "nameplate", name: "Sunset Blaze", description: "Warm amber-rose animated nameplate.", cssClass: "flair-plate-sunset", icon: "🌅", unlockHint: "Granted by admin" },
+	{ id: "badge-scholar", type: "badge", name: "Honor Scholar", description: "Dedicated MathLabOS learner badge.", cssClass: "flair-badge-scholar", icon: "🎓", unlockHint: "Granted by admin" },
+	{ id: "badge-coder", type: "badge", name: "Code Architect", description: "Builder & terminal power user.", cssClass: "flair-badge-coder", icon: "💻", unlockHint: "Granted by admin" },
+	{ id: "badge-champion", type: "badge", name: "Arcade Champion", description: "Top scorer in OS mini-games.", cssClass: "flair-badge-champion", icon: "🏆", unlockHint: "Granted by admin" },
+	{ id: "badge-vip", type: "badge", name: "Verified Star", description: "Special community recognition.", cssClass: "flair-badge-vip", icon: "⭐", unlockHint: "Granted by admin" },
+];
+
+function ensureChatV2Ext() {
+	db.chatV2 ||= {};
+	db.chatV2.channels ||= [];
+	db.chatV2.messages ||= [];
+	db.chatV2.dms ||= {};
+	db.chatV2.dmMessages ||= [];
+	db.chatV2.readReceipts ||= {};
+	db.chatV2.followedThreads ||= {};
+	db.chatV2.groups ||= {};
+	db.chatV2.groupMessages ||= [];
+	db.chatV2.events ||= [];
+	return db.chatV2;
+}
+
+function handleFlairRoutes(req, res, pathname, body) {
+	const session = sessionFor(req);
+	if (!session) return sendJson(res, 401, { error: "Sign in required." });
+	const user = db.users[session.email];
+	if (!user) return sendJson(res, 404, { error: "User not found." });
+	user.ownedFlair ||= [];
+	user.equippedFlair ||= { frameId: null, nameplateId: null, badgeId: null };
+
+	if (req.method === "GET" && pathname === "/api/v2/flair") {
+		return sendJson(res, 200, {
+			catalog: FLAIR_CATALOG,
+			ownedFlair: user.ownedFlair,
+			equippedFlair: user.equippedFlair,
+		});
+	}
+
+	if (req.method === "POST" && pathname === "/api/v2/flair/equip") {
+		const next = { ...user.equippedFlair };
+		const checks = [
+			["frameId", "frame"],
+			["nameplateId", "nameplate"],
+			["badgeId", "badge"],
+		];
+		for (const [field, expectedType] of checks) {
+			if (body?.[field] === undefined) continue;
+			const val = body[field];
+			if (val === null || val === "") {
+				next[field] = null;
+				continue;
+			}
+			const item = FLAIR_CATALOG.find((f) => f.id === val && f.type === expectedType);
+			if (!item) return sendJson(res, 400, { error: `Unknown ${expectedType} flair: ${val}` });
+			if (!user.ownedFlair.includes(val)) return sendJson(res, 403, { error: `You do not own ${item.name}.` });
+			next[field] = val;
+		}
+		user.equippedFlair = next;
+		saveDb();
+		return sendJson(res, 200, { ok: true, equippedFlair: user.equippedFlair });
+	}
+
+	return false;
+}
+
+async function handleChatV2Extensions(req, res, pathname, body, url) {
+	const sub = pathname.slice("/api/v2/chat".length);
+	const session = sessionFor(req);
+	if (!session) return false;
+	const me = session.email;
+	const isMod = isAdminAccount(me) || db.users[me]?.role === "mod";
+	const v2 = ensureChatV2Ext();
+
+	// 1. Channel list with slowModeSeconds & locked
+	if (req.method === "GET" && sub === "/channels") {
+		if (!v2.channels.length) return false;
+		return sendJson(res, 200, {
+			channels: v2.channels.map((ch) => ({
+				...ch,
+				slowModeSeconds: ch.slowModeSeconds ?? ch.slowmodeSeconds ?? 0,
+				slowmodeSeconds: ch.slowModeSeconds ?? ch.slowmodeSeconds ?? 0,
+				locked: Boolean(ch.locked),
+			})),
+		});
+	}
+
+	// 2. PATCH /api/v2/chat/channels/:id/settings (mod/admin)
+	const chSettingsMatch = sub.match(/^\/channels\/([^/]+)\/settings$/);
+	if (req.method === "PATCH" && chSettingsMatch) {
+		if (!isMod) return sendJson(res, 403, { error: "Moderators or admins only." });
+		const chId = safeDecode(chSettingsMatch[1]) || chSettingsMatch[1];
+		const ch = v2.channels.find((c) => c.id === chId);
+		if (!ch) return sendJson(res, 404, { error: "Channel not found." });
+
+		if (body?.slowModeSeconds !== undefined) {
+			const s = Number(body.slowModeSeconds);
+			if (![0, 5, 30, 300].includes(s)) {
+				return sendJson(res, 400, { error: "slowModeSeconds must be 0, 5, 30, or 300." });
+			}
+			ch.slowModeSeconds = s;
+			ch.slowmodeSeconds = s;
+		}
+		if (body?.locked !== undefined) {
+			if (typeof body.locked !== "boolean") {
+				return sendJson(res, 400, { error: "locked must be a boolean." });
+			}
+			ch.locked = body.locked;
+		}
+		saveDb();
+		audit(me, "chatv2-channel-settings", `${ch.id}: slow=${ch.slowModeSeconds ?? 0}s, locked=${Boolean(ch.locked)}`);
+		const payloadCh = {
+			...ch,
+			slowModeSeconds: ch.slowModeSeconds ?? ch.slowmodeSeconds ?? 0,
+			slowmodeSeconds: ch.slowModeSeconds ?? ch.slowmodeSeconds ?? 0,
+			locked: Boolean(ch.locked),
+		};
+		broadcastChatV2({ type: "channel_updated", channel: payloadCh });
+		return sendJson(res, 200, { ok: true, channel: payloadCh });
+	}
+
+	// 3. Enforce locked & slowModeSeconds on POST /api/v2/chat/channels/:id/messages
+	const chMsgMatch = sub.match(/^\/channels\/([^/]+)\/messages$/);
+	if (req.method === "POST" && chMsgMatch) {
+		const chId = safeDecode(chMsgMatch[1]) || chMsgMatch[1];
+		const ch = v2.channels.find((c) => c.id === chId);
+		if (ch && !isMod) {
+			if (ch.locked) {
+				return sendJson(res, 403, { error: "This channel is locked." });
+			}
+			const slowSec = Number(ch.slowModeSeconds ?? ch.slowmodeSeconds ?? 0);
+			if (slowSec > 0) {
+				const key = `${ch.id}:${me}`;
+				const lastSent = chatV2SlowModeLastSent.get(key) || 0;
+				const elapsedMs = Date.now() - lastSent;
+				if (lastSent > 0 && elapsedMs < slowSec * 1000) {
+					const retryAfter = Math.ceil((slowSec * 1000 - elapsedMs) / 1000);
+					return sendJson(res, 429, { error: `Slow mode active. Wait ${retryAfter}s.`, retryAfter });
+				}
+			}
+		}
+		const handled = await chatV2.handle(req, res, pathname, body);
+		if (handled !== false && ch && !isMod && res.statusCode >= 200 && res.statusCode < 300) {
+			const slowSec = Number(ch.slowModeSeconds ?? ch.slowmodeSeconds ?? 0);
+			if (slowSec > 0) chatV2SlowModeLastSent.set(`${ch.id}:${me}`, Date.now());
+		}
+		return handled;
+	}
+
+	// 4. Thread Bookmarks & Followed Threads
+	if (req.method === "GET" && sub === "/followed-threads") {
+		return sendJson(res, 200, { threads: v2.followedThreads[me] || [] });
+	}
+	if (req.method === "POST" && sub === "/followed-threads") {
+		const messageId = typeof body?.messageId === "string" ? body.messageId.trim() : "";
+		const channelId = typeof body?.channelId === "string" ? body.channelId.trim() : "";
+		if (!messageId || !channelId) return sendJson(res, 400, { error: "messageId and channelId are required." });
+		v2.followedThreads[me] ||= [];
+		if (!v2.followedThreads[me].some((t) => t.messageId === messageId)) {
+			v2.followedThreads[me].push({ messageId, channelId, followedAt: Date.now() });
+			saveDb();
+		}
+		return sendJson(res, 201, { ok: true, threads: v2.followedThreads[me] });
+	}
+	const followDelMatch = sub.match(/^\/followed-threads\/([^/]+)$/);
+	if (req.method === "DELETE" && followDelMatch) {
+		const messageId = safeDecode(followDelMatch[1]) || followDelMatch[1];
+		v2.followedThreads[me] = (v2.followedThreads[me] || []).filter((t) => t.messageId !== messageId);
+		saveDb();
+		return sendJson(res, 200, { ok: true, threads: v2.followedThreads[me] });
+	}
+
+	// 5. Group DMs
+	if (req.method === "GET" && sub === "/groups") {
+		const groups = Object.values(v2.groups)
+			.filter((g) => Array.isArray(g.members) && g.members.includes(me))
+			.sort((a, b) => (b.lastMessageAt || b.createdAt || 0) - (a.lastMessageAt || a.createdAt || 0));
+		return sendJson(res, 200, { groups });
+	}
+	if (req.method === "POST" && sub === "/groups") {
+		const name = typeof body?.name === "string" ? body.name.trim().slice(0, 60) : "";
+		if (!name) return sendJson(res, 400, { error: "Group name is required." });
+		const rawMembers = Array.isArray(body?.memberIds) ? body.memberIds : [];
+		const memberSet = new Set([me]);
+		for (const m of rawMembers) {
+			const u = String(m || "").trim().toLowerCase();
+			if (u && db.users[u]) memberSet.add(u);
+		}
+		const members = [...memberSet];
+		if (members.length < 2) return sendJson(res, 400, { error: "At least 2 valid members are required." });
+		if (members.length > 25) return sendJson(res, 400, { error: "Maximum 25 members per group." });
+		const icon = typeof body?.icon === "string" ? body.icon.trim().slice(0, 16) : "";
+		const id = "grp_" + crypto.randomBytes(6).toString("hex");
+		const now = Date.now();
+		const group = { id, name, icon, members, createdBy: me, createdAt: now, lastMessageAt: now };
+		v2.groups[id] = group;
+		saveDb();
+		broadcastChatV2Users({ type: "group_created", group }, members);
+		return sendJson(res, 201, { group });
+	}
+	const grpMsgMatch = sub.match(/^\/groups\/([^/]+)\/messages$/);
+	if (grpMsgMatch) {
+		const grpId = safeDecode(grpMsgMatch[1]) || grpMsgMatch[1];
+		const group = v2.groups[grpId];
+		if (!group) return sendJson(res, 404, { error: "Group not found." });
+		if (!group.members.includes(me)) return sendJson(res, 403, { error: "Not a member of this group." });
+
+		if (req.method === "GET") {
+			const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit")) || 100));
+			const messages = v2.groupMessages
+				.filter((m) => m.groupId === grpId && !m.deleted)
+				.slice(-limit);
+			return sendJson(res, 200, { messages });
+		}
+		if (req.method === "POST") {
+			const text = typeof body?.text === "string" ? body.text.trim() : "";
+			const attachments = Array.isArray(body?.attachments) ? body.attachments.slice(0, 5) : [];
+			if (!text && attachments.length === 0) return sendJson(res, 400, { error: "Message text or attachment required." });
+			if (text.length > 2000) return sendJson(res, 400, { error: "Message too long (max 2000 characters)." });
+			const now = Date.now();
+			const msg = {
+				id: "gmsg_" + crypto.randomBytes(8).toString("hex"),
+				groupId: grpId,
+				author: me,
+				text,
+				attachments,
+				createdAt: now,
+			};
+			v2.groupMessages.push(msg);
+			group.lastMessageAt = now;
+			saveDb();
+			broadcastChatV2Users({ type: "group_message", groupId: grpId, message: msg }, group.members);
+			return sendJson(res, 201, { message: msg });
+		}
+	}
+	const grpMembersMatch = sub.match(/^\/groups\/([^/]+)\/members$/);
+	if (req.method === "POST" && grpMembersMatch) {
+		const grpId = safeDecode(grpMembersMatch[1]) || grpMembersMatch[1];
+		const group = v2.groups[grpId];
+		if (!group) return sendJson(res, 404, { error: "Group not found." });
+		if (!group.members.includes(me)) return sendJson(res, 403, { error: "Not a member of this group." });
+		const toAdd = Array.isArray(body?.memberIds) ? body.memberIds : (body?.userId ? [body.userId] : []);
+		for (const rawU of toAdd) {
+			const u = String(rawU || "").trim().toLowerCase();
+			if (u && db.users[u] && !group.members.includes(u) && group.members.length < 25) {
+				group.members.push(u);
+			}
+		}
+		saveDb();
+		broadcastChatV2Users({ type: "group_updated", group }, group.members);
+		return sendJson(res, 200, { group });
+	}
+
+	// 6. DM Read Receipts
+	const dmReadMatch = sub.match(/^\/dms\/([^/]+)\/read$/);
+	if (req.method === "POST" && dmReadMatch) {
+		const rawId = safeDecode(dmReadMatch[1]) || dmReadMatch[1];
+		let dm = v2.dms[rawId];
+		if (!dm) {
+			const key = [me, rawId.toLowerCase()].sort().join(":");
+			dm = v2.dms[key];
+		}
+		if (!dm) return sendJson(res, 404, { error: "DM conversation not found." });
+		if (!dm.members.includes(me)) return sendJson(res, 403, { error: "Not a participant in this DM." });
+		const now = Date.now();
+		const lastReadMsgId = typeof body?.lastReadMsgId === "string" ? body.lastReadMsgId : null;
+		v2.readReceipts[dm.id] ||= {};
+		v2.readReceipts[dm.id][me] = now;
+		if (lastReadMsgId) v2.readReceipts[dm.id][`${me}:msgId`] = lastReadMsgId;
+		saveDb();
+		broadcastChatV2Users({
+			type: "dm_read",
+			dmId: dm.id,
+			userId: me,
+			lastReadAt: now,
+			lastReadMsgId,
+		}, dm.members);
+		return sendJson(res, 200, { ok: true, dmId: dm.id, lastReadAt: now, lastReadMsgId });
+	}
+
+	// 7. Server Events & RSVP
+	if (req.method === "GET" && sub === "/events") {
+		const events = [...v2.events].sort((a, b) => (a.startsAt || 0) - (b.startsAt || 0));
+		return sendJson(res, 200, { events });
+	}
+	if (req.method === "POST" && sub === "/events") {
+		const title = typeof body?.title === "string" ? body.title.trim().slice(0, 120) : "";
+		if (!title) return sendJson(res, 400, { error: "Event title is required." });
+		const description = typeof body?.description === "string" ? body.description.trim().slice(0, 1000) : "";
+		const startsAtRaw = body?.startsAt;
+		const startsAt = typeof startsAtRaw === "number" ? startsAtRaw : Date.parse(String(startsAtRaw || ""));
+		if (!Number.isFinite(startsAt) || startsAt <= 0) return sendJson(res, 400, { error: "Valid startsAt timestamp is required." });
+		const channelId = typeof body?.channelId === "string" && body.channelId.trim() ? body.channelId.trim() : null;
+		const event = {
+			id: "evt_" + crypto.randomBytes(6).toString("hex"),
+			title,
+			description,
+			startsAt: Math.round(startsAt),
+			channelId,
+			createdBy: me,
+			createdAt: Date.now(),
+			interestedUserIds: [me],
+		};
+		v2.events.push(event);
+		saveDb();
+		broadcastChatV2({ type: "event_created", event });
+		return sendJson(res, 201, { event });
+	}
+	const evtRsvpMatch = sub.match(/^\/events\/([^/]+)\/rsvp$/);
+	if (req.method === "POST" && evtRsvpMatch) {
+		const evtId = safeDecode(evtRsvpMatch[1]) || evtRsvpMatch[1];
+		const event = v2.events.find((e) => e.id === evtId);
+		if (!event) return sendJson(res, 404, { error: "Event not found." });
+		event.interestedUserIds ||= [];
+		const idx = event.interestedUserIds.indexOf(me);
+		if (idx >= 0) event.interestedUserIds.splice(idx, 1);
+		else event.interestedUserIds.push(me);
+		saveDb();
+		broadcastChatV2({ type: "event_updated", event });
+		return sendJson(res, 200, { event, interested: event.interestedUserIds.includes(me) });
+	}
+	const evtDelMatch = sub.match(/^\/events\/([^/]+)$/);
+	if (req.method === "DELETE" && evtDelMatch) {
+		const evtId = safeDecode(evtDelMatch[1]) || evtDelMatch[1];
+		const idx = v2.events.findIndex((e) => e.id === evtId);
+		if (idx < 0) return sendJson(res, 404, { error: "Event not found." });
+		const event = v2.events[idx];
+		if (event.createdBy !== me && !isMod) return sendJson(res, 403, { error: "Only the creator or a moderator can delete this event." });
+		v2.events.splice(idx, 1);
+		saveDb();
+		broadcastChatV2({ type: "event_deleted", eventId: evtId });
+		return sendJson(res, 200, { ok: true });
+	}
+
+	return false;
+}
+
+function handleFilesTrashExtensions(req, res, pathname) {
+	const session = sessionFor(req);
+	if (!session) return false;
+	const me = session.email;
+	db.files ||= { items: {}, versions: {}, links: {} };
+	db.files.items ||= {};
+	db.files.versions ||= {};
+	db.files.links ||= {};
+
+	// GET /api/files (flat listing of non-trashed items accessible to user)
+	if (req.method === "GET" && pathname === "/api/files") {
+		const items = Object.values(db.files.items).filter(
+			(item) => item.trashedAt == null && (item.owner === me || (item.sharedWith || []).includes(me))
+		);
+		return sendJson(res, 200, { items });
+	}
+
+	// POST /api/files/trash/:id (soft-delete sets trashedAt)
+	const trashPostMatch = pathname.match(/^\/api\/files\/trash\/([^/]+)$/);
+	if (req.method === "POST" && trashPostMatch) {
+		const id = safeDecode(trashPostMatch[1]) || trashPostMatch[1];
+		const item = db.files.items[id];
+		if (!item) return sendJson(res, 404, { error: "Item not found." });
+		if (item.owner !== me) return sendJson(res, 403, { error: "Only the owner can trash this item." });
+		item.trashedAt = Date.now();
+		saveDb();
+		return sendJson(res, 200, { ok: true, item });
+	}
+
+	// POST /api/files/restore/:id (restore from trash)
+	const restoreMatch = pathname.match(/^\/api\/files\/restore\/([^/]+)$/);
+	if (req.method === "POST" && restoreMatch) {
+		const id = safeDecode(restoreMatch[1]) || restoreMatch[1];
+		const item = db.files.items[id];
+		if (!item) return sendJson(res, 404, { error: "Item not found." });
+		if (item.owner !== me) return sendJson(res, 403, { error: "Only the owner can restore this item." });
+		item.trashedAt = null;
+		saveDb();
+		return sendJson(res, 200, { ok: true, item });
+	}
+
+	// DELETE /api/files/trash/:id (permanent delete)
+	if (req.method === "DELETE" && trashPostMatch) {
+		const id = safeDecode(trashPostMatch[1]) || trashPostMatch[1];
+		const item = db.files.items[id];
+		if (!item) return sendJson(res, 404, { error: "Item not found." });
+		if (item.owner !== me) return sendJson(res, 403, { error: "Only the owner can delete this item." });
+		delete db.files.items[id];
+		const vers = db.files.versions[id] || [];
+		for (const v of vers) {
+			try { fs.unlinkSync(path.join(DATA_DIR, "os-files", "versions", `${id}-${v.n}`)); } catch {}
+		}
+		delete db.files.versions[id];
+		for (const [token, link] of Object.entries(db.files.links)) {
+			if (link.itemId === id) delete db.files.links[token];
+		}
+		try { fs.unlinkSync(path.join(DATA_DIR, "os-files", id)); } catch {}
+		saveDb();
+		return sendJson(res, 200, { ok: true });
+	}
+
+	return false;
+}
 
 // Writes what changed to PostgreSQL. Callers don't wait for it; failures are logged and retried on the next save.
 function saveDb() {
@@ -1079,7 +1651,7 @@ async function handleApi(req, res, pathname) {
 	}
 
 	let body = null;
-	if ((req.method === "POST" || req.method === "PUT" || req.method === "DELETE") && !isRawUploadRoute(req.method, pathname)) {
+	if ((req.method === "POST" || req.method === "PUT" || req.method === "PATCH" || req.method === "DELETE") && !isRawUploadRoute(req.method, pathname)) {
 		try {
 			body = await readBody(req, bodyLimitFor(pathname));
 		} catch (err) {
@@ -1095,7 +1667,14 @@ async function handleApi(req, res, pathname) {
 		if (handled) return;
 	}
 
+	if (pathname.startsWith("/api/v2/flair")) {
+		const handled = handleFlairRoutes(req, res, pathname, body);
+		if (handled !== false) return;
+	}
+
 	if (pathname.startsWith("/api/v2/chat")) {
+		const extHandled = await handleChatV2Extensions(req, res, pathname, body, url);
+		if (extHandled !== false) return;
 		const handled = await chatV2.handle(req, res, pathname, body);
 		if (handled !== false) return;
 	}
@@ -1107,6 +1686,7 @@ async function handleApi(req, res, pathname) {
 
 	// MathLabOS services. Each module returns false for paths that aren't its own.
 	if (pathname.startsWith("/api/files")) {
+		if (handleFilesTrashExtensions(req, res, pathname) !== false) return;
 		if ((await files.handle(req, res, pathname, body)) !== false) return;
 	}
 	if (pathname.startsWith("/api/store")) {
@@ -1162,6 +1742,7 @@ function getServerBuildId() {
 			maintenance: db.config.maintenance,
 			maintenanceUntil: db.config.maintenanceUntil ?? null,
 			scheduledMaintenance: db.config.scheduledMaintenance || null,
+			bellSchedule: db.config.bellSchedule || defaultBellSchedule(),
 			buildId: getServerBuildId(),
 		});
 	}
@@ -2297,6 +2878,92 @@ function getServerBuildId() {
 			audit(actor, "settings-changed", `signup=${cfg.signupMode}, maintenance=${cfg.maintenance}, invites=${(cfg.invites || []).length}`);
 			saveDb();
 			return sendJson(res, 200, { config: cfg });
+		}
+
+		if (req.method === "PUT" && pathname === "/api/admin/bell-schedule") {
+			const current = db.config.bellSchedule || defaultBellSchedule();
+			const enabled = typeof body?.enabled === "boolean" ? body.enabled : current.enabled;
+			const name = typeof body?.name === "string" && body.name.trim()
+				? body.name.trim().slice(0, 80)
+				: (current.name || "Standard Schedule");
+			let periods = current.periods;
+			if (body?.periods !== undefined) {
+				if (!Array.isArray(body.periods) || body.periods.length > 24) {
+					return sendJson(res, 400, { error: "periods must be an array of at most 24 items." });
+				}
+				const timeRe = /^\d{2}:\d{2}$/;
+				const cleaned = [];
+				for (let i = 0; i < body.periods.length; i++) {
+					const p = body.periods[i];
+					if (!p || typeof p !== "object") return sendJson(res, 400, { error: "Each period must be an object." });
+					const label = typeof p.label === "string" ? p.label.trim().slice(0, 60) : "";
+					const start = typeof p.start === "string" ? p.start.trim() : "";
+					const end = typeof p.end === "string" ? p.end.trim() : "";
+					if (!label || !timeRe.test(start) || !timeRe.test(end)) {
+						return sendJson(res, 400, { error: `Period ${i + 1} requires label, start (HH:MM), and end (HH:MM).` });
+					}
+					const id = typeof p.id === "string" && p.id.trim() ? p.id.trim().slice(0, 32) : `p${i + 1}`;
+					cleaned.push({ id, label, start, end });
+				}
+				periods = cleaned;
+			}
+			db.config.bellSchedule = { enabled, name, periods };
+			audit(actor, "bell-schedule-updated", `${name} (${periods.length} periods, enabled=${enabled})`);
+			saveDb();
+			return sendJson(res, 200, { bellSchedule: db.config.bellSchedule });
+		}
+
+		if (req.method === "POST" && pathname === "/api/admin/live-alert") {
+			const title = typeof body?.title === "string" ? body.title.trim().slice(0, 120) : "";
+			const message = typeof body?.message === "string" ? body.message.trim().slice(0, 1000) : "";
+			const mode = body?.mode === "fullscreen" ? "fullscreen" : "toast";
+			const targetUserId = typeof body?.targetUserId === "string" && body.targetUserId.trim()
+				? body.targetUserId.trim().toLowerCase()
+				: null;
+			if (!title || !message) return sendJson(res, 400, { error: "title and message are required." });
+			if (targetUserId && !db.users[targetUserId]) return sendJson(res, 404, { error: "Target user not found." });
+			const payload = { type: "live_alert", title, message, mode, from: actor, ts: Date.now(), targetUserId };
+			const delivered = broadcastChatV2(payload, targetUserId);
+			audit(actor, "live-alert", `${mode} to ${targetUserId || "all"}: ${title}`);
+			return sendJson(res, 200, { ok: true, delivered });
+		}
+
+		if (req.method === "POST" && pathname === "/api/admin/kick-session") {
+			const userId = typeof body?.userId === "string" ? body.userId.trim().toLowerCase() : "";
+			const reason = typeof body?.reason === "string" && body.reason.trim()
+				? body.reason.trim().slice(0, 300)
+				: "Your session was ended by an administrator.";
+			if (!userId) return sendJson(res, 400, { error: "userId is required." });
+			if (!db.users[userId]) return sendJson(res, 404, { error: "User not found." });
+			if (userId === actor) return sendJson(res, 400, { error: "Cannot kick your own active session." });
+
+			broadcastChatV2({ type: "session_kick", userId, reason }, userId);
+			let revokedCount = 0;
+			for (const [token, s] of Object.entries(db.sessions)) {
+				if (s.email === userId) {
+					delete db.sessions[token];
+					revokedCount++;
+				}
+			}
+			saveDb();
+			audit(actor, "session-kick", `${userId}: ${reason}`);
+			setTimeout(() => disconnectUserSockets(userId), 150);
+			return sendJson(res, 200, { ok: true, revokedCount });
+		}
+
+		if (req.method === "POST" && pathname === "/api/admin/flair/grant") {
+			const userId = typeof body?.userId === "string" ? body.userId.trim().toLowerCase() : "";
+			const flairId = typeof body?.flairId === "string" ? body.flairId.trim() : "";
+			if (!userId || !flairId) return sendJson(res, 400, { error: "userId and flairId are required." });
+			const user = db.users[userId];
+			if (!user) return sendJson(res, 404, { error: "User not found." });
+			const flairItem = FLAIR_CATALOG.find((f) => f.id === flairId);
+			if (!flairItem) return sendJson(res, 400, { error: `Unknown flairId: ${flairId}` });
+			user.ownedFlair ||= [];
+			if (!user.ownedFlair.includes(flairId)) user.ownedFlair.push(flairId);
+			saveDb();
+			audit(actor, "flair-grant", `${userId}:${flairId}`);
+			return sendJson(res, 200, { ok: true, userId, ownedFlair: user.ownedFlair });
 		}
 
 		if (req.method === "GET" && pathname === "/api/admin/feedback") {

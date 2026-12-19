@@ -3,8 +3,141 @@
 import { useEffect, useRef, useState } from "react";
 
 const WIDGETS_KEY = "mathlabos-widgets-v1";
+const BELL_LABELS_KEY = "mathlabos-bell-labels-v1";
+
+export const DEFAULT_BELL_SCHEDULE = [
+	{ id: "1", start: "09:00", end: "09:54", label: "Period 1" },
+	{ id: "2", start: "09:55", end: "10:47", label: "Period 2" },
+	{ id: "3", start: "10:48", end: "12:45", label: "Period 3" },
+	{ id: "4", start: "12:46", end: "13:38", label: "Period 4" },
+	{ id: "5", start: "13:39", end: "14:31", label: "Period 5" },
+	{ id: "6", start: "14:32", end: "15:24", label: "Period 6" },
+	{ id: "7", start: "15:25", end: "16:15", label: "Period 7" },
+];
+
+export function loadBellLabels() {
+	try {
+		const raw = JSON.parse(localStorage.getItem(BELL_LABELS_KEY) || "{}");
+		return raw && typeof raw === "object" ? raw : {};
+	} catch {
+		return {};
+	}
+}
+
+export function saveBellLabels(labels) {
+	try {
+		localStorage.setItem(BELL_LABELS_KEY, JSON.stringify(labels || {}));
+		window.dispatchEvent(new CustomEvent("mathlabos-bell-labels", { detail: labels || {} }));
+	} catch {}
+}
+
+function parseHHMM(str) {
+	const [h, m] = String(str || "00:00").split(":").map(Number);
+	return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+export function computeBellStatus(schedule, now = new Date()) {
+	const list = Array.isArray(schedule) && schedule.length ? schedule : DEFAULT_BELL_SCHEDULE;
+	const nowMins = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+
+	for (let i = 0; i < list.length; i++) {
+		const p = list[i];
+		const startM = parseHHMM(p.start);
+		const endM = parseHHMM(p.end);
+		if (nowMins >= startM && nowMins < endM) {
+			const left = Math.max(1, Math.ceil(endM - nowMins));
+			const pct = Math.min(100, Math.max(0, ((nowMins - startM) / Math.max(1, endM - startM)) * 100));
+			return {
+				status: "in-period",
+				current: p,
+				next: list[i + 1] || null,
+				minsLeft: left,
+				progressPct: pct,
+				pillText: `${p.label} • ${left}m left`,
+			};
+		}
+		if (nowMins < startM) {
+			const until = Math.max(1, Math.ceil(startM - nowMins));
+			return {
+				status: "before-period",
+				current: null,
+				next: p,
+				minsUntil: until,
+				progressPct: 0,
+				pillText: `Next: ${p.label} in ${until}m`,
+			};
+		}
+	}
+
+	return {
+		status: "done",
+		current: null,
+		next: null,
+		progressPct: 100,
+		pillText: "School Day Done",
+	};
+}
+
+export function useBellSchedule() {
+	const [serverSchedule, setServerSchedule] = useState(null);
+	const [customLabels, setCustomLabels] = useState(loadBellLabels);
+	const [now, setNow] = useState(() => new Date());
+
+	useEffect(() => {
+		let cancelled = false;
+		async function fetchConfig() {
+			try {
+				const res = await fetch("/api/config", { cache: "no-store" });
+				if (!res.ok || cancelled) return;
+				const data = await res.json().catch(() => null);
+				if (!cancelled && Array.isArray(data?.bellSchedule) && data.bellSchedule.length > 0) {
+					setServerSchedule(data.bellSchedule.map((p, idx) => ({
+						id: String(p.id ?? idx + 1),
+						start: p.start,
+						end: p.end,
+						label: p.label || `Period ${idx + 1}`,
+					})));
+				}
+			} catch {}
+		}
+		fetchConfig();
+		const cfgTimer = setInterval(fetchConfig, 5 * 60 * 1000);
+		return () => {
+			cancelled = true;
+			clearInterval(cfgTimer);
+		};
+	}, []);
+
+	useEffect(() => {
+		const id = setInterval(() => setNow(new Date()), 10000);
+		return () => clearInterval(id);
+	}, []);
+
+	useEffect(() => {
+		function syncLabels() {
+			setCustomLabels(loadBellLabels());
+		}
+		window.addEventListener("mathlabos-bell-labels", syncLabels);
+		window.addEventListener("storage", syncLabels);
+		return () => {
+			window.removeEventListener("mathlabos-bell-labels", syncLabels);
+			window.removeEventListener("storage", syncLabels);
+		};
+	}, []);
+
+	const base = serverSchedule || DEFAULT_BELL_SCHEDULE;
+	const schedule = base.map((p, idx) => {
+		const key = String(p.id ?? idx + 1);
+		const custom = typeof customLabels[key] === "string" ? customLabels[key].trim() : "";
+		return { ...p, id: key, defaultLabel: p.label, label: custom || p.label };
+	});
+
+	const bell = computeBellStatus(schedule, now);
+	return { schedule, bell, customLabels };
+}
 
 export const WIDGET_DEFS = [
+	{ id: "bell", label: "Bell Countdown" },
 	{ id: "clock", label: "Clock Widget" },
 	{ id: "sticky", label: "Quick Sticky Note" },
 	{ id: "pomodoro", label: "Pomodoro Mini-Timer" },
@@ -13,6 +146,7 @@ export const WIDGET_DEFS = [
 ];
 
 const DEFAULT_WIDGETS = {
+	bell: true,
 	clock: false,
 	sticky: false,
 	pomodoro: false,
@@ -277,6 +411,61 @@ function SystemMonitorWidget({ onClose }) {
 	);
 }
 
+function BellCountdownWidget({ onClose }) {
+	const { schedule, bell, customLabels } = useBellSchedule();
+	const [editing, setEditing] = useState(false);
+
+	function updateLabel(id, val) {
+		const next = { ...customLabels, [id]: val };
+		saveBellLabels(next);
+	}
+
+	return (
+		<div className="os-widget-card os-widget-bell" role="region" aria-label="Bell countdown widget">
+			<div className="os-widget-head">
+				<span className="os-widget-title">Bell Schedule</span>
+				<div className="os-widget-actions">
+					<button type="button" className="os-widget-pill" onClick={() => setEditing((v) => !v)}>
+						{editing ? "Done" : "Edit"}
+					</button>
+					<button type="button" className="os-widget-close" onClick={onClose} aria-label="Hide Bell Countdown">×</button>
+				</div>
+			</div>
+			<div className="os-widget-bell-status">{bell.pillText}</div>
+			{bell.status === "in-period" && (
+				<div className="os-widget-bell-bar" aria-hidden="true">
+					<div className="os-widget-bell-fill" style={{ width: `${bell.progressPct}%` }} />
+				</div>
+			)}
+			<div className="os-widget-bell-sub">
+				{bell.current
+					? `${bell.current.start} – ${bell.current.end}`
+					: bell.next
+						? `Starts at ${bell.next.start}`
+						: "All 7 periods complete"}
+			</div>
+			{editing && (
+				<div className="os-widget-bell-edit">
+					{schedule.map((p) => (
+						<div key={p.id} className="os-widget-bell-edit-row">
+							<span className="os-widget-bell-time">{p.start}</span>
+							<input
+								type="text"
+								className="os-widget-bell-input"
+								value={customLabels[p.id] ?? ""}
+								placeholder={p.defaultLabel}
+								maxLength={28}
+								onChange={(e) => updateLabel(p.id, e.target.value)}
+								aria-label={`Custom label for ${p.defaultLabel}`}
+							/>
+						</div>
+					))}
+				</div>
+			)}
+		</div>
+	);
+}
+
 export default function DesktopWidgets() {
 	const [cfg, setCfg] = useState(loadWidgetsConfig);
 
@@ -292,11 +481,14 @@ export default function DesktopWidgets() {
 		};
 	}, []);
 
-	const anyOpen = cfg.clock || cfg.sticky || cfg.pomodoro || cfg.weather || cfg.monitor;
+	const anyOpen = cfg.bell || cfg.clock || cfg.sticky || cfg.pomodoro || cfg.weather || cfg.monitor;
 	if (!anyOpen) return null;
 
 	return (
 		<div className="os-widgets-layer">
+			{cfg.bell && (
+				<BellCountdownWidget onClose={() => setCfg(saveWidgetsConfig({ bell: false }))} />
+			)}
 			{cfg.clock && (
 				<ClockWidget
 					mode={cfg.clockMode}

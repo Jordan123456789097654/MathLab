@@ -5,7 +5,7 @@
 	position: fixed;
 	display: flex;
 	flex-direction: column;
-	border-radius: 12px;
+	border-radius: var(--os-window-radius, 12px);
 	box-shadow:
 		0 1px 3px rgba(0,0,0,0.12),
 		0 4px 16px rgba(0,0,0,0.16);
@@ -114,6 +114,51 @@
 .os-window-btn--max:hover {
 	background: var(--os-surface2);
 	color: var(--os-text);
+}
+
+.os-window-btn--active {
+	background: var(--os-accent-bg, rgba(138, 180, 248, 0.18));
+	color: var(--os-accent, #8ab4f8);
+}
+
+.os-window--pinned {
+	border-color: var(--os-accent, #8ab4f8);
+}
+
+.os-window-opacity-wrap {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+}
+
+.os-window-opacity-pop {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0;
+	width: 170px;
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: var(--os-surface, #202124);
+	border: 1px solid var(--os-border, rgba(255, 255, 255, 0.14));
+	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+	z-index: 9500;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.os-window-opacity-head {
+	display: flex;
+	justify-content: space-between;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--os-text);
+}
+
+.os-window-opacity-pop input[type="range"] {
+	width: 100%;
+	accent-color: var(--os-accent, #8ab4f8);
+	cursor: pointer;
 }
 
 /* ── Content area ─────────────────────────────────────────────────────────── */
@@ -416,7 +461,7 @@
 	z-index: 9999;
 	min-width: 188px;
 	padding: 6px;
-	border-radius: 12px;
+	border-radius: var(--os-window-radius, 12px);
 	background: var(--os-surface);
 	border: 1px solid var(--os-border);
 	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);

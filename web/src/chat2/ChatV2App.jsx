@@ -7,9 +7,10 @@ import ChatMessages from "./ChatMessages.jsx";
 import ChatComposer from "./ChatComposer.jsx";
 import ChatMembers from "./ChatMembers.jsx";
 import ChatSearch from "./ChatSearch.jsx";
-import ChatProfile, { statusColorOf, ProfileBanner } from "./ChatProfile.jsx";
+import ChatProfile, { statusColorOf, ProfileBanner, getFlairMeta } from "./ChatProfile.jsx";
 import ChatModerate from "./ChatModerate.jsx";
 import ChatWhiteboard from "./ChatWhiteboard.jsx";
+import ChatArcadeLobby from "./ChatArcadeLobby.jsx";
 import { useChatVoice, VoiceMediaRenderer, DmCallBanner } from "./ChatVoice.jsx";
 import "./chat2.css";
 
@@ -556,7 +557,7 @@ function ProfilePopoverCard({
 	);
 }
 
-function ThreadDrawer({ parentMsg, channelId, channelName, wsEvents, onClose }) {
+function ThreadDrawer({ parentMsg, channelId, channelName, wsEvents, isFollowed = false, onToggleFollow, onClose }) {
 	const [replies, setReplies] = useState([]);
 	const [loading, setLoading] = useState(true);
 	const [text, setText] = useState("");
@@ -638,9 +639,20 @@ function ThreadDrawer({ parentMsg, channelId, channelName, wsEvents, onClose }) 
 					<div className="c2-thread-title">Thread</div>
 					<div className="c2-thread-sub">#{channelName || "channel"}</div>
 				</div>
-				<button type="button" className="c2-header-btn" onClick={onClose} title="Close thread">
-					<Icon name="close" size={18} />
-				</button>
+				<div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+					{onToggleFollow && (
+						<button
+							type="button"
+							className={`c2-thread-follow-btn${isFollowed ? " following" : ""}`}
+							onClick={() => onToggleFollow(parentMsg)}
+						>
+							{isFollowed ? "✓ Following" : "🔔 Follow"}
+						</button>
+					)}
+					<button type="button" className="c2-header-btn" onClick={onClose} title="Close thread">
+						<Icon name="close" size={18} />
+					</button>
+				</div>
 			</div>
 
 			<div className="c2-thread-parent">
@@ -957,6 +969,349 @@ function FriendsView({
 	);
 }
 
+function ChannelSettingsModal({ channel, onSave, onClose }) {
+	const [slowModeSeconds, setSlowModeSeconds] = useState(
+		channel?.slowModeSeconds ?? channel?.slowmodeSeconds ?? channel?.slowmode ?? 0
+	);
+	const [locked, setLocked] = useState(Boolean(channel?.locked));
+	const [saving, setSaving] = useState(false);
+	const [err, setErr] = useState("");
+
+	if (!channel) return null;
+
+	const handleSubmit = async (e) => {
+		e.preventDefault();
+		setSaving(true);
+		setErr("");
+		try {
+			await onSave(channel.id, { slowModeSeconds: Number(slowModeSeconds), locked });
+			onClose();
+		} catch (e2) {
+			setErr(e2.message);
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	return (
+		<div className="c2-modal-backdrop" onClick={onClose}>
+			<form className="c2-modal-card" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
+				<div className="c2-modal-header">
+					<span>⚙ Channel Settings — #{channel.name}</span>
+					<button type="button" className="c2-header-btn" onClick={onClose}><Icon name="close" size={18} /></button>
+				</div>
+				<div className="c2-modal-body">
+					{err && <div className="c2-banner error">{err}</div>}
+					<div>
+						<div className="c2-form-label">Slow Mode Cooldown</div>
+						<div className="c2-pill-row">
+							{[
+								{ val: 0, label: "Off" },
+								{ val: 5, label: "5s" },
+								{ val: 30, label: "30s" },
+								{ val: 300, label: "5m (300s)" },
+							].map((opt) => (
+								<button
+									key={opt.val}
+									type="button"
+									className={`c2-friends-tab${Number(slowModeSeconds) === opt.val ? " active" : ""}`}
+									onClick={() => setSlowModeSeconds(opt.val)}
+								>
+									{opt.label}
+								</button>
+							))}
+						</div>
+					</div>
+					<label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, color: "#dbdee1", marginTop: 8 }}>
+						<input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} />
+						<span>🔒 Lock channel (only moderators &amp; admins can post)</span>
+					</label>
+				</div>
+				<div className="c2-modal-footer">
+					<button type="button" className="c2-btn-secondary" onClick={onClose}>Cancel</button>
+					<button type="submit" className="c2-btn-primary" disabled={saving}>{saving ? "Saving…" : "Save Settings"}</button>
+				</div>
+			</form>
+		</div>
+	);
+}
+
+function ForwardModal({ msg, channels, dms, friends, onForwardTo, onClose }) {
+	const [query, setQuery] = useState("");
+	const [sendingId, setSendingId] = useState("");
+	if (!msg) return null;
+
+	const q = query.trim().toLowerCase();
+	const authorName = msg.author?.displayName || msg.author?.name || "Someone";
+	const previewText = (msg.text || "(attachment)").slice(0, 140);
+
+	const targets = [
+		...(channels || []).map((c) => ({ kind: "channel", id: c.id, label: `#${c.name}`, sub: c.topic || "Channel" })),
+		...(dms || []).filter((d) => d.isGroup || d.type === "group" || Array.isArray(d.members)).map((g) => ({
+			kind: "group", id: g.id, label: `👥 ${g.name || g.title || "Group DM"}`, sub: `${g.members?.length || 2} members`,
+		})),
+		...(friends || []).map((f) => ({
+			kind: "dm", id: f.id, label: `@${f.displayName || f.name}`, sub: f.name,
+		})),
+	].filter((t) => !q || t.label.toLowerCase().includes(q) || t.sub.toLowerCase().includes(q));
+
+	return (
+		<div className="c2-modal-backdrop" onClick={onClose}>
+			<div className="c2-modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+				<div className="c2-modal-header">
+					<span>↪ Forward Message</span>
+					<button type="button" className="c2-header-btn" onClick={onClose}><Icon name="close" size={18} /></button>
+				</div>
+				<div className="c2-modal-body">
+					<div className="c2-forward-preview">
+						<div style={{ fontSize: 11, color: "#949ba4", marginBottom: 4 }}>From <strong>{authorName}</strong></div>
+						<div style={{ fontSize: 13, color: "#dbdee1" }}>{previewText}</div>
+					</div>
+					<input
+						className="c2-form-input"
+						placeholder="Search channels or friends…"
+						value={query}
+						onChange={(e) => setQuery(e.target.value)}
+						autoFocus
+					/>
+					<div className="c2-forward-list">
+						{targets.map((t) => (
+							<div key={`${t.kind}:${t.id}`} className="c2-forward-row">
+								<div style={{ minWidth: 0, flex: 1 }}>
+									<div style={{ fontWeight: 600, color: "#f2f3f5", fontSize: 13 }}>{t.label}</div>
+									<div style={{ fontSize: 11, color: "#949ba4", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.sub}</div>
+								</div>
+								<button
+									type="button"
+									className="c2-btn-primary"
+									style={{ padding: "5px 12px", fontSize: 12 }}
+									disabled={sendingId === `${t.kind}:${t.id}`}
+									onClick={async () => {
+										setSendingId(`${t.kind}:${t.id}`);
+										await onForwardTo(msg, t);
+										setSendingId("");
+										onClose();
+									}}
+								>
+									{sendingId === `${t.kind}:${t.id}` ? "Sending…" : "Send"}
+								</button>
+							</div>
+						))}
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
+
+function NewGroupDmModal({ friends, onCreate, onClose }) {
+	const [name, setName] = useState("");
+	const [selected, setSelected] = useState(new Set());
+	const [busy, setBusy] = useState(false);
+	const [err, setErr] = useState("");
+
+	const toggle = (id) => {
+		setSelected((prev) => {
+			const next = new Set(prev);
+			if (next.has(id)) next.delete(id);
+			else next.add(id);
+			return next;
+		});
+	};
+
+	const submit = async (e) => {
+		e.preventDefault();
+		if (selected.size < 2) {
+			setErr("Select at least 2 friends for a Group DM.");
+			return;
+		}
+		setBusy(true);
+		setErr("");
+		try {
+			await onCreate({ name: name.trim() || "Group Chat", memberIds: [...selected] });
+			onClose();
+		} catch (e2) {
+			setErr(e2.message);
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	return (
+		<div className="c2-modal-backdrop" onClick={onClose}>
+			<form className="c2-modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+				<div className="c2-modal-header">
+					<span>👥 New Group DM</span>
+					<button type="button" className="c2-header-btn" onClick={onClose}><Icon name="close" size={18} /></button>
+				</div>
+				<div className="c2-modal-body">
+					{err && <div className="c2-banner error">{err}</div>}
+					<div>
+						<div className="c2-form-label">Group Name</div>
+						<input
+							className="c2-form-input"
+							placeholder="e.g. Study Squad"
+							value={name}
+							onChange={(e) => setName(e.target.value)}
+							maxLength={50}
+						/>
+					</div>
+					<div>
+						<div className="c2-form-label">Pick 2+ Friends ({selected.size} selected)</div>
+						<div className="c2-forward-list">
+							{(friends || []).length === 0 ? (
+								<div style={{ color: "#949ba4", fontSize: 12 }}>Add friends first to create a Group DM.</div>
+							) : (
+								(friends || []).map((f) => (
+									<label key={f.id} className="c2-forward-row" style={{ cursor: "pointer" }}>
+										<input type="checkbox" checked={selected.has(f.id)} onChange={() => toggle(f.id)} />
+										<span style={{ fontWeight: 600, color: "#f2f3f5", fontSize: 13 }}>{f.displayName || f.name}</span>
+										<span style={{ color: "#949ba4", fontSize: 12 }}>@{f.name}</span>
+									</label>
+								))
+							)}
+						</div>
+					</div>
+				</div>
+				<div className="c2-modal-footer">
+					<button type="button" className="c2-btn-secondary" onClick={onClose}>Cancel</button>
+					<button type="submit" className="c2-btn-primary" disabled={busy || selected.size < 2}>
+						{busy ? "Creating…" : "Create Group"}
+					</button>
+				</div>
+			</form>
+		</div>
+	);
+}
+
+function formatCountdown(targetMs, nowMs) {
+	const diff = Math.max(0, Math.floor((targetMs - nowMs) / 1000));
+	if (diff <= 0) return "Live Now!";
+	const d = Math.floor(diff / 86400);
+	const h = Math.floor((diff % 86400) / 3600);
+	const m = Math.floor((diff % 3600) / 60);
+	const s = diff % 60;
+	return `${d > 0 ? `${d}d ` : ""}${h}h ${m}m ${s}s`;
+}
+
+function EventsModal({ events, myId, isModerator, onCreate, onDelete, onRsvp, onClose }) {
+	const [now, setNow] = useState(Date.now());
+	const [showForm, setShowForm] = useState(false);
+	const [title, setTitle] = useState("");
+	const [description, setDescription] = useState("");
+	const [startsAt, setStartsAt] = useState("");
+	const [location, setLocation] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [err, setErr] = useState("");
+
+	useEffect(() => {
+		const t = setInterval(() => setNow(Date.now()), 1000);
+		return () => clearInterval(t);
+	}, []);
+
+	const submit = async (e) => {
+		e.preventDefault();
+		if (!title.trim() || !startsAt) {
+			setErr("Title and start time are required.");
+			return;
+		}
+		setBusy(true);
+		setErr("");
+		try {
+			await onCreate({
+				title: title.trim(),
+				description: description.trim(),
+				startsAt: new Date(startsAt).getTime(),
+				location: location.trim() || "Main Stage",
+			});
+			setTitle("");
+			setDescription("");
+			setStartsAt("");
+			setLocation("");
+			setShowForm(false);
+		} catch (e2) {
+			setErr(e2.message);
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	return (
+		<div className="c2-modal-backdrop" onClick={onClose}>
+			<div className="c2-modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+				<div className="c2-modal-header">
+					<span>📅 Server Events ({events.length})</span>
+					<div style={{ display: "flex", gap: 8 }}>
+						<button type="button" className="c2-btn-primary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setShowForm((v) => !v)}>
+							{showForm ? "Cancel" : "+ Create Event"}
+						</button>
+						<button type="button" className="c2-header-btn" onClick={onClose}><Icon name="close" size={18} /></button>
+					</div>
+				</div>
+				<div className="c2-modal-body">
+					{err && <div className="c2-banner error">{err}</div>}
+					{showForm && (
+						<form onSubmit={submit} className="c2-event-create-form">
+							<input className="c2-form-input" placeholder="Event title…" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} required />
+							<input className="c2-form-input" placeholder="Location or channel (e.g. #general, Arcade)" value={location} onChange={(e) => setLocation(e.target.value)} maxLength={60} />
+							<input type="datetime-local" className="c2-form-input" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} required />
+							<textarea className="c2-form-input" placeholder="Description (optional)…" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={240} />
+							<button type="submit" className="c2-btn-primary" disabled={busy}>{busy ? "Creating…" : "Publish Event"}</button>
+						</form>
+					)}
+					{events.length === 0 ? (
+						<div style={{ color: "#949ba4", fontSize: 13, padding: "14px 0", textAlign: "center" }}>
+							No upcoming events. Create one to rally the community!
+						</div>
+					) : (
+						<div className="c2-events-list">
+							{events.map((ev) => {
+								const targetMs = typeof ev.startsAt === "number" ? ev.startsAt : new Date(ev.startsAt).getTime();
+								const rsvps = Array.isArray(ev.rsvps) ? ev.rsvps : [];
+								const interested = Boolean(ev.interested || (myId && rsvps.includes(myId)));
+								const canDel = isModerator || (myId && ev.createdBy === myId);
+								return (
+									<div key={ev.id} className="c2-event-card">
+										<div className="c2-event-card-top">
+											<div>
+												<div className="c2-event-title">{ev.title}</div>
+												<div className="c2-event-meta">
+													📍 {ev.location || "Server"} · {new Date(targetMs).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+												</div>
+											</div>
+											<span className="c2-event-countdown">{formatCountdown(targetMs, now)}</span>
+										</div>
+										{ev.description && <div className="c2-event-desc">{ev.description}</div>}
+										<div className="c2-event-actions">
+											<button
+												type="button"
+												className={`c2-btn-${interested ? "primary" : "secondary"}`}
+												style={{ padding: "5px 12px", fontSize: 12 }}
+												onClick={() => onRsvp(ev.id)}
+											>
+												{interested ? "✓ Interested" : "⭐ Interested"} ({ev.rsvpCount ?? rsvps.length})
+											</button>
+											{canDel && (
+												<button
+													type="button"
+													className="c2-mod-btn danger"
+													onClick={() => onDelete(ev.id)}
+												>
+													Delete
+												</button>
+											)}
+										</div>
+									</div>
+								);
+							})}
+						</div>
+					)}
+				</div>
+			</div>
+		</div>
+	);
+}
+
 export default function ChatV2App({ windowId, props }) {
 	const [me, setMe] = useState(null);
 	const [channels, setChannels] = useState([]);
@@ -970,6 +1325,7 @@ export default function ChatV2App({ windowId, props }) {
 
 	const [activeChannelId, setActiveChannelId] = useState(null);
 	const [activeDmUserId, setActiveDmUserId] = useState(null);
+	const [activeGroupDmId, setActiveGroupDmId] = useState(null);
 	const [activeChannel, setActiveChannel] = useState(null);
 	const [activeDm, setActiveDm] = useState(null);
 	const [highlightMsgId, setHighlightMsgId] = useState(null);
@@ -977,6 +1333,8 @@ export default function ChatV2App({ windowId, props }) {
 	const [unreadChannels, setUnreadChannels] = useState({});
 	const [mentionChannels, setMentionChannels] = useState({});
 	const [unreadDms, setUnreadDms] = useState({});
+	const [dmReadReceipts, setDmReadReceipts] = useState({});
+	const [readReceiptsEnabled, setReadReceiptsEnabled] = useState(true);
 
 	const [typingInChannel, setTypingInChannel] = useState({});
 	const [typingInDm, setTypingInDm] = useState({});
@@ -984,8 +1342,18 @@ export default function ChatV2App({ windowId, props }) {
 
 	const [replyTo, setReplyTo] = useState(null);
 	const [editingMsg, setEditingMsg] = useState(null);
+	const [quoteInsert, setQuoteInsert] = useState(null);
+	const [forwardMsg, setForwardMsg] = useState(null);
 	const [threadParent, setThreadParent] = useState(null);
 	const [profilePopover, setProfilePopover] = useState(null); // { user, position }
+
+	const [followedThreads, setFollowedThreads] = useState([]);
+	const [showFollowedThreads, setShowFollowedThreads] = useState(false);
+	const [channelSettingsTarget, setChannelSettingsTarget] = useState(null);
+	const [showNewGroupDm, setShowNewGroupDm] = useState(false);
+	const [eventsList, setEventsList] = useState([]);
+	const [showEvents, setShowEvents] = useState(false);
+	const [showArcadeLobby, setShowArcadeLobby] = useState(false);
 
 	const [showSearch, setShowSearch] = useState(false);
 	const [showProfile, setShowProfile] = useState(false);
@@ -1047,7 +1415,7 @@ export default function ChatV2App({ windowId, props }) {
 
 	const loadData = useCallback(async () => {
 		try {
-			const [chData, dmData, friendData, meData, rolesData, privacyData, memData] = await Promise.all([
+			const [chData, dmData, friendData, meData, rolesData, privacyData, memData, ftData, evData] = await Promise.all([
 				api("GET", `${BASE}/channels`).catch(() => ({ channels: [] })),
 				api("GET", `${BASE}/dms`).catch(() => ({ dms: [] })),
 				api("GET", `${BASE}/friends`).catch(() => ({ friends: [], requests: { incoming: [], outgoing: [] } })),
@@ -1055,6 +1423,8 @@ export default function ChatV2App({ windowId, props }) {
 				api("GET", `${BASE}/roles`).catch(() => ({ roles: [] })),
 				api("GET", `${BASE}/privacy`).catch(() => ({})),
 				api("GET", `${BASE}/members`).catch(() => ({ members: [] })),
+				api("GET", `${BASE}/followed-threads`).catch(() => ({ threads: [] })),
+				api("GET", `${BASE}/events`).catch(() => ({ events: [] })),
 			]);
 			const nextChannels = chData.channels || [];
 			const nextDms = dmData.dms || [];
@@ -1064,9 +1434,15 @@ export default function ChatV2App({ windowId, props }) {
 			setServerMembers(memData?.members || []);
 			setFriendRequests(friendData.requests || { incoming: [], outgoing: [] });
 			setRoles(Array.isArray(rolesData) ? rolesData : (rolesData?.roles || []));
-			const bList = privacyData?.privacy?.blockedUsers || privacyData?.blockedUsers || privacyData?.blocked || [];
+			const pObj = privacyData?.privacy || privacyData || {};
+			if (typeof pObj.readReceipts === "boolean") setReadReceiptsEnabled(pObj.readReceipts);
+			const bList = pObj.blockedUsers || privacyData?.blocked || [];
 			setBlockedIds(new Set(bList.map((u) => (typeof u === "string" ? u : (u.id || u.userId))).filter(Boolean)));
 			if (meData?.user) setMe(meData.user);
+			const ftList = Array.isArray(ftData) ? ftData : (ftData?.threads || ftData?.followedThreads || []);
+			setFollowedThreads(ftList);
+			const evList = Array.isArray(evData) ? evData : (evData?.events || []);
+			setEventsList(evList);
 
 			if (!activeChannelIdRef.current && !activeDmUserIdRef.current && nextChannels.length) {
 				const first = nextChannels[0];
@@ -1153,6 +1529,14 @@ export default function ChatV2App({ windowId, props }) {
 					setDms((prev) =>
 						prev.map((dm) => (dm.id === event.dmId ? { ...dm, unread: false, unreadCount: 0 } : dm))
 					);
+				} else if (event.dmId && event.userId && event.userId !== curMe?.id) {
+					setDmReadReceipts((prev) => ({
+						...prev,
+						[event.dmId]: {
+							...(prev[event.dmId] || {}),
+							[event.userId]: { readAt: event.readAt || Date.now(), name: event.userName || event.displayName || "" },
+						},
+					}));
 				}
 			} else if (type === "message") {
 				const msg = event.message;
@@ -1281,6 +1665,7 @@ export default function ChatV2App({ windowId, props }) {
 		setActiveChannelId(ch.id);
 		setActiveChannel(ch);
 		setActiveDmUserId(null);
+		setActiveGroupDmId(null);
 		setActiveDm(null);
 		setReplyTo(null);
 		setEditingMsg(null);
@@ -1294,10 +1679,13 @@ export default function ChatV2App({ windowId, props }) {
 	};
 
 	const selectDm = (dm) => {
-		const uid = dm.with?.id;
+		const isGroup = Boolean(dm.isGroup || dm.type === "group" || Array.isArray(dm.members));
+		const uid = isGroup ? null : dm.with?.id;
+		const gid = isGroup ? dm.id : null;
 		setViewMode("home");
 		setShowFriends(false);
 		setActiveDmUserId(uid);
+		setActiveGroupDmId(gid);
 		setActiveDm(dm);
 		setActiveChannelId(null);
 		setActiveChannel(null);
@@ -1310,8 +1698,138 @@ export default function ChatV2App({ windowId, props }) {
 		if (uid) {
 			setUnreadDms((prev) => ({ ...prev, [uid]: 0 }));
 			setDms((prev) => prev.map((d) => (d.with?.id === uid ? { ...d, unread: false, unreadCount: 0 } : d)));
+		} else if (gid) {
+			setDms((prev) => prev.map((d) => (d.id === gid ? { ...d, unread: false, unreadCount: 0 } : d)));
 		}
 		if (window.innerWidth < 600) setSidebarCollapsed(true);
+	};
+
+	const handleSaveChannelSettings = async (channelId, settings) => {
+		const res = await api("PATCH", `${BASE}/channels/${encodeURIComponent(channelId)}/settings`, settings);
+		const updated = res?.channel || { id: channelId, ...settings };
+		setChannels((prev) => prev.map((c) => (c.id === channelId ? { ...c, ...updated } : c)));
+		setActiveChannel((prev) => (prev && prev.id === channelId ? { ...prev, ...updated } : prev));
+	};
+
+	const followedThreadIds = new Set(followedThreads.map((t) => t.threadId || t.id));
+
+	const handleToggleFollowThread = async (msg) => {
+		if (!msg?.id) return;
+		const isFollowed = followedThreadIds.has(msg.id);
+		try {
+			if (isFollowed) {
+				await api("DELETE", `${BASE}/followed-threads/${encodeURIComponent(msg.id)}`).catch(() =>
+					api("DELETE", `${BASE}/followed-threads`, { threadId: msg.id })
+				);
+				setFollowedThreads((prev) => prev.filter((t) => (t.threadId || t.id) !== msg.id));
+			} else {
+				const chName = channels.find((c) => c.id === (msg.channelId || activeChannelId))?.name || "channel";
+				const payload = {
+					threadId: msg.id,
+					channelId: msg.channelId || activeChannelId,
+					channelName: chName,
+					authorName: msg.author?.displayName || msg.author?.name || "Unknown",
+					preview: (msg.text || "(attachment)").slice(0, 120),
+				};
+				const res = await api("POST", `${BASE}/followed-threads`, payload).catch(() => ({ thread: payload }));
+				const item = res?.thread || payload;
+				setFollowedThreads((prev) => [item, ...prev.filter((t) => (t.threadId || t.id) !== msg.id)]);
+			}
+		} catch (e) {
+			setError(e.message);
+		}
+	};
+
+	const handleQuoteMessage = (msg) => {
+		if (!msg) return;
+		const author = msg.author?.displayName || msg.author?.name || "Someone";
+		const quotedLines = String(msg.text || "(attachment)")
+			.split("\n")
+			.slice(0, 4)
+			.map((l) => `> ${l}`)
+			.join("\n");
+		setQuoteInsert({ id: Date.now(), text: `> **${author}:**\n${quotedLines}\n\n` });
+	};
+
+	const handleForwardTo = async (msg, target) => {
+		const author = msg.author?.displayName || msg.author?.name || "Someone";
+		const fwdText = `↪ **Forwarded from ${author}:**\n> ${String(msg.text || "(attachment)").replace(/\n/g, "\n> ")}`;
+		const attachIds = Array.isArray(msg.attachments) ? msg.attachments.map((a) => a.id).filter(Boolean) : [];
+		const endpoint = target.kind === "channel"
+			? `${BASE}/channels/${target.id}/messages`
+			: `${BASE}/dms/${target.id}/messages`;
+		await api("POST", endpoint, {
+			text: fwdText,
+			...(attachIds.length ? { attachments: attachIds } : {}),
+		});
+	};
+
+	const handleCreateGroupDm = async ({ name, memberIds }) => {
+		const res = await api("POST", `${BASE}/groups`, { name, memberIds });
+		const group = res?.group || res?.dm || {
+			id: `grp-${Date.now()}`,
+			isGroup: true,
+			name,
+			members: memberIds,
+			lastMessageAt: Date.now(),
+		};
+		const normalized = { ...group, isGroup: true };
+		setDms((prev) => [normalized, ...prev]);
+		selectDm(normalized);
+	};
+
+	const handleCreateEvent = async (payload) => {
+		const res = await api("POST", `${BASE}/events`, payload);
+		const ev = res?.event || { id: `ev-${Date.now()}`, ...payload, createdBy: me?.id, rsvps: [me?.id].filter(Boolean) };
+		setEventsList((prev) => [ev, ...prev]);
+	};
+
+	const handleDeleteEvent = async (id) => {
+		try {
+			await api("DELETE", `${BASE}/events/${encodeURIComponent(id)}`);
+			setEventsList((prev) => prev.filter((e) => e.id !== id));
+		} catch (e) {
+			setError(e.message);
+		}
+	};
+
+	const handleRsvpEvent = async (id) => {
+		try {
+			const res = await api("POST", `${BASE}/events/${encodeURIComponent(id)}/rsvp`);
+			if (res?.event) {
+				setEventsList((prev) => prev.map((e) => (e.id === id ? res.event : e)));
+			} else {
+				setEventsList((prev) =>
+					prev.map((e) => {
+						if (e.id !== id) return e;
+						const rsvps = Array.isArray(e.rsvps) ? e.rsvps : [];
+						const has = me?.id && rsvps.includes(me.id);
+						const nextRsvps = has ? rsvps.filter((u) => u !== me.id) : [...rsvps, me?.id].filter(Boolean);
+						return { ...e, rsvps: nextRsvps, interested: !has, rsvpCount: nextRsvps.length };
+					})
+				);
+			}
+		} catch (e) {
+			setError(e.message);
+		}
+	};
+
+	const handleShareArcadeRoom = async (room) => {
+		const endpoint = activeGroupDmId
+			? `${BASE}/dms/${activeGroupDmId}/messages`
+			: activeDmUserId
+			? `${BASE}/dms/${activeDmUserId}/messages`
+			: activeChannelId
+			? `${BASE}/channels/${activeChannelId}/messages`
+			: null;
+		if (!endpoint) return;
+		try {
+			await api("POST", endpoint, {
+				text: `🎮 **Arcade Lobby Invite!** Join **${room.name}** (${room.game}) — Room Code: \`${room.id}\` (click **Game Lobbies** in the header to join!)`,
+			});
+		} catch (e) {
+			setError(e.message);
+		}
 	};
 
 	const openFriendsView = () => {
@@ -1468,12 +1986,25 @@ export default function ChatV2App({ windowId, props }) {
 	const totalChannelMentions = Object.values(mentionChannels).reduce((sum, n) => sum + (Number(n) || 0), 0);
 	const totalChannelUnread = Object.values(unreadChannels).reduce((sum, n) => sum + (Number(n) || 0), 0);
 
-	const headerTopic = activeChannel?.topic || (activeDm ? (activeDm.with?.status || "") : "");
+	const headerTopic = activeChannel?.topic || (activeDm?.isGroup ? `${activeDm.members?.length || 2} members` : activeDm ? (activeDm.with?.status || "") : "");
 	const targetLabel = activeChannel
 		? `#${activeChannel.name}`
+		: activeDm?.isGroup
+		? activeDm.name || "Group DM"
 		: activeDm
 		? `@${activeDm.with?.displayName || activeDm.with?.name || "DM"}`
 		: "chat";
+
+	const currentDmKey = activeGroupDmId || (activeDmUserId && me?.id ? [me.id, activeDmUserId].sort().join(":") : null);
+	const currentReadReceiptNames = currentDmKey && dmReadReceipts[currentDmKey]
+		? Object.entries(dmReadReceipts[currentDmKey])
+			.filter(([uid]) => uid !== me?.id)
+			.map(([uid, info]) => {
+				if (info?.name) return info.name;
+				const f = friends.find((u) => u.id === uid) || serverMembers.find((u) => u.id === uid);
+				return f?.displayName || f?.name || (activeDm?.with?.id === uid ? (activeDm.with.displayName || activeDm.with.name) : "User");
+			})
+		: [];
 
 	const typingText = getTypingNames();
 
@@ -1482,7 +2013,7 @@ export default function ChatV2App({ windowId, props }) {
 		? rawMembers.map((f) => ({ ...f, online: onlineUsers.has(f.id) || !!f.online }))
 		: [];
 
-	const showingFriendsMain = viewMode === "home" && showFriends && !activeDmUserId;
+	const showingFriendsMain = viewMode === "home" && showFriends && !activeDmUserId && !activeGroupDmId;
 
 	return (
 		<div className="c2-layout">
@@ -1537,10 +2068,14 @@ export default function ChatV2App({ windowId, props }) {
 				onlineUsers={onlineUsers}
 				activeChannelId={activeChannelId}
 				activeDmUserId={activeDmUserId}
+				activeGroupDmId={activeGroupDmId}
 				isAdmin={isAdmin}
+				isModerator={isModerator}
 				onSelectChannel={selectChannel}
 				onSelectDm={selectDm}
 				onCreateChannel={() => setShowCreateChannel((v) => !v)}
+				onOpenChannelSettings={(ch) => setChannelSettingsTarget(ch)}
+				onOpenNewGroupDm={() => setShowNewGroupDm(true)}
 				onOpenProfile={() => { setShowProfile(true); setShowSearch(false); setShowModerate(false); }}
 				onOpenFriends={openFriendsView}
 				onChangeStatusPreset={handleChangeStatusPreset}
@@ -1622,19 +2157,116 @@ export default function ChatV2App({ windowId, props }) {
 						<>
 							{activeChannel && (
 								<>
-									<span style={{ color: "#80848e", fontSize: 19, fontWeight: 600 }}>#</span>
+									<span style={{ color: "#80848e", fontSize: 19, fontWeight: 600 }}>
+										{activeChannel.locked ? "🔒" : "#"}
+									</span>
 									<span className="c2-header-title">{activeChannel.name}</span>
+									<button
+							className={`c2-header-btn c2-header-pill-btn${showArcadeLobby ? " active" : ""}`}
+							title="Multiplayer Game Lobbies (Connect 4, Chess, Uno, Skribbl)"
+							onClick={() => setShowArcadeLobby(true)}
+						>
+							<span>🎮 Game Lobbies</span>
+						</button>
+						<button
+							className={`c2-header-btn c2-header-pill-btn${showEvents ? " active" : ""}`}
+							title="Community Events & Countdowns"
+							onClick={() => {
+								setShowEvents(true);
+								api("GET", `${BASE}/events`)
+									.then((d) => setEventsList(Array.isArray(d) ? d : (d?.events || [])))
+									.catch(() => {});
+							}}
+						>
+							<span>📅 Events{eventsList.length > 0 ? ` (${eventsList.length})` : ""}</span>
+						</button>
+						<div style={{ position: "relative" }}>
+							<button
+								className={`c2-header-btn c2-header-pill-btn${showFollowedThreads ? " active" : ""}`}
+								title="Followed Threads"
+								onClick={() => setShowFollowedThreads((v) => !v)}
+							>
+								<span>🔖 Threads{followedThreads.length > 0 ? ` (${followedThreads.length})` : ""}</span>
+							</button>
+							{showFollowedThreads && (
+								<div className="c2-scheduled-popover" style={{ width: 320 }}>
+									<div className="c2-scheduled-head">
+										<span>Followed Threads</span>
+										<button type="button" onClick={() => setShowFollowedThreads(false)} title="Close">
+											<Icon name="close" size={14} />
+										</button>
+									</div>
+									{followedThreads.length === 0 ? (
+										<div className="c2-scheduled-empty">No followed threads yet. Click 🔔 on any message to bookmark its thread!</div>
+									) : (
+										<div className="c2-scheduled-list">
+											{followedThreads.map((t) => {
+												const tid = t.threadId || t.id;
+												return (
+													<div key={tid} className="c2-scheduled-item">
+														<div style={{ fontSize: 11, color: "#8ab4f8", fontWeight: 600 }}>
+															#{t.channelName || "channel"} · {t.authorName || "User"}
+														</div>
+														<div className="c2-scheduled-text">{t.preview || "Thread"}</div>
+														<div className="c2-scheduled-meta">
+															<button
+																type="button"
+																className="c2-btn-primary"
+																style={{ padding: "3px 8px", fontSize: 11 }}
+																onClick={() => {
+																	setShowFollowedThreads(false);
+																	const ch = channels.find((c) => c.id === t.channelId);
+																	if (ch) selectChannel(ch);
+																	setHighlightMsgId(tid);
+																	setTimeout(() => setHighlightMsgId((cur) => (cur === tid ? null : cur)), 3500);
+																}}
+															>
+																Jump
+															</button>
+															<button
+																type="button"
+																className="c2-mod-btn danger"
+																onClick={() => handleToggleFollowThread({ id: tid, channelId: t.channelId })}
+															>
+																Unfollow
+															</button>
+														</div>
+													</div>
+												);
+											})}
+										</div>
+									)}
+								</div>
+							)}
+						</div>
+						{isModerator && (
+										<button
+											type="button"
+											className="c2-header-btn"
+											title="Channel Settings (Slow mode & Lock)"
+											onClick={() => setChannelSettingsTarget(activeChannel)}
+											style={{ fontSize: 14, padding: "2px 6px" }}
+										>
+											⚙
+										</button>
+									)}
 								</>
 							)}
 							{activeDm && (
 								<>
-									<UserAvatar
-										user={activeDm.with}
-										online={onlineUsers.has(activeDm.with?.id) || activeDm.with?.online}
-										size={24}
-									/>
+									{activeDm.isGroup ? (
+										<span style={{ fontSize: 18 }}>👥</span>
+									) : (
+										<UserAvatar
+											user={activeDm.with}
+											online={onlineUsers.has(activeDm.with?.id) || activeDm.with?.online}
+											size={24}
+										/>
+									)}
 									<span className="c2-header-title">
-										{activeDm.with?.displayName || activeDm.with?.name || "DM"}
+										{activeDm.isGroup
+											? (activeDm.name || activeDm.title || "Group DM")
+											: (activeDm.with?.displayName || activeDm.with?.name || "DM")}
 									</span>
 								</>
 							)}
@@ -1659,6 +2291,84 @@ export default function ChatV2App({ windowId, props }) {
 								<span>Call</span>
 							</button>
 						)}
+						<button
+							className={`c2-header-btn c2-header-pill-btn${showArcadeLobby ? " active" : ""}`}
+							title="Multiplayer Game Lobbies (Connect 4, Chess, Uno, Skribbl)"
+							onClick={() => setShowArcadeLobby(true)}
+						>
+							<span>🎮 Game Lobbies</span>
+						</button>
+						<button
+							className={`c2-header-btn c2-header-pill-btn${showEvents ? " active" : ""}`}
+							title="Community Events & Countdowns"
+							onClick={() => {
+								setShowEvents(true);
+								api("GET", `${BASE}/events`)
+									.then((d) => setEventsList(Array.isArray(d) ? d : (d?.events || [])))
+									.catch(() => {});
+							}}
+						>
+							<span>📅 Events{eventsList.length > 0 ? ` (${eventsList.length})` : ""}</span>
+						</button>
+						<div style={{ position: "relative" }}>
+							<button
+								className={`c2-header-btn c2-header-pill-btn${showFollowedThreads ? " active" : ""}`}
+								title="Followed Threads"
+								onClick={() => setShowFollowedThreads((v) => !v)}
+							>
+								<span>🔖 Threads{followedThreads.length > 0 ? ` (${followedThreads.length})` : ""}</span>
+							</button>
+							{showFollowedThreads && (
+								<div className="c2-scheduled-popover" style={{ width: 320 }}>
+									<div className="c2-scheduled-head">
+										<span>Followed Threads</span>
+										<button type="button" onClick={() => setShowFollowedThreads(false)} title="Close">
+											<Icon name="close" size={14} />
+										</button>
+									</div>
+									{followedThreads.length === 0 ? (
+										<div className="c2-scheduled-empty">No followed threads yet. Click 🔔 on any message to bookmark its thread!</div>
+									) : (
+										<div className="c2-scheduled-list">
+											{followedThreads.map((t) => {
+												const tid = t.threadId || t.id;
+												return (
+													<div key={tid} className="c2-scheduled-item">
+														<div style={{ fontSize: 11, color: "#8ab4f8", fontWeight: 600 }}>
+															#{t.channelName || "channel"} · {t.authorName || "User"}
+														</div>
+														<div className="c2-scheduled-text">{t.preview || "Thread"}</div>
+														<div className="c2-scheduled-meta">
+															<button
+																type="button"
+																className="c2-btn-primary"
+																style={{ padding: "3px 8px", fontSize: 11 }}
+																onClick={() => {
+																	setShowFollowedThreads(false);
+																	const ch = channels.find((c) => c.id === t.channelId);
+																	if (ch) selectChannel(ch);
+																	setHighlightMsgId(tid);
+																	setTimeout(() => setHighlightMsgId((cur) => (cur === tid ? null : cur)), 3500);
+																}}
+															>
+																Jump
+															</button>
+															<button
+																type="button"
+																className="c2-mod-btn danger"
+																onClick={() => handleToggleFollowThread({ id: tid, channelId: t.channelId })}
+															>
+																Unfollow
+															</button>
+														</div>
+													</div>
+												);
+											})}
+										</div>
+									)}
+								</div>
+							)}
+						</div>
 						{isModerator && (
 							<button
 								className={`c2-header-btn${showModerate ? " active" : ""}`}
@@ -1849,6 +2559,8 @@ export default function ChatV2App({ windowId, props }) {
 				{showProfile && (
 					<ChatProfile
 						me={me}
+						readReceiptsEnabled={readReceiptsEnabled}
+						onToggleReadReceipts={(val) => setReadReceiptsEnabled(Boolean(val))}
 						onClose={() => setShowProfile(false)}
 						onSaved={(updated) => {
 							setMe((prev) => ({ ...prev, ...updated }));
@@ -1897,15 +2609,22 @@ export default function ChatV2App({ windowId, props }) {
 							<ChatMessages
 								channelId={activeChannelId}
 								dmUserId={activeDmUserId}
+								groupDmId={activeGroupDmId}
 								myId={me?.id}
 								myRole={me?.role}
 								me={me}
 								roles={roles}
 								wsEvents={wsEventsProxy}
 								highlightMessageId={highlightMsgId}
+								followedThreadIds={followedThreadIds}
+								readReceiptsEnabled={readReceiptsEnabled}
+								readReceiptNames={currentReadReceiptNames}
 								onReply={(msg) => { setReplyTo(msg); setEditingMsg(null); }}
 								onEdit={(msg) => { setEditingMsg(msg); setReplyTo(null); }}
 								onOpenThread={(msg) => setThreadParent(msg)}
+								onToggleFollowThread={handleToggleFollowThread}
+								onQuote={handleQuoteMessage}
+								onForward={(msg) => setForwardMsg(msg)}
 								onOpenProfilePopover={openProfilePopover}
 							/>
 
@@ -1923,9 +2642,11 @@ export default function ChatV2App({ windowId, props }) {
 							<ChatComposer
 								channelId={activeChannelId}
 								dmUserId={activeDmUserId}
+								groupDmId={activeGroupDmId}
 								targetLabel={targetLabel}
 								postMode={activeChannel?.postMode || "all"}
-								slowmodeSeconds={activeChannel?.slowmodeSeconds || activeChannel?.slowmode || 0}
+								slowmodeSeconds={activeChannel?.slowModeSeconds ?? activeChannel?.slowmodeSeconds ?? activeChannel?.slowmode ?? 0}
+								locked={Boolean(activeChannel?.locked)}
 								myRole={me?.role}
 								members={rawMembers}
 								roles={roles}
@@ -1933,6 +2654,7 @@ export default function ChatV2App({ windowId, props }) {
 								onReplyCancel={() => setReplyTo(null)}
 								editingMsg={editingMsg}
 								onEditCancel={() => setEditingMsg(null)}
+								quoteInsert={quoteInsert}
 								onSent={() => {
 									setReplyTo(null);
 									setEditingMsg(null);
@@ -1956,6 +2678,8 @@ export default function ChatV2App({ windowId, props }) {
 								channelId={activeChannelId}
 								channelName={activeChannel?.name}
 								wsEvents={wsEventsProxy}
+								isFollowed={followedThreadIds.has(threadParent.id)}
+								onToggleFollow={handleToggleFollowThread}
 								onClose={() => setThreadParent(null)}
 							/>
 						)}
@@ -2068,6 +2792,55 @@ export default function ChatV2App({ windowId, props }) {
 						selectDm(existing || { id: null, with: u, lastMessageAt: 0, unread: false, unreadCount: 0 });
 						voice.startDmCall(u);
 					}}
+				/>
+			)}
+
+			{channelSettingsTarget && (
+				<ChannelSettingsModal
+					channel={channelSettingsTarget}
+					onSave={handleSaveChannelSettings}
+					onClose={() => setChannelSettingsTarget(null)}
+				/>
+			)}
+
+			{forwardMsg && (
+				<ForwardModal
+					msg={forwardMsg}
+					channels={channels}
+					dms={dms}
+					friends={friends}
+					onForwardTo={handleForwardTo}
+					onClose={() => setForwardMsg(null)}
+				/>
+			)}
+
+			{showNewGroupDm && (
+				<NewGroupDmModal
+					friends={friends}
+					onCreate={handleCreateGroupDm}
+					onClose={() => setShowNewGroupDm(false)}
+				/>
+			)}
+
+			{showEvents && (
+				<EventsModal
+					events={eventsList}
+					myId={me?.id}
+					isModerator={isModerator}
+					onCreate={handleCreateEvent}
+					onDelete={handleDeleteEvent}
+					onRsvp={handleRsvpEvent}
+					onClose={() => setShowEvents(false)}
+				/>
+			)}
+
+			{showArcadeLobby && (
+				<ChatArcadeLobby
+					me={me}
+					activeTargetLabel={targetLabel}
+					wsEvents={wsEventsProxy}
+					onShareRoom={handleShareArcadeRoom}
+					onClose={() => setShowArcadeLobby(false)}
 				/>
 			)}
 		</div>

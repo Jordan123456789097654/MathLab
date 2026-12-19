@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNotifications, NotificationsPanel } from "./Notifications.jsx";
 import { Icon } from "../icons/OsIcon.jsx";
 import { useWindows } from "../windows/WindowManager.jsx";
+import { chatRealtime } from "../../chat2/ChatRealtime.js";
 import "./trayPanel.css";
 
 // ---- Clock ----------------------------------------------------------------
@@ -64,6 +65,85 @@ function useOnline() {
 // ---- Shell prefs ----------------------------------------------------------
 
 const SHELL_KEY = "mathlabos-shell-v1";
+const FOCUS_KEY = "mathlabos-focus-v1";
+
+function loadFocusState() {
+	try {
+		const raw = JSON.parse(localStorage.getItem(FOCUS_KEY) || "null");
+		if (!raw || typeof raw !== "object") return { active: false, durationMin: 25, endsAt: null };
+		if (raw.active && raw.endsAt && Date.now() >= raw.endsAt) {
+			return { active: false, durationMin: raw.durationMin || 25, endsAt: null };
+		}
+		return {
+			active: Boolean(raw.active),
+			durationMin: [15, 25, 45].includes(raw.durationMin) ? raw.durationMin : 25,
+			endsAt: raw.endsAt || null,
+		};
+	} catch {
+		return { active: false, durationMin: 25, endsAt: null };
+	}
+}
+
+function saveFocusState(next) {
+	try {
+		localStorage.setItem(FOCUS_KEY, JSON.stringify(next));
+		window.dispatchEvent(new CustomEvent("mathlabos-focus", { detail: next }));
+	} catch {}
+}
+
+function useFocusMode() {
+	const [focus, setFocus] = useState(loadFocusState);
+	const [tick, setTick] = useState(0);
+
+	useEffect(() => {
+		function sync() {
+			setFocus(loadFocusState());
+		}
+		window.addEventListener("mathlabos-focus", sync);
+		window.addEventListener("storage", sync);
+		return () => {
+			window.removeEventListener("mathlabos-focus", sync);
+			window.removeEventListener("storage", sync);
+		};
+	}, []);
+
+	useEffect(() => {
+		if (!focus.active) return undefined;
+		const id = setInterval(() => {
+			setTick((t) => t + 1);
+			if (focus.endsAt && Date.now() >= focus.endsAt) {
+				const off = { active: false, durationMin: focus.durationMin, endsAt: null };
+				setFocus(off);
+				saveFocusState(off);
+			}
+		}, 5000);
+		return () => clearInterval(id);
+	}, [focus.active, focus.endsAt, focus.durationMin]);
+
+	const minsLeft = focus.active && focus.endsAt
+		? Math.max(1, Math.ceil((focus.endsAt - Date.now()) / 60000))
+		: focus.durationMin;
+
+	function toggleFocus(durationOverride) {
+		const dur = durationOverride ?? focus.durationMin;
+		const next = focus.active && !durationOverride
+			? { active: false, durationMin: dur, endsAt: null }
+			: { active: true, durationMin: dur, endsAt: Date.now() + dur * 60000 };
+		setFocus(next);
+		saveFocusState(next);
+	}
+
+	function setDuration(dur) {
+		const next = focus.active
+			? { active: true, durationMin: dur, endsAt: Date.now() + dur * 60000 }
+			: { active: false, durationMin: dur, endsAt: null };
+		setFocus(next);
+		saveFocusState(next);
+	}
+
+	void tick;
+	return { focus, minsLeft, toggleFocus, setDuration };
+}
 
 function loadShellPref(key, fallback) {
 	try {
@@ -185,12 +265,18 @@ function QuickSettings({
 	onClose, autoHide, onAutoHideChange,
 	account, openApp, onLock,
 	online, battery, now,
+	focusState,
 }) {
 	const { dnd, toggleDnd: setNotificationsDnd } = useNotifications();
 	const [volume, setVolume] = useState(() => Number(loadShellPref("volume", 80)));
 	const [brightness, setBrightness] = useState(() => Number(loadShellPref("brightness", 100)));
 	const [nightLight, setNightLight] = useState(() => Boolean(loadShellPref("nightLight", false)));
 	const [highContrast, setHighContrast] = useState(() => Boolean(loadShellPref("highContrast", false)));
+	const [airdropOpen, setAirdropOpen] = useState(false);
+	const [airdropTo, setAirdropTo] = useState("");
+	const [airdropTitle, setAirdropTitle] = useState("");
+	const [airdropUrl, setAirdropUrl] = useState("");
+	const [airdropStatus, setAirdropStatus] = useState("");
 	const [powerMenuOpen, setPowerMenuOpen] = useState(false);
 	const powerBtnRef = useRef(null);
 	const powerMenuRef = useRef(null);
@@ -345,7 +431,90 @@ function QuickSettings({
 					disabled={!openApp}
 					title={openApp ? "Open Screenshot app" : "Screenshot not available"}
 				/>
+				<ToggleTile
+					icon={<span className="os-qs-tile-emoji" aria-hidden="true">&#127919;</span>}
+					label={focusState.focus.active ? `Focus (${focusState.minsLeft}m)` : "Focus Mode"}
+					active={focusState.focus.active}
+					onClick={() => focusState.toggleFocus()}
+					title="Block Games & Chat and silence chat notifications"
+				/>
+				<ToggleTile
+					icon={<span className="os-qs-tile-emoji" aria-hidden="true">&#128225;</span>}
+					label="AirDrop"
+					active={airdropOpen}
+					onClick={() => { setAirdropOpen(v => !v); setAirdropStatus(""); }}
+					title="Share a link or note with nearby users"
+				/>
 			</div>
+
+			{/* Focus Mode duration selector */}
+			<div className="os-qs-section os-qs-section-compact">
+				<div className="os-qs-label">Focus duration</div>
+				<div className="os-qs-row">
+					{[15, 25, 45].map(m => (
+						<button
+							key={m}
+							type="button"
+							className={"os-qs-chip" + (focusState.focus.durationMin === m ? " active" : "")}
+							onClick={() => focusState.setDuration(m)}
+						>
+							{m}m
+						</button>
+					))}
+				</div>
+			</div>
+
+			{/* Quick AirDrop Share */}
+			{airdropOpen && (
+				<form
+					className="os-qs-airdrop-box"
+					onSubmit={(e) => {
+						e.preventDefault();
+						const title = airdropTitle.trim() || "Shared item";
+						const url = airdropUrl.trim();
+						if (!url && !airdropTitle.trim()) return;
+						const payload = {
+							type: "airdrop_offer",
+							from: account || readStoredAccount() || "User",
+							to: airdropTo.trim() || "nearby",
+							title,
+							url: url || undefined,
+							content: !url ? title : undefined,
+						};
+						chatRealtime.send(payload);
+						setAirdropStatus("Sent via AirDrop!");
+						setAirdropTitle("");
+						setAirdropUrl("");
+					}}
+				>
+					<div className="os-qs-label">Nearby AirDrop Share</div>
+					<input
+						type="text"
+						className="os-qs-airdrop-input"
+						placeholder="Recipient username (or blank for nearby)"
+						value={airdropTo}
+						onChange={(e) => setAirdropTo(e.target.value)}
+					/>
+					<input
+						type="text"
+						className="os-qs-airdrop-input"
+						placeholder="Title or quick note"
+						value={airdropTitle}
+						onChange={(e) => setAirdropTitle(e.target.value)}
+					/>
+					<input
+						type="text"
+						className="os-qs-airdrop-input"
+						placeholder="https://... (optional link)"
+						value={airdropUrl}
+						onChange={(e) => setAirdropUrl(e.target.value)}
+					/>
+					<div className="os-qs-row">
+						<button type="submit" className="os-qs-chip active">Send</button>
+						{airdropStatus && <span className="os-qs-airdrop-status">{airdropStatus}</span>}
+					</div>
+				</form>
+			)}
 
 			{/* Volume + brightness sliders */}
 			<div className="os-qs-section">
@@ -501,6 +670,7 @@ export default function Tray({
 	const online = useOnline();
 	const { unread } = useNotifications();
 	const { openApp } = useWindows();
+	const focusState = useFocusMode();
 	const [notifOpen, setNotifOpen] = useState(false);
 	const [qsOpen, setQsOpen] = useState(false);
 	const [calOpen, setCalOpen] = useState(false);
@@ -559,6 +729,19 @@ export default function Tray({
 
 	return (
 		<div className="os-tray" ref={trayRef}>
+
+			{/* Subtle Focus Mode indicator */}
+			{focusState.focus.active && (
+				<button
+					type="button"
+					className="os-tray-focus-pill"
+					onClick={() => { setQsOpen(v => !v); setNotifOpen(false); setCalOpen(false); }}
+					title={`Focus Mode active (${focusState.minsLeft}m left)`}
+				>
+					<span aria-hidden="true">&#127919;</span>
+					<span>{focusState.minsLeft}m</span>
+				</button>
+			)}
 
 			{/* Wi-Fi / online indicator — click opens quick settings */}
 			<button
@@ -635,6 +818,7 @@ export default function Tray({
 						online={online}
 						battery={battery}
 						now={now}
+						focusState={focusState}
 					/>
 				</div>
 			)}

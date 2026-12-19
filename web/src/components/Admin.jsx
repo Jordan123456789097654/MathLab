@@ -2077,6 +2077,9 @@ function Settings({ config, reload }) {
 	const [until, setUntil] = useState(config.maintenanceUntil ? toLocalInput(config.maintenanceUntil) : "");
 	const [announcement, setAnnouncement] = useState(config.announcement || "");
 	const [loginLimit, setLoginLimit] = useState(config.limits?.loginPer15Min ?? 30);
+	const [bellEnabled, setBellEnabled] = useState(config.bellSchedule?.enabled ?? true);
+	const [bellName, setBellName] = useState(config.bellSchedule?.name || "Standard Schedule");
+	const [bellPeriods, setBellPeriods] = useState(Array.isArray(config.bellSchedule?.periods) ? config.bellSchedule.periods : []);
 	const [status, setStatus] = useState("");
 	const invites = config.invites ?? [];
 
@@ -2084,6 +2087,7 @@ function Settings({ config, reload }) {
 		try {
 			const maintenanceUntil = until ? new Date(until).getTime() : null;
 			await api("PUT", "/api/admin/config", { signupMode: mode, maintenance, maintenanceUntil, announcement, limits: { loginPer15Min: Number(loginLimit) } });
+			await api("PUT", "/api/admin/bell-schedule", { enabled: bellEnabled, name: bellName, periods: bellPeriods });
 			setStatus("Saved.");
 			reload();
 		} catch (err) {
@@ -2171,6 +2175,54 @@ function Settings({ config, reload }) {
 				<div className="setting">
 					<div className="label">Banner message</div>
 					<textarea rows={2} value={announcement} onChange={(e) => setAnnouncement(e.target.value)} placeholder="Leave empty to hide the banner" />
+				</div>
+			</section>
+
+			<section className="adm-card">
+				<div className="adm-card-head"><h2>Bell Schedule</h2></div>
+				<div className="setting">
+					<label className="row" style={{ gap: 8, alignItems: "center" }}>
+						<input type="checkbox" checked={bellEnabled} onChange={(e) => setBellEnabled(e.target.checked)} />
+						<span>Enable bell schedule</span>
+					</label>
+				</div>
+				<div className="setting">
+					<div className="label">Schedule name</div>
+					<input type="text" value={bellName} onChange={(e) => setBellName(e.target.value)} maxLength={80} />
+				</div>
+				<div className="setting">
+					<div className="label">Periods</div>
+					{bellPeriods.map((p, idx) => (
+						<div key={p.id || idx} className="row" style={{ gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
+							<input
+								type="text"
+								value={p.label || ""}
+								onChange={(e) => setBellPeriods(bellPeriods.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))}
+								placeholder={`Period ${idx + 1}`}
+								maxLength={60}
+							/>
+							<input
+								type="time"
+								value={p.start || ""}
+								onChange={(e) => setBellPeriods(bellPeriods.map((x, i) => (i === idx ? { ...x, start: e.target.value } : x)))}
+							/>
+							<input
+								type="time"
+								value={p.end || ""}
+								onChange={(e) => setBellPeriods(bellPeriods.map((x, i) => (i === idx ? { ...x, end: e.target.value } : x)))}
+							/>
+							<button type="button" className="button danger" onClick={() => setBellPeriods(bellPeriods.filter((_, i) => i !== idx))}>
+								Remove
+							</button>
+						</div>
+					))}
+					<button
+						type="button"
+						className="button"
+						onClick={() => setBellPeriods([...bellPeriods, { id: `p${Date.now().toString(36)}`, label: `Period ${bellPeriods.length + 1}`, start: "09:00", end: "09:50" }])}
+					>
+						+ Add Period
+					</button>
 				</div>
 			</section>
 

@@ -65,6 +65,129 @@ const WALLPAPER_DEFS = [
 export const GRADIENTS = WALLPAPER_DEFS.map((w) => LOGO + ", " + w.bg);
 export const WALLPAPER_NAMES = WALLPAPER_DEFS.map((w) => w.name);
 
+export const DYNAMIC_WALLPAPERS = [
+	{ id: "waves", name: "Gradient Waves" },
+	{ id: "starfield", name: "Starfield" },
+	{ id: "sky", name: "Time-of-Day Sky" },
+];
+
+function getSkyBackground(hour) {
+	if (hour >= 5 && hour < 11) {
+		// Morning sunrise
+		return "linear-gradient(170deg, #1d3557 0%, #457b9d 35%, #f4a261 75%, #e9c46a 100%)";
+	}
+	if (hour >= 11 && hour < 17) {
+		// Afternoon sky
+		return "linear-gradient(165deg, #0f4c81 0%, #1d70b8 40%, #56ccf2 85%, #a8edea 100%)";
+	}
+	if (hour >= 17 && hour < 20) {
+		// Evening sunset
+		return "linear-gradient(165deg, #1a1033 0%, #5b21b6 35%, #db2777 70%, #f59e0b 100%)";
+	}
+	// Night sky
+	return "linear-gradient(175deg, #020617 0%, #0f172a 45%, #1e1b4b 85%, #312e81 100%)";
+}
+
+function StarfieldCanvas() {
+	const canvasRef = useRef(null);
+
+	useEffect(() => {
+		const canvas = canvasRef.current;
+		if (!canvas) return undefined;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) return undefined;
+
+		let rafId = 0;
+		let w = (canvas.width = window.innerWidth);
+		let h = (canvas.height = window.innerHeight);
+
+		const stars = Array.from({ length: 140 }, () => ({
+			x: Math.random() * w,
+			y: Math.random() * h,
+			r: Math.random() * 1.6 + 0.4,
+			speed: Math.random() * 0.25 + 0.05,
+			phase: Math.random() * Math.PI * 2,
+		}));
+
+		function onResize() {
+			w = canvas.width = window.innerWidth;
+			h = canvas.height = window.innerHeight;
+		}
+		window.addEventListener("resize", onResize);
+
+		const reduceMotion = document.documentElement.classList.contains("os-reduce-motion")
+			|| document.querySelector(".os-root")?.classList.contains("os-low-perf");
+
+		let t = 0;
+		function draw() {
+			t += 0.02;
+			ctx.clearRect(0, 0, w, h);
+			for (const s of stars) {
+				if (!reduceMotion) {
+					s.y += s.speed;
+					if (s.y > h) {
+						s.y = 0;
+						s.x = Math.random() * w;
+					}
+				}
+				const alpha = 0.45 + 0.55 * Math.sin(t + s.phase);
+				ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
+				ctx.beginPath();
+				ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+				ctx.fill();
+			}
+			if (!reduceMotion) rafId = requestAnimationFrame(draw);
+		}
+		draw();
+
+		return () => {
+			cancelAnimationFrame(rafId);
+			window.removeEventListener("resize", onResize);
+		};
+	}, []);
+
+	return <canvas ref={canvasRef} className="os-wp-canvas" aria-hidden="true" />;
+}
+
+function DynamicWallpaper({ preset }) {
+	const [hour, setHour] = useState(() => new Date().getHours());
+
+	useEffect(() => {
+		if (preset !== "sky") return undefined;
+		const id = setInterval(() => setHour(new Date().getHours()), 60000);
+		return () => clearInterval(id);
+	}, [preset]);
+
+	if (preset === "starfield") {
+		return (
+			<div className="os-wp-dynamic os-wp-starfield" aria-hidden="true">
+				<StarfieldCanvas />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "sky") {
+		return (
+			<div
+				className="os-wp-dynamic os-wp-sky"
+				style={{ background: getSkyBackground(hour) }}
+				aria-hidden="true"
+			>
+				{(hour >= 20 || hour < 5) && <StarfieldCanvas />}
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	// Default: Gradient Waves
+	return (
+		<div className="os-wp-dynamic os-wp-waves" aria-hidden="true">
+			<div className="os-wp-wave os-wp-wave--1" />
+			<div className="os-wp-wave os-wp-wave--2" />
+			<div className="os-wp-logo-overlay" />
+		</div>
+	);
+}
+
 function loadShellPref(key, fallback) {
 	try {
 		const all = JSON.parse(localStorage.getItem("mathlabos-shell-v1") ?? "{}");
@@ -128,6 +251,10 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 	// Live wallpaper updates from SettingsApp.
 	useEffect(() => {
 		function onWallpaper(e) {
+			if (e.detail && typeof e.detail === "object" && e.detail.type === "dynamic") {
+				onChangeWallpaper?.({ type: "dynamic", preset: e.detail.preset || "waves" });
+				return;
+			}
 			const idx = Number(e.detail);
 			if (Number.isFinite(idx)) {
 				onChangeWallpaper?.({ type: "gradient", index: idx });
@@ -145,7 +272,9 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 	const wp = wallpaper ?? { type: "gradient", index: 0 };
 	const bgStyle = wp.type === "image"
 		? { backgroundImage: `url(${wp.url})`, backgroundSize: "cover", backgroundPosition: "center" }
-		: { background: GRADIENTS[wp.index % GRADIENTS.length] };
+		: wp.type === "dynamic"
+			? { background: "#090d16" }
+			: { background: GRADIENTS[wp.index % GRADIENTS.length] };
 
 	function onContextMenu(e) {
 		if (e.target.closest(".os-window, .os-desktop-icon, .os-shelf, .os-widget-card")) return;
@@ -192,6 +321,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 			onContextMenu={onContextMenu}
 			onClick={() => { setCtxMenu(null); setPickerOpen(false); }}
 		>
+			{wp.type === "dynamic" && <DynamicWallpaper preset={wp.preset || "waves"} />}
 			<DailyVerse />
 			<DesktopWidgets />
 			<div className="os-desktop-icons">
@@ -309,6 +439,24 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 								title={WALLPAPER_NAMES[i] || ("Gradient " + (i + 1))}
 							/>
 						))}
+					</div>
+					<div className="os-wallpaper-dynamic-row">
+						<span className="os-wallpaper-dynamic-label">Live Wallpapers</span>
+						<div className="os-wallpaper-dynamic-btns">
+							{DYNAMIC_WALLPAPERS.map(dw => (
+								<button
+									key={dw.id}
+									type="button"
+									className={"os-wallpaper-dyn-btn" + (wp.type === "dynamic" && wp.preset === dw.id ? " active" : "")}
+									onClick={() => {
+										onChangeWallpaper?.({ type: "dynamic", preset: dw.id });
+										setPickerOpen(false);
+									}}
+								>
+									{dw.name}
+								</button>
+							))}
+						</div>
 					</div>
 					<button
 						className="os-wallpaper-upload-btn"

@@ -29,6 +29,129 @@ import DownloadsPage from "./browser/DownloadsPage.jsx";
 import "./browser/browser-features.css";
 import { isBlockedHostname, blockInfo, refreshBlocklist } from "./lib/blockedSites.js";
 
+function PanicClassroomOverlay({ onRestore }) {
+	const [answers, setAnswers] = useState({});
+	const [checked, setChecked] = useState(false);
+	const problems = [
+		{ id: "p1", q: "1. Solve for x:  2x + 7 = 19", ans: "6" },
+		{ id: "p2", q: "2. What is the slope of the line  y = 3x - 4?", ans: "3" },
+		{ id: "p3", q: "3. Solve for x:  x² - 9 = 0  (positive root)", ans: "3" },
+		{ id: "p4", q: "4. Evaluate f(4) for  f(x) = 2x² - 5x + 1", ans: "13" },
+	];
+
+	return (
+		<div
+			style={{
+				position: "fixed",
+				inset: 0,
+				zIndex: 999999,
+				background: "#ffffff",
+				color: "#202124",
+				fontFamily: "'Google Sans', 'Roboto', Arial, sans-serif",
+				overflowY: "auto",
+				display: "flex",
+				flexDirection: "column",
+			}}
+			role="dialog"
+			aria-label="Google Classroom Algebra Practice"
+		>
+			<header
+				style={{
+					display: "flex",
+					alignItems: "center",
+					justifyContent: "space-between",
+					padding: "12px 24px",
+					borderBottom: "1px solid #e0e0e0",
+					background: "#ffffff",
+				}}
+			>
+				<div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+					<span style={{ fontSize: 20, fontWeight: 500, color: "#1e8e3e" }}>Google Classroom</span>
+					<span style={{ color: "#5f6368", fontSize: 14 }}>/ Algebra 1 · Period 3</span>
+				</div>
+				<button
+					type="button"
+					onClick={onRestore}
+					style={{
+						border: "1px solid #dadce0",
+						background: "#f8f9fa",
+						color: "#5f6368",
+						borderRadius: 6,
+						padding: "5px 10px",
+						fontSize: 12,
+						cursor: "pointer",
+					}}
+					title="Press Panic Key again to return"
+				>
+					Exit Practice
+				</button>
+			</header>
+			<main style={{ maxWidth: 760, width: "100%", margin: "28px auto", padding: "0 20px" }}>
+				<div style={{ border: "1px solid #dadce0", borderRadius: 8, padding: 24, marginBottom: 20 }}>
+					<h1 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 500, color: "#1a73e8" }}>
+						Unit 4: Linear & Quadratic Equations — Practice Set
+					</h1>
+					<p style={{ margin: 0, fontSize: 13, color: "#5f6368" }}>
+						Complete all 4 problems below and click Check Work before submitting.
+					</p>
+				</div>
+				<div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+					{problems.map((p) => {
+						const val = (answers[p.id] || "").trim();
+						const ok = val === p.ans;
+						return (
+							<div key={p.id} style={{ border: "1px solid #dadce0", borderRadius: 8, padding: 16 }}>
+								<div style={{ fontSize: 15, fontWeight: 500, marginBottom: 10 }}>{p.q}</div>
+								<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+									<input
+										type="text"
+										value={answers[p.id] || ""}
+										onChange={(e) => {
+											setChecked(false);
+											setAnswers((prev) => ({ ...prev, [p.id]: e.target.value }));
+										}}
+										placeholder="Enter answer..."
+										style={{
+											padding: "7px 10px",
+											borderRadius: 4,
+											border: "1px solid #dadce0",
+											fontSize: 14,
+											width: 180,
+										}}
+									/>
+									{checked && (
+										<span style={{ fontSize: 13, fontWeight: 500, color: ok ? "#1e8e3e" : "#d93025" }}>
+											{ok ? "Correct" : "Try again"}
+										</span>
+									)}
+								</div>
+							</div>
+						);
+					})}
+				</div>
+				<div style={{ marginTop: 18, display: "flex", gap: 10 }}>
+					<button
+						type="button"
+						onClick={() => setChecked(true)}
+						style={{
+							background: "#1a73e8",
+							color: "#fff",
+							border: "none",
+							borderRadius: 6,
+							padding: "9px 18px",
+							fontSize: 14,
+							fontWeight: 500,
+							cursor: "pointer",
+						}}
+					>
+						Check Work
+					</button>
+				</div>
+			</main>
+		</div>
+	);
+}
+
 // The blocked host for a web address, or null. Used to show the blocked screen instead of loading the page.
 function blockedHostOf(url) {
 	try {
@@ -659,6 +782,71 @@ export default function App() {
 	}, [onDesktopPath]);
 
 	useEffect(() => applyAppearance(stateRef.current.settings), []);
+
+	// Global Panic Key / Boss-Key Shortcut
+	const [panicActive, setPanicActive] = useState(false);
+	const lastEscRef = useRef(0);
+	const prevTitleRef = useRef("");
+	const prevVolRef = useRef(null);
+
+	useEffect(() => {
+		function readPanicCfg() {
+			try {
+				const s = JSON.parse(localStorage.getItem("mathlabos-shell-v1") || "{}");
+				return {
+					enabled: s.panicEnabled !== false,
+					shortcut: s.panicShortcut || "ctrl+shift+x",
+				};
+			} catch {
+				return { enabled: true, shortcut: "ctrl+shift+x" };
+			}
+		}
+
+		function onKeyDown(e) {
+			const cfg = readPanicCfg();
+			if (!cfg.enabled) return;
+			if (cfg.shortcut === "double-esc") {
+				if (e.key === "Escape") {
+					const now = Date.now();
+					if (now - lastEscRef.current < 450) {
+						lastEscRef.current = 0;
+						e.preventDefault();
+						setPanicActive((v) => !v);
+					} else {
+						lastEscRef.current = now;
+					}
+				}
+			} else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "x") {
+				e.preventDefault();
+				setPanicActive((v) => !v);
+			}
+		}
+
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, []);
+
+	useEffect(() => {
+		if (panicActive) {
+			prevTitleRef.current = document.title;
+			prevVolRef.current = window.mathlabosVolume;
+			window.mathlabosVolume = 0;
+			document.title = "Algebra 1 - Practice Problems | Google Classroom";
+			document.querySelectorAll("audio, video").forEach((el) => {
+				el.dataset.panicPrevMuted = el.muted ? "1" : "0";
+				el.muted = true;
+			});
+		} else {
+			if (prevTitleRef.current) document.title = prevTitleRef.current;
+			if (prevVolRef.current !== null && prevVolRef.current !== undefined) {
+				window.mathlabosVolume = prevVolRef.current;
+			}
+			document.querySelectorAll("audio, video").forEach((el) => {
+				if (el.dataset.panicPrevMuted === "0") el.muted = false;
+				delete el.dataset.panicPrevMuted;
+			});
+		}
+	}, [panicActive]);
 
 	// Signed in: pick up changes saved from another device, every 30 seconds and when this window gets focus.
 	useEffect(() => {
@@ -1333,10 +1521,17 @@ export default function App() {
 		);
 	}
 	if (auth === "ok" && onDesktopPath) {
-		return <OSRoot account={account} isAdmin={isAdmin} onExit={signOut} />;
+		return (
+			<>
+				<OSRoot account={account} isAdmin={isAdmin} onExit={signOut} />
+				{panicActive && <PanicClassroomOverlay onRestore={() => setPanicActive(false)} />}
+			</>
+		);
 	}
 
 	return (
+		<>
+		{panicActive && <PanicClassroomOverlay onRestore={() => setPanicActive(false)} />}
 		<div id="browser" onClick={() => { setMenu(null); setSiteOpen(false); setWsOpen(false); }}>
 			<MaintenanceBanner scheduledMaintenance={site?.scheduledMaintenance} />
 			<div id="tabstrip">
@@ -1879,6 +2074,7 @@ export default function App() {
 				onClose={() => setAnnotator({ open: false, capture: null })}
 			/>
 		</div>
+		</>
 	);
 }
 

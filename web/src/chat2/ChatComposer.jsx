@@ -5,6 +5,91 @@ import { Icon } from "../components/Icons.jsx";
 const BASE = "/api/v2/chat";
 const VOICE_MAX_SECONDS = 120;
 
+const SLASH_COMMANDS = [
+	{ cmd: "/roll", usage: "/roll [NdM]", desc: "Roll dice (e.g. /roll 2d20)", insert: "/roll 1d6" },
+	{ cmd: "/8ball", usage: "/8ball <question>", desc: "Ask the Magic 8-Ball", insert: "/8ball " },
+	{ cmd: "/flip", usage: "/flip", desc: "Flip a coin (Heads or Tails)", insert: "/flip" },
+	{ cmd: "/poll", usage: "/poll [Question | Opt1 | Opt2]", desc: "Create a quick poll", insert: "/poll " },
+	{ cmd: "/calc", usage: "/calc <expression>", desc: "Calculate a math expression", insert: "/calc " },
+	{ cmd: "/remind", usage: "/remind <minutes> <text>", desc: "Set a timed reminder", insert: "/remind " },
+];
+
+const EIGHT_BALL_ANSWERS = [
+	"It is certain.", "Without a doubt.", "Yes — definitely.", "Signs point to yes.",
+	"Reply hazy, try again.", "Ask again later.", "Cannot predict now.",
+	"Don't count on it.", "My reply is no.", "Outlook not so good.", "Very doubtful.",
+];
+
+const REACTION_GIFS = [
+	{ id: "hype-rocket", tag: "hype", title: "TO THE MOON!", emoji: "🚀", bg: "linear-gradient(135deg, #5865f2, #eb459e)", anim: "bounce", tags: "hype rocket moon letsgo excited" },
+	{ id: "hype-fire", tag: "hype", title: "PURE FIRE", emoji: "🔥", bg: "linear-gradient(135deg, #ed4245, #faa61a)", anim: "pulse", tags: "hype fire lit goat" },
+	{ id: "laugh-lmao", tag: "laugh", title: "HAHAHA!", emoji: "😂", bg: "linear-gradient(135deg, #faa61a, #fee75c)", anim: "shake", tags: "laugh lol lmao funny haha" },
+	{ id: "laugh-dead", tag: "laugh", title: "I'M DEAD", emoji: "💀", bg: "linear-gradient(135deg, #4e5058, #1e1f22)", anim: "shake", tags: "laugh dead skull bruh" },
+	{ id: "gg-crown", tag: "gg", title: "GG EZ!", emoji: "👑", bg: "linear-gradient(135deg, #faa61a, #f0b232)", anim: "bounce", tags: "gg win crown victory" },
+	{ id: "gg-clap", tag: "gg", title: "WELL PLAYED", emoji: "👏", bg: "linear-gradient(135deg, #23a55a, #00a8fc)", anim: "pulse", tags: "gg clap applause nice" },
+	{ id: "love-heart", tag: "love", title: "MUCH LOVE", emoji: "💖", bg: "linear-gradient(135deg, #eb459e, #ed4245)", anim: "pulse", tags: "love heart wholesome cute" },
+	{ id: "shock-mind", tag: "shocked", title: "MIND BLOWN", emoji: "🤯", bg: "linear-gradient(135deg, #9b59b6, #5865f2)", anim: "shake", tags: "shocked mindblown omg what" },
+	{ id: "think-hmm", tag: "thinking", title: "BIG BRAIN", emoji: "🧠", bg: "linear-gradient(135deg, #00a8fc, #5865f2)", anim: "pulse", tags: "thinking smart brain hmm" },
+	{ id: "party-confetti", tag: "hype", title: "PARTY TIME!", emoji: "🎉", bg: "linear-gradient(135deg, #23a55a, #eb459e)", anim: "bounce", tags: "party hype celebrate yay" },
+];
+
+function safeEvalMath(expr) {
+	const cleaned = String(expr || "").replace(/\s+/g, "");
+	if (!cleaned || !/^[0-9+\-*/().%^]+$/.test(cleaned)) {
+		throw new Error("Only numbers and + - * / % ^ ( ) are allowed.");
+	}
+	const tokens = cleaned.match(/\d+(?:\.\d+)?|[+\-*/%^()]/g) || [];
+	let pos = 0;
+	const peek = () => tokens[pos];
+	const next = () => tokens[pos++];
+
+	function parseExpr() {
+		let val = parseTerm();
+		while (peek() === "+" || peek() === "-") {
+			const op = next();
+			const rhs = parseTerm();
+			val = op === "+" ? val + rhs : val - rhs;
+		}
+		return val;
+	}
+	function parseTerm() {
+		let val = parsePower();
+		while (peek() === "*" || peek() === "/" || peek() === "%") {
+			const op = next();
+			const rhs = parsePower();
+			if ((op === "/" || op === "%") && rhs === 0) throw new Error("Division by zero.");
+			val = op === "*" ? val * rhs : op === "/" ? val / rhs : val % rhs;
+		}
+		return val;
+	}
+	function parsePower() {
+		let base = parseFactor();
+		if (peek() === "^") {
+			next();
+			const exp = parsePower();
+			base = Math.pow(base, exp);
+		}
+		return base;
+	}
+	function parseFactor() {
+		if (peek() === "-") { next(); return -parseFactor(); }
+		if (peek() === "+") { next(); return parseFactor(); }
+		if (peek() === "(") {
+			next();
+			const v = parseExpr();
+			if (next() !== ")") throw new Error("Mismatched parentheses.");
+			return v;
+		}
+		const tok = next();
+		const num = Number(tok);
+		if (!Number.isFinite(num)) throw new Error("Invalid expression.");
+		return num;
+	}
+	const result = parseExpr();
+	if (pos !== tokens.length || !Number.isFinite(result)) throw new Error("Invalid math syntax.");
+	return Number.isInteger(result) ? result : Number(result.toFixed(6));
+}
+
 const EMOJI_PICKER_LIST = [
 	{ e: "😀", k: "grin smile happy" }, { e: "😁", k: "beam smile grin" }, { e: "😂", k: "laugh lol joy tears" },
 	{ e: "🤣", k: "rofl laugh floor" }, { e: "😊", k: "blush smile warm" }, { e: "😍", k: "love heart eyes" },
@@ -38,9 +123,11 @@ function formatDur(secs) {
 export default function ChatComposer({
 	channelId,
 	dmUserId,
+	groupDmId = null,
 	targetLabel,
 	postMode,
 	slowmodeSeconds = 0,
+	locked = false,
 	myRole,
 	members = [],
 	roles = [],
@@ -48,6 +135,7 @@ export default function ChatComposer({
 	onReplyCancel,
 	editingMsg,
 	onEditCancel,
+	quoteInsert = null,
 	onSent,
 	typingRef,
 }) {
@@ -56,7 +144,8 @@ export default function ChatComposer({
 	const [recording, setRecording] = useState(null);
 	const [recSeconds, setRecSeconds] = useState(0);
 	const [showEmoji, setShowEmoji] = useState(false);
-	const [emojiTab, setEmojiTab] = useState("standard"); // "standard" | "custom"
+	const [emojiTab, setEmojiTab] = useState("standard"); // "standard" | "custom" | "gifs"
+	const [gifCategory, setGifCategory] = useState("all");
 	const [emojiSearch, setEmojiSearch] = useState("");
 	const [customEmojis, setCustomEmojis] = useState([]);
 	const [showPoll, setShowPoll] = useState(false);
@@ -67,6 +156,8 @@ export default function ChatComposer({
 	const [sending, setSending] = useState(false);
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");
+	const [cooldownLeft, setCooldownLeft] = useState(0);
+	const [slashIndex, setSlashIndex] = useState(0);
 
 	const [mentionIndex, setMentionIndex] = useState(0);
 	const [dragOver, setDragOver] = useState(false);
@@ -80,10 +171,11 @@ export default function ChatComposer({
 	const recMimeRef = useRef("audio/webm");
 	const emojiRef = useRef(null);
 	const draftsRef = useRef({});
+	const cooldownMapRef = useRef({});
 	const prevRoomRef = useRef(null);
 	const wasEditingRef = useRef(false);
 
-	const roomKey = dmUserId ? `dm:${dmUserId}` : channelId ? `ch:${channelId}` : "";
+	const roomKey = groupDmId ? `grp:${groupDmId}` : dmUserId ? `dm:${dmUserId}` : channelId ? `ch:${channelId}` : "";
 	useEffect(() => {
 		if (prevRoomRef.current && prevRoomRef.current !== roomKey && !wasEditingRef.current) {
 			draftsRef.current[prevRoomRef.current] = text;
@@ -137,7 +229,32 @@ export default function ChatComposer({
 		return () => document.removeEventListener("mousedown", handler);
 	}, [showEmoji]);
 
+	const isModOrAdmin = myRole === "owner" || myRole === "admin" || myRole === "moderator" || myRole === "mod";
 	const canPost = postMode !== "admins" || myRole === "owner" || myRole === "admin";
+	const isLockedForMe = Boolean(locked && !dmUserId && !groupDmId && !isModOrAdmin);
+
+	useEffect(() => {
+		if (!channelId || dmUserId || groupDmId || isModOrAdmin || slowmodeSeconds <= 0) {
+			setCooldownLeft(0);
+			return;
+		}
+		const until = cooldownMapRef.current[channelId] || 0;
+		const rem = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+		setCooldownLeft(rem);
+		if (rem <= 0) return;
+		const t = setInterval(() => {
+			const left = Math.max(0, Math.ceil(((cooldownMapRef.current[channelId] || 0) - Date.now()) / 1000));
+			setCooldownLeft(left);
+			if (left <= 0) clearInterval(t);
+		}, 500);
+		return () => clearInterval(t);
+	}, [channelId, dmUserId, groupDmId, isModOrAdmin, slowmodeSeconds]);
+
+	useEffect(() => {
+		if (!quoteInsert?.id || !quoteInsert?.text) return;
+		setText((prev) => (prev ? `${prev.trimEnd()}\n${quoteInsert.text}` : quoteInsert.text));
+		setTimeout(() => textareaRef.current?.focus(), 0);
+	}, [quoteInsert?.id]);
 
 	const insertFormatting = (prefix, suffix) => {
 		const ta = textareaRef.current;
@@ -156,7 +273,6 @@ export default function ChatComposer({
 	// Discord-style @ mention autocomplete candidates
 	const mentionMatch = !editingMsg ? text.match(/(?:^|\s)@([a-z0-9_.\-]*)$/i) : null;
 	const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : null;
-	const isModOrAdmin = myRole === "owner" || myRole === "admin" || myRole === "moderator";
 	const mentionOptions = mentionQuery === null ? [] : [
 		...(isModOrAdmin && !dmUserId ? [
 			{ key: "everyone", insert: "@everyone ", label: "@everyone", desc: "Notify all members in this server", color: "#faa61a", kind: "special" },
@@ -188,7 +304,52 @@ export default function ChatComposer({
 		setTimeout(() => textareaRef.current?.focus(), 0);
 	};
 
+	// Slash command autocomplete when typing "/" at start
+	const slashMatch = !editingMsg && text.startsWith("/") && !text.includes(" ") ? text.toLowerCase() : null;
+	const slashOptions = slashMatch !== null
+		? SLASH_COMMANDS.filter((c) => c.cmd.startsWith(slashMatch))
+		: [];
+
+	useEffect(() => {
+		setSlashIndex(0);
+	}, [slashMatch]);
+
+	const applySlash = (opt) => {
+		if (!opt) return;
+		if (opt.cmd === "/poll" && text.trim() === "/poll") {
+			setShowPoll(true);
+			setText("");
+			return;
+		}
+		setText(opt.insert);
+		setTimeout(() => textareaRef.current?.focus(), 0);
+	};
+
 	const handleKeyDown = (e) => {
+		if (slashOptions.length > 0) {
+			if (e.key === "ArrowDown") {
+				e.preventDefault();
+				setSlashIndex((i) => (i + 1) % slashOptions.length);
+				return;
+			}
+			if (e.key === "ArrowUp") {
+				e.preventDefault();
+				setSlashIndex((i) => (i - 1 + slashOptions.length) % slashOptions.length);
+				return;
+			}
+			if ((e.key === "Tab" || (e.key === "Enter" && text.trim() !== "/flip" && text.trim() !== "/roll")) && !e.shiftKey) {
+				if (e.key === "Tab" || !SLASH_COMMANDS.some((c) => c.cmd === text.trim().toLowerCase())) {
+					e.preventDefault();
+					applySlash(slashOptions[slashIndex] || slashOptions[0]);
+					return;
+				}
+			}
+			if (e.key === "Escape") {
+				e.preventDefault();
+				setText("");
+				return;
+			}
+		}
 		if (mentionOptions.length > 0) {
 			if (e.key === "ArrowDown") {
 				e.preventDefault();
@@ -397,8 +558,29 @@ export default function ChatComposer({
 	const cleanPollOptions = pollOptions.map((o) => o.trim()).filter(Boolean);
 	const validPoll = showPoll && !editingMsg && pollQuestion.trim().length > 0 && cleanPollOptions.length >= 2;
 
+	const targetEndpoint = groupDmId
+		? `${BASE}/dms/${groupDmId}/messages`
+		: dmUserId
+		? `${BASE}/dms/${dmUserId}/messages`
+		: `${BASE}/channels/${channelId}/messages`;
+
+	const startSlowmodeCooldown = () => {
+		if (!channelId || dmUserId || groupDmId || isModOrAdmin || slowmodeSeconds <= 0) return;
+		cooldownMapRef.current[channelId] = Date.now() + slowmodeSeconds * 1000;
+		setCooldownLeft(slowmodeSeconds);
+		const t = setInterval(() => {
+			const left = Math.max(0, Math.ceil(((cooldownMapRef.current[channelId] || 0) - Date.now()) / 1000));
+			setCooldownLeft(left);
+			if (left <= 0) clearInterval(t);
+		}, 500);
+	};
+
 	const handleSend = async () => {
-		if (sending || anyUploading) return;
+		if (sending || anyUploading || isLockedForMe) return;
+		if (!editingMsg && cooldownLeft > 0 && !isModOrAdmin) {
+			setError(`Slow mode active — please wait ${cooldownLeft}s.`);
+			return;
+		}
 		const trimmed = text.trim();
 		const readyFiles = pendingFiles.filter((p) => !p.uploading && !p.error && p.fileId);
 
@@ -445,16 +627,61 @@ export default function ChatComposer({
 					return;
 				}
 
+				let outgoingText = trimmed;
+				let outgoingPoll = validPoll ? { question: pollQuestion.trim(), options: cleanPollOptions } : null;
+
+				if (readyFiles.length === 0 && !validPoll && trimmed.startsWith("/")) {
+					const lower = trimmed.toLowerCase();
+					if (lower === "/flip") {
+						const side = Math.random() < 0.5 ? "Heads" : "Tails";
+						outgoingText = `🪙 **Coin Flip:** **${side}**!`;
+					} else if (lower === "/roll" || lower.startsWith("/roll ")) {
+						const arg = trimmed.slice(5).trim() || "1d6";
+						const m = arg.match(/^(\d{1,2})d(\d{1,4})$/i);
+						const count = m ? Math.min(20, Math.max(1, parseInt(m[1], 10))) : 1;
+						const sides = m ? Math.min(1000, Math.max(2, parseInt(m[2], 10))) : 6;
+						const rolls = Array.from({ length: count }, () => Math.floor(Math.random() * sides) + 1);
+						const total = rolls.reduce((a, b) => a + b, 0);
+						outgoingText = `🎲 **Dice Roll** (\`${count}d${sides}\`): **${rolls.join(", ")}**${count > 1 ? ` — Total: **${total}**` : ""}`;
+					} else if (lower === "/8ball" || lower.startsWith("/8ball ")) {
+						const q = trimmed.slice(6).trim();
+						if (!q) {
+							setError("Usage: /8ball <your question>");
+							return;
+						}
+						const ans = EIGHT_BALL_ANSWERS[Math.floor(Math.random() * EIGHT_BALL_ANSWERS.length)];
+						outgoingText = `🎱 **Magic 8-Ball**\n> ${q}\n**${ans}**`;
+					} else if (lower === "/calc" || lower.startsWith("/calc ")) {
+						const expr = trimmed.slice(5).trim();
+						if (!expr) {
+							setError("Usage: /calc <expression> (e.g. /calc (12+8)*3)");
+							return;
+						}
+						const resVal = safeEvalMath(expr);
+						outgoingText = `🧮 **Calculator:** \`${expr}\` = **${resVal}**`;
+					} else if (lower === "/poll") {
+						setShowPoll(true);
+						setText("");
+						return;
+					} else if (lower.startsWith("/poll ")) {
+						const parts = trimmed.slice(6).split("|").map((s) => s.trim()).filter(Boolean);
+						if (parts.length < 3) {
+							setError("Usage: /poll Question | Option 1 | Option 2");
+							return;
+						}
+						outgoingText = "";
+						outgoingPoll = { question: parts[0], options: parts.slice(1, 6) };
+					}
+				}
+
 				const body = {
-					text: trimmed,
+					text: outgoingText,
 					...(replyTo ? { replyTo: replyTo.id } : {}),
 					...(readyFiles.length ? { attachments: readyFiles.map((f) => f.fileId) } : {}),
-					...(validPoll ? { poll: { question: pollQuestion.trim(), options: cleanPollOptions } } : {}),
+					...(outgoingPoll ? { poll: outgoingPoll } : {}),
 				};
-				const endpoint = dmUserId
-					? `${BASE}/dms/${dmUserId}/messages`
-					: `${BASE}/channels/${channelId}/messages`;
-				await api("POST", endpoint, body);
+				await api("POST", targetEndpoint, body);
+				startSlowmodeCooldown();
 				setText("");
 				if (roomKey) draftsRef.current[roomKey] = "";
 				const sentIds = new Set(readyFiles.map((f) => f.fileId));
@@ -519,14 +746,38 @@ export default function ChatComposer({
 			textareaRef.current?.focus();
 			return;
 		}
-		if (sending) return;
+		if (sending || isLockedForMe) return;
+		if (cooldownLeft > 0 && !isModOrAdmin) {
+			setError(`Slow mode active — please wait ${cooldownLeft}s.`);
+			return;
+		}
 		setSending(true);
 		setError("");
 		try {
-			const endpoint = dmUserId
-				? `${BASE}/dms/${dmUserId}/messages`
-				: `${BASE}/channels/${channelId}/messages`;
-			await api("POST", endpoint, { text: `:${item.name}:` });
+			await api("POST", targetEndpoint, { text: `:${item.name}:` });
+			startSlowmodeCooldown();
+			setShowEmoji(false);
+			onSent?.();
+		} catch (e) {
+			setError(e.message);
+		} finally {
+			setSending(false);
+		}
+	};
+
+	const sendReactionGif = async (gif) => {
+		if (sending || isLockedForMe) return;
+		if (cooldownLeft > 0 && !isModOrAdmin) {
+			setError(`Slow mode active — please wait ${cooldownLeft}s.`);
+			return;
+		}
+		setSending(true);
+		setError("");
+		try {
+			await api("POST", targetEndpoint, {
+				text: `${gif.emoji} **${gif.title}**`,
+			});
+			startSlowmodeCooldown();
 			setShowEmoji(false);
 			onSent?.();
 		} catch (e) {
@@ -543,12 +794,22 @@ export default function ChatComposer({
 	const filteredCustom = qEmoji
 		? customEmojis.filter((item) => item.name.toLowerCase().includes(qEmoji))
 		: customEmojis;
+	const filteredGifs = REACTION_GIFS.filter((g) => {
+		if (gifCategory !== "all" && g.tag !== gifCategory) return false;
+		if (!qEmoji) return true;
+		return g.title.toLowerCase().includes(qEmoji) || g.tags.includes(qEmoji);
+	});
 
-	if (!canPost) {
+	if (!canPost || isLockedForMe) {
 		return (
 			<div className="c2-composer">
-				<div style={{ padding: "12px 16px", color: "#8e9297", fontSize: "13px", background: "#40444b", borderRadius: "8px" }}>
-					Only admins can post in this channel.
+				<div className="c2-locked-banner">
+					<span>🔒</span>
+					<span>
+						{isLockedForMe
+							? "Channel is locked — only moderators and admins can send messages."
+							: "Only admins can post in this channel."}
+					</span>
 				</div>
 			</div>
 		);
@@ -632,13 +893,14 @@ export default function ChatComposer({
 						</button>
 					</>
 				)}
-				{slowmodeSeconds > 0 && !dmUserId && (
+				{(slowmodeSeconds > 0 || cooldownLeft > 0) && !dmUserId && !groupDmId && (
 					<span
-						className="c2-slowmode-indicator"
+						className={`c2-slowmode-indicator${cooldownLeft > 0 ? " cooling" : ""}`}
 						style={{
 							marginLeft: "auto",
 							fontSize: "11px",
-							color: "#949ba4",
+							color: cooldownLeft > 0 ? "#faa61a" : "#949ba4",
+							fontWeight: cooldownLeft > 0 ? 700 : 400,
 							display: "inline-flex",
 							alignItems: "center",
 							gap: 4,
@@ -646,7 +908,7 @@ export default function ChatComposer({
 						}}
 						title={`Slowmode is active: 1 message every ${slowmodeSeconds}s`}
 					>
-						Slowmode: {slowmodeSeconds}s
+						{cooldownLeft > 0 ? `⏳ Slow mode: wait ${cooldownLeft}s` : `⏱ Slowmode: ${slowmodeSeconds}s`}
 					</span>
 				)}
 			</div>
@@ -784,6 +1046,24 @@ export default function ChatComposer({
 						}
 					}}
 				>
+					{slashOptions.length > 0 && (
+						<div className="c2-mention-popup" role="listbox" aria-label="Slash commands">
+							<div className="c2-mention-popup-hdr">Bot &amp; Slash Commands</div>
+							{slashOptions.map((opt, idx) => (
+								<button
+									key={opt.cmd}
+									type="button"
+									className={`c2-mention-item${idx === slashIndex ? " active" : ""}`}
+									onMouseDown={(e) => { e.preventDefault(); applySlash(opt); }}
+								>
+									<span className="c2-mention-label" style={{ color: "#8ab4f8", fontFamily: "monospace" }}>
+										{opt.usage}
+									</span>
+									<span className="c2-mention-desc">{opt.desc}</span>
+								</button>
+							))}
+						</div>
+					)}
 					{mentionOptions.length > 0 && (
 						<div className="c2-mention-popup" role="listbox" aria-label="Mention suggestions">
 							<div className="c2-mention-popup-hdr">Members, Roles &amp; Mentions</div>
@@ -851,12 +1131,25 @@ export default function ChatComposer({
 									className={`c2-emoji-tab${emojiTab === "custom" ? " active" : ""}`}
 									onClick={() => setEmojiTab("custom")}
 								>
-									Custom &amp; Stickers ({customEmojis.length})
+									Stickers ({customEmojis.length})
+								</button>
+								<button
+									type="button"
+									className={`c2-emoji-tab${emojiTab === "gifs" ? " active" : ""}`}
+									onClick={() => setEmojiTab("gifs")}
+								>
+									Reactions / GIFs
 								</button>
 							</div>
 							<input
 								className="c2-emoji-search"
-								placeholder={emojiTab === "custom" ? "Search custom emojis & stickers…" : "Search emoji (e.g. fire, smile)…"}
+								placeholder={
+									emojiTab === "gifs"
+										? "Search reaction GIFs (e.g. hype, gg, laugh)…"
+										: emojiTab === "custom"
+										? "Search custom emojis & stickers…"
+										: "Search emoji (e.g. fire, smile)…"
+								}
 								value={emojiSearch}
 								onChange={(e) => setEmojiSearch(e.target.value)}
 								autoFocus
@@ -877,6 +1170,39 @@ export default function ChatComposer({
 											{item.e}
 										</button>
 									))}
+								</div>
+							) : emojiTab === "gifs" ? (
+								<div>
+									<div className="c2-gif-cats">
+										{["all", "hype", "laugh", "gg", "love", "shocked", "thinking"].map((cat) => (
+											<button
+												key={cat}
+												type="button"
+												className={`c2-gif-cat-pill${gifCategory === cat ? " active" : ""}`}
+												onClick={() => setGifCategory(cat)}
+											>
+												{cat === "all" ? "All" : cat.toUpperCase()}
+											</button>
+										))}
+									</div>
+									<div className="c2-gif-grid">
+										{filteredGifs.length === 0 && (
+											<div className="c2-emoji-empty">No matching reactions found.</div>
+										)}
+										{filteredGifs.map((gif) => (
+											<button
+												key={gif.id}
+												type="button"
+												className={`c2-gif-card anim-${gif.anim}`}
+												style={{ background: gif.bg }}
+												onClick={() => sendReactionGif(gif)}
+												title={`Send ${gif.title}`}
+											>
+												<span className="c2-gif-card-emoji">{gif.emoji}</span>
+												<span className="c2-gif-card-title">{gif.title}</span>
+											</button>
+										))}
+									</div>
 								</div>
 							) : (
 								<div className="c2-custom-emoji-grid">
@@ -932,8 +1258,8 @@ export default function ChatComposer({
 					<button
 						className="c2-composer-send"
 						onClick={handleSend}
-						disabled={sending || anyUploading || (!text.trim() && pendingFiles.filter((p) => !p.uploading && !p.error && p.fileId).length === 0 && !validPoll)}
-						title={anyUploading ? "Uploading…" : "Send (Enter)"}
+						disabled={sending || anyUploading || (!editingMsg && cooldownLeft > 0 && !isModOrAdmin) || (!text.trim() && pendingFiles.filter((p) => !p.uploading && !p.error && p.fileId).length === 0 && !validPoll)}
+						title={cooldownLeft > 0 && !isModOrAdmin ? `Slow mode: ${cooldownLeft}s` : anyUploading ? "Uploading…" : "Send (Enter)"}
 					>
 						<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
 							<path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>

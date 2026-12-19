@@ -1,0 +1,638 @@
+/* MathLabOS Voice Channels & Live Hangouts UI */
+
+/* --- Spotlight Screen Share Stage --- */
+.c2-voice-stage-spotlight {
+	background: #111214;
+	border-bottom: 1px solid #1f2023;
+	padding: 12px 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.c2-voice-spotlight-main {
+	position: relative;
+	background: #090a0c;
+	border: 1px solid #2b2d31;
+	border-radius: 10px;
+	overflow: hidden;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	max-height: 440px;
+	min-height: 220px;
+}
+
+.c2-voice-spotlight-main:fullscreen {
+	max-height: 100vh;
+	border-radius: 0;
+	border: none;
+	background: #000;
+}
+
+.c2-voice-spotlight-main .c2-voice-screen-video {
+	width: 100%;
+	height: 100%;
+	max-height: 440px;
+	object-fit: contain;
+	background: #000;
+	display: block;
+}
+
+.c2-voice-spotlight-main:fullscreen .c2-voice-screen-video {
+	max-height: 100vh;
+}
+
+.c2-voice-spotlight-overlay {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	padding: 10px 14px;
+	background: linear-gradient(transparent, rgba(0, 0, 0, 0.82));
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	color: #f2f3f5;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.c2-voice-spotlight-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	background: rgba(35, 36, 40, 0.85);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	padding: 4px 10px;
+	border-radius: 999px;
+	font-size: 12px;
+}
+
+.c2-voice-spotlight-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #23a55a;
+	box-shadow: 0 0 6px #23a55a;
+}
+
+.c2-voice-spotlight-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.c2-voice-stage-btn {
+	background: rgba(43, 45, 49, 0.9);
+	color: #f2f3f5;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	border-radius: 6px;
+	padding: 5px 10px;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	transition: background 0.15s, border-color 0.15s;
+}
+
+.c2-voice-stage-btn:hover {
+	background: #3f4147;
+	border-color: rgba(255, 255, 255, 0.28);
+}
+
+.c2-voice-stage-btn.danger {
+	background: rgba(218, 55, 60, 0.9);
+	border-color: transparent;
+}
+
+.c2-voice-stage-btn.danger:hover {
+	background: #da373c;
+}
+
+.c2-voice-spotlight-thumbs {
+	display: flex;
+	gap: 8px;
+	overflow-x: auto;
+	padding-bottom: 2px;
+}
+
+.c2-voice-thumb-btn {
+	position: relative;
+	width: 150px;
+	height: 86px;
+	flex: 0 0 auto;
+	border-radius: 8px;
+	overflow: hidden;
+	border: 2px solid #2b2d31;
+	background: #090a0c;
+	padding: 0;
+	cursor: pointer;
+	transition: border-color 0.15s, transform 0.15s;
+}
+
+.c2-voice-thumb-btn:hover {
+	border-color: #5865f2;
+	transform: translateY(-1px);
+}
+
+.c2-voice-thumb-btn.active {
+	border-color: #23a55a;
+}
+
+.c2-voice-thumb-btn .c2-voice-screen-video {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.c2-voice-thumb-label {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	padding: 3px 6px;
+	background: rgba(0, 0, 0, 0.72);
+	color: #f2f3f5;
+	font-size: 11px;
+	text-align: left;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* --- Hangout Dock & Toolbar --- */
+.c2-hangout-dock {
+	background: #1e1f22;
+	border-bottom: 1px solid #18191c;
+	display: flex;
+	flex-direction: column;
+}
+
+.c2-hangout-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 14px;
+	background: #232428;
+	border-bottom: 1px solid #1a1b1e;
+	flex-wrap: wrap;
+}
+
+.c2-hangout-room-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #dbdee1;
+}
+
+.c2-hangout-room-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #23a55a;
+}
+
+.c2-hangout-tools {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.c2-hangout-pill-btn {
+	background: #2b2d31;
+	color: #b5bac1;
+	border: 1px solid #35373c;
+	border-radius: 6px;
+	padding: 4px 10px;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.c2-hangout-pill-btn:hover {
+	background: #35373c;
+	color: #f2f3f5;
+}
+
+.c2-hangout-pill-btn.active {
+	background: #5865f2;
+	color: #fff;
+	border-color: #5865f2;
+}
+
+.c2-hangout-pill-btn.active-green {
+	background: #23a55a;
+	color: #fff;
+	border-color: #23a55a;
+}
+
+/* --- Hangout Panels (Watch Together, Lo-Fi Bot, Soundboard) --- */
+.c2-hangout-panel {
+	padding: 12px 16px;
+	background: #1a1b1e;
+	border-bottom: 1px solid #2b2d31;
+	color: #dbdee1;
+}
+
+.c2-hangout-panel-hdr {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin-bottom: 10px;
+}
+
+.c2-hangout-panel-title {
+	font-size: 13px;
+	font-weight: 700;
+	color: #f2f3f5;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.c2-hangout-close-btn {
+	background: none;
+	border: none;
+	color: #949ba4;
+	cursor: pointer;
+	padding: 4px;
+	border-radius: 4px;
+	display: inline-flex;
+	align-items: center;
+}
+
+.c2-hangout-close-btn:hover {
+	color: #f2f3f5;
+	background: #2b2d31;
+}
+
+/* Watch Together */
+.c2-wt-layout {
+	display: grid;
+	grid-template-columns: minmax(260px, 1.6fr) minmax(220px, 1fr);
+	gap: 12px;
+}
+
+@media (max-width: 820px) {
+	.c2-wt-layout {
+		grid-template-columns: 1fr;
+	}
+}
+
+.c2-wt-player-box {
+	background: #0b0c0e;
+	border: 1px solid #2b2d31;
+	border-radius: 8px;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+.c2-wt-video-wrap {
+	position: relative;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	max-height: 290px;
+	background: #000;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.c2-wt-video-wrap iframe,
+.c2-wt-video-wrap video {
+	width: 100%;
+	height: 100%;
+	border: 0;
+	display: block;
+}
+
+.c2-wt-empty {
+	color: #949ba4;
+	font-size: 13px;
+	text-align: center;
+	padding: 24px;
+}
+
+.c2-wt-controls {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	background: #141518;
+	border-top: 1px solid #26272b;
+	flex-wrap: wrap;
+}
+
+.c2-wt-seek {
+	flex: 1 1 120px;
+	accent-color: #5865f2;
+	cursor: pointer;
+}
+
+.c2-wt-time {
+	font-size: 11px;
+	color: #949ba4;
+	font-variant-numeric: tabular-nums;
+}
+
+.c2-wt-sidebar {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.c2-wt-url-form {
+	display: flex;
+	gap: 6px;
+}
+
+.c2-wt-url-form input {
+	flex: 1;
+	min-width: 0;
+	background: #111214;
+	border: 1px solid #2b2d31;
+	border-radius: 6px;
+	color: #f2f3f5;
+	padding: 6px 9px;
+	font-size: 12px;
+}
+
+.c2-wt-queue {
+	background: #111214;
+	border: 1px solid #2b2d31;
+	border-radius: 8px;
+	max-height: 220px;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+}
+
+.c2-wt-queue-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 6px 8px;
+	border-bottom: 1px solid #1e1f22;
+	font-size: 12px;
+}
+
+.c2-wt-queue-item:last-child {
+	border-bottom: none;
+}
+
+.c2-wt-queue-item.playing {
+	background: rgba(88, 101, 242, 0.16);
+	color: #fff;
+}
+
+.c2-wt-queue-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+/* Lo-Fi Radio Bot */
+.c2-lofi-grid {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.c2-lofi-presets {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	flex: 1;
+}
+
+.c2-lofi-preset-card {
+	background: #232428;
+	border: 1px solid #35373c;
+	border-radius: 8px;
+	padding: 8px 12px;
+	color: #dbdee1;
+	cursor: pointer;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 140px;
+	text-align: left;
+	transition: border-color 0.15s, background 0.15s;
+}
+
+.c2-lofi-preset-card:hover {
+	border-color: #5865f2;
+	background: #2b2d31;
+}
+
+.c2-lofi-preset-card.active {
+	border-color: #23a55a;
+	background: rgba(35, 165, 90, 0.15);
+	color: #fff;
+}
+
+.c2-lofi-preset-name {
+	font-size: 12px;
+	font-weight: 700;
+}
+
+.c2-lofi-preset-sub {
+	font-size: 11px;
+	color: #949ba4;
+}
+
+.c2-lofi-controls {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.c2-lofi-vol {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: #b5bac1;
+}
+
+.c2-lofi-vol input[type="range"] {
+	width: 90px;
+	accent-color: #23a55a;
+}
+
+.c2-lofi-bars {
+	display: inline-flex;
+	align-items: flex-end;
+	gap: 2px;
+	height: 14px;
+}
+
+.c2-lofi-bars span {
+	width: 3px;
+	background: #23a55a;
+	border-radius: 2px;
+	animation: c2-lofi-bounce 0.9s infinite ease-in-out;
+}
+
+.c2-lofi-bars span:nth-child(2) { animation-delay: 0.2s; }
+.c2-lofi-bars span:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes c2-lofi-bounce {
+	0%, 100% { height: 4px; }
+	50% { height: 14px; }
+}
+
+/* Soundboard */
+.c2-sb-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+	gap: 8px;
+}
+
+.c2-sb-btn {
+	background: #232428;
+	border: 1px solid #35373c;
+	border-radius: 8px;
+	padding: 8px 10px;
+	color: #f2f3f5;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	transition: transform 0.1s, background 0.15s, border-color 0.15s;
+}
+
+.c2-sb-btn:hover:not(:disabled) {
+	background: #35373c;
+	border-color: #5865f2;
+	transform: translateY(-1px);
+}
+
+.c2-sb-btn:active:not(:disabled) {
+	transform: scale(0.97);
+}
+
+.c2-sb-btn:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.c2-sb-toast {
+	font-size: 11px;
+	color: #23a55a;
+	font-weight: 600;
+}
+
+/* Live Subtitles / Captions Strip */
+.c2-captions-strip {
+	background: rgba(15, 16, 18, 0.94);
+	border-top: 1px solid #2b2d31;
+	padding: 8px 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-height: 92px;
+	overflow-y: auto;
+}
+
+.c2-captions-hdr {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	font-size: 11px;
+	color: #949ba4;
+}
+
+.c2-caption-line {
+	font-size: 13px;
+	line-height: 1.35;
+	color: #f2f3f5;
+}
+
+.c2-caption-line.interim {
+	color: #b5bac1;
+	font-style: italic;
+}
+
+.c2-caption-speaker {
+	font-weight: 700;
+	margin-right: 6px;
+}
+
+.c2-captions-unsupported {
+	font-size: 12px;
+	color: #f0b232;
+	background: rgba(240, 178, 50, 0.1);
+	border: 1px solid rgba(240, 178, 50, 0.3);
+	border-radius: 6px;
+	padding: 5px 10px;
+}
+
+/* VoiceConnectedBar extra controls */
+.c2-voice-bar-extras {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px solid rgba(255, 255, 255, 0.06);
+	justify-content: space-between;
+}
+
+.c2-voice-extra-btn {
+	flex: 1;
+	background: #2b2d31;
+	border: 1px solid transparent;
+	border-radius: 5px;
+	color: #b5bac1;
+	font-size: 11px;
+	font-weight: 600;
+	padding: 4px 5px;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	transition: background 0.15s, color 0.15s;
+}
+
+.c2-voice-extra-btn:hover {
+	background: #35373c;
+	color: #f2f3f5;
+}
+
+.c2-voice-extra-btn.active {
+	background: rgba(88, 101, 242, 0.25);
+	border-color: #5865f2;
+	color: #fff;
+}
+
+.c2-voice-extra-btn.active-green {
+	background: rgba(35, 165, 90, 0.25);
+	border-color: #23a55a;
+	color: #fff;
+}

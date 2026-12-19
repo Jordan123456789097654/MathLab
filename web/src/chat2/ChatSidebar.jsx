@@ -34,10 +34,14 @@ export default function ChatSidebar({
 	onlineUsers,
 	activeChannelId,
 	activeDmUserId,
+	activeGroupDmId,
 	isAdmin = false,
+	isModerator = false,
 	onSelectChannel,
 	onSelectDm,
 	onCreateChannel,
+	onOpenChannelSettings,
+	onOpenNewGroupDm,
 	onOpenProfile,
 	onOpenFriends,
 	onChangeStatusPreset,
@@ -78,10 +82,24 @@ export default function ChatSidebar({
 		return () => document.removeEventListener("mousedown", onDocClick);
 	}, [showStatusMenu]);
 
-	// Merge active DM threads and friends so newly-added friends with 0 messages appear immediately
+	// Merge active DM threads, Group DMs, and friends so newly-added friends with 0 messages appear immediately
 	const mergedDms = useMemo(() => {
 		const byUserId = new Map();
+		const groups = [];
 		for (const dm of dms || []) {
+			if (dm.isGroup || dm.type === "group" || Array.isArray(dm.members)) {
+				groups.push({
+					id: dm.id,
+					isGroup: true,
+					name: dm.name || dm.title || "Group DM",
+					members: dm.members || [],
+					lastMessageAt: dm.lastMessageAt || dm.createdAt || 0,
+					lastMessageText: dm.lastMessage?.text || "",
+					unread: dm.unread,
+					unreadCount: dm.unreadCount,
+				});
+				continue;
+			}
 			if (!dm.with?.id) continue;
 			byUserId.set(dm.with.id, {
 				id: dm.id,
@@ -108,16 +126,17 @@ export default function ChatSidebar({
 				cur.with = { ...f, ...cur.with };
 			}
 		}
-		const list = [...byUserId.values()];
+		const list = [...groups, ...byUserId.values()];
 		list.sort((a, b) => {
 			if (b.lastMessageAt !== a.lastMessageAt) return b.lastMessageAt - a.lastMessageAt;
-			const nameA = (a.with?.displayName || a.with?.name || "").toLowerCase();
-			const nameB = (b.with?.displayName || b.with?.name || "").toLowerCase();
+			const nameA = (a.isGroup ? a.name : (a.with?.displayName || a.with?.name || "")).toLowerCase();
+			const nameB = (b.isGroup ? b.name : (b.with?.displayName || b.with?.name || "")).toLowerCase();
 			return nameA.localeCompare(nameB);
 		});
 		const q = dmFilter.trim().toLowerCase();
 		if (!q) return list;
 		return list.filter((item) => {
+			if (item.isGroup) return (item.name || "").toLowerCase().includes(q);
 			const dn = (item.with?.displayName || "").toLowerCase();
 			const un = (item.with?.name || "").toLowerCase();
 			return dn.includes(q) || un.includes(q);
@@ -154,13 +173,25 @@ export default function ChatSidebar({
 						{/* Direct Messages section */}
 						<div className="c2-section-label">
 							<span>Direct Messages</span>
-							<button
-								style={{ background: "none", border: "none", cursor: "pointer", color: "#949ba4", padding: "2px 4px", fontSize: 16, lineHeight: 1 }}
-								onClick={onOpenFriends}
-								title="Add Friend / Start DM"
-							>
-								+
-							</button>
+							<div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+								{onOpenNewGroupDm && (
+									<button
+										type="button"
+										style={{ background: "none", border: "none", cursor: "pointer", color: "#949ba4", padding: "2px 4px", fontSize: 11, fontWeight: 600 }}
+										onClick={onOpenNewGroupDm}
+										title="New Group DM"
+									>
+										+ Group
+									</button>
+								)}
+								<button
+									style={{ background: "none", border: "none", cursor: "pointer", color: "#949ba4", padding: "2px 4px", fontSize: 16, lineHeight: 1 }}
+									onClick={onOpenFriends}
+									title="Add Friend / Start DM"
+								>
+									+
+								</button>
+							</div>
 						</div>
 
 						{mergedDms.length === 0 && (
@@ -170,6 +201,29 @@ export default function ChatSidebar({
 						)}
 
 						{mergedDms.map((dm) => {
+							if (dm.isGroup) {
+								const isActive = dm.id === activeGroupDmId;
+								const unread = typeof dm.unreadCount === "number" ? dm.unreadCount : (dm.unread ? 1 : 0);
+								const subText = dm.lastMessageText || `${dm.members?.length || 2} members`;
+								return (
+									<div
+										key={`grp-${dm.id}`}
+										className={`c2-dm-item${isActive ? " active" : ""}${unread > 0 ? " unread" : ""}`}
+										onClick={() => onSelectDm(dm)}
+									>
+										<div className="c2-dm-avatar-wrap">
+											<div className="c2-dm-avatar" style={{ background: "#5865f228", color: "#c9cdfb", fontSize: 15 }}>
+												👥
+											</div>
+										</div>
+										<div style={{ flex: 1, minWidth: 0 }}>
+											<div className="c2-dm-name">{dm.name}</div>
+											<div className="c2-dm-sub">{subText}</div>
+										</div>
+										{unread > 0 && <span className="c2-unread-badge">{unread}</span>}
+									</div>
+								);
+							}
 							const user = dm.with;
 							const isOnline = onlineUsers?.has(user?.id) || user?.online;
 							const tracked = unreadDms && Object.prototype.hasOwnProperty.call(unreadDms, user?.id) ? unreadDms[user?.id] : null;
@@ -235,6 +289,7 @@ export default function ChatSidebar({
 							const unread = unreadChannels?.[ch.id] || 0;
 							const mentions = mentionChannels?.[ch.id] || 0;
 							const isActive = ch.id === activeChannelId;
+							const slowSec = ch.slowModeSeconds ?? ch.slowmodeSeconds ?? ch.slowmode ?? 0;
 							return (
 								<div
 									key={ch.id}
@@ -242,8 +297,28 @@ export default function ChatSidebar({
 									onClick={() => onSelectChannel(ch)}
 								>
 									{unread > 0 && !isActive && <span className="c2-channel-unread-dot" />}
-									<span style={{ color: "#80848e", fontSize: 17, fontWeight: 500, lineHeight: 1 }}>#</span>
+									<span style={{ color: "#80848e", fontSize: 17, fontWeight: 500, lineHeight: 1 }}>
+										{ch.locked ? "🔒" : "#"}
+									</span>
 									<span className="c2-channel-name">{ch.name}</span>
+									{slowSec > 0 && (
+										<span className="c2-channel-slow-tag" title={`Slow mode: ${slowSec}s`}>
+											⏱{slowSec}s
+										</span>
+									)}
+									{isModerator && onOpenChannelSettings && (
+										<button
+											type="button"
+											className="c2-channel-gear-btn"
+											title="Channel Settings"
+											onClick={(e) => {
+												e.stopPropagation();
+												onOpenChannelSettings(ch, e);
+											}}
+										>
+											⚙
+										</button>
+									)}
 									{mentions > 0 && <span className="c2-mention-badge">{mentions}</span>}
 									{unread > 0 && mentions === 0 && <span className="c2-unread-badge">{unread}</span>}
 								</div>

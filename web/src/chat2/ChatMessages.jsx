@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { api } from "../lib/api.js";
 import { Icon } from "../components/Icons.jsx";
+import { getFlairMeta } from "./ChatProfile.jsx";
 
 const BASE = "/api/v2/chat";
 
@@ -214,6 +215,20 @@ function VoiceAttachment({ file }) {
 	const [error, setError] = useState("");
 	const audioRef = useRef(null);
 
+	// Deterministic 24-bar waveform heights based on file id
+	const bars = useRef(null);
+	if (!bars.current) {
+		const seedStr = String(file.id || file.name || "voice");
+		let h = 2166136261;
+		for (let i = 0; i < seedStr.length; i++) {
+			h = ((h ^ seedStr.charCodeAt(i)) * 16777619) >>> 0;
+		}
+		bars.current = Array.from({ length: 24 }, (_, idx) => {
+			h = (h * 1664525 + 1013904223 + idx) >>> 0;
+			return 25 + (h % 70);
+		});
+	}
+
 	function formatDur(secs) {
 		if (!secs || !Number.isFinite(secs)) return "0:00";
 		const m = Math.floor(secs / 60);
@@ -228,6 +243,15 @@ function VoiceAttachment({ file }) {
 		else {
 			a.play().catch((e) => setError("Playback failed: " + e.message));
 		}
+	}
+
+	function seek(e) {
+		const a = audioRef.current;
+		if (!a || !Number.isFinite(a.duration) || a.duration <= 0) return;
+		const rect = e.currentTarget.getBoundingClientRect();
+		const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+		a.currentTime = ratio * a.duration;
+		setProgress(ratio);
 	}
 
 	return (
@@ -255,8 +279,17 @@ function VoiceAttachment({ file }) {
 					: <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
 				}
 			</button>
-			<div className="c2-attach-voice-waveform">
-				<div className="c2-attach-voice-waveform-fill" style={{ width: `${progress * 100}%` }} />
+			<div className="c2-attach-voice-bars" onClick={seek} title="Click to seek">
+				{bars.current.map((pct, idx) => {
+					const active = (idx + 1) / bars.current.length <= progress;
+					return (
+						<span
+							key={idx}
+							className={`c2-attach-voice-bar${active ? " active" : ""}`}
+							style={{ height: `${pct}%` }}
+						/>
+					);
+				})}
 			</div>
 			<span className="c2-attach-voice-time">{formatDur(duration)}</span>
 			{error && <span className="c2-attach-voice-error">{error}</span>}
@@ -265,8 +298,10 @@ function VoiceAttachment({ file }) {
 }
 
 function Attachment({ file, onPreviewImage }) {
-	const { kind, name, id } = file;
-	if (kind === "voice") return <VoiceAttachment file={file} />;
+	const { kind, name, id, mimeType } = file;
+	if (kind === "voice" || kind === "audio" || mimeType?.startsWith("audio/") || /\.(webm|ogg|mp3|wav|m4a)$/i.test(name || "")) {
+		return <VoiceAttachment file={file} />;
+	}
 	if (kind === "image") {
 		return (
 			<img
@@ -389,6 +424,10 @@ function Message({
 	onReaction,
 	onVote,
 	onOpenThread,
+	onToggleFollowThread,
+	isThreadFollowed = false,
+	onQuote,
+	onForward,
 	onOpenProfilePopover,
 	onPreviewImage,
 }) {
@@ -451,6 +490,7 @@ function Message({
 	const topAuthorRole = authorCustomRoles[0];
 	const authorRoleIcon = topAuthorRole?.icon || authorCustomRoles.find((r) => r.icon)?.icon || "";
 	const authorDisplayColor = topAuthorRole?.color || authorColor;
+	const authorFlair = getFlairMeta(msg.author);
 	const initials = (msg.author?.displayName || msg.author?.name || "?")[0]?.toUpperCase() || "?";
 	const replyAuthorLabel = typeof msg.replyTo?.author === "string"
 		? msg.replyTo.author
@@ -467,7 +507,7 @@ function Message({
 			<div className={`c2-message${isFirst ? " c2-message-first" : ""}${isMentioned ? " c2-message-mentioned" : ""}`} id={`msg-${msg.id}`}>
 				{isFirst && (
 					<div
-						className="c2-msg-avatar"
+						className={`c2-msg-avatar ${authorFlair.frameClass}`}
 						title={msg.author?.displayName || msg.author?.name}
 						onClick={(e) => onOpenProfilePopover?.(msg.author, e)}
 					>
@@ -484,12 +524,24 @@ function Message({
 				{isFirst && (
 					<div className="c2-msg-header">
 						<span
-							className="c2-msg-author c2-msg-author-clickable"
-							style={{ color: authorDisplayColor }}
+							className={`c2-msg-author c2-msg-author-clickable ${authorFlair.nameplateClass}`}
+							style={!authorFlair.nameplateClass ? { color: authorDisplayColor } : undefined}
 							onClick={(e) => onOpenProfilePopover?.(msg.author, e)}
 						>
 							{msg.author?.displayName || msg.author?.name || "Unknown"}
 						</span>
+						{authorFlair.badge && (
+							<span
+								className="c2-flair-badge-pill"
+								title={authorFlair.badge.name}
+								style={{
+									background: `${authorFlair.badge.color || "#5865f2"}22`,
+									color: authorFlair.badge.color || "#dbdee1",
+								}}
+							>
+								{authorFlair.badge.icon} {authorFlair.badge.name}
+							</span>
+						)}
 						{authorRoleIcon && (
 							/^(https?:\/\/|\/api\/|data:image\/)/i.test(authorRoleIcon)
 								? <img src={authorRoleIcon} alt="" style={{ width: 15, height: 15, borderRadius: 3, objectFit: "cover" }} />
@@ -556,16 +608,28 @@ function Message({
 				)}
 
 				{Boolean(msg.channelId) && msg.threadCount > 0 && (
-					<button
-						type="button"
-						className="c2-thread-pill"
-						onClick={() => onOpenThread?.(msg)}
-					>
-						<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-							<path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
-						</svg>
-						<span>{msg.threadCount} {msg.threadCount === 1 ? "reply" : "replies"}</span>
-					</button>
+					<div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+						<button
+							type="button"
+							className="c2-thread-pill"
+							onClick={() => onOpenThread?.(msg)}
+						>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+								<path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
+							</svg>
+							<span>{msg.threadCount} {msg.threadCount === 1 ? "reply" : "replies"}</span>
+						</button>
+						{onToggleFollowThread && (
+							<button
+								type="button"
+								className={`c2-thread-follow-btn${isThreadFollowed ? " following" : ""}`}
+								onClick={() => onToggleFollowThread(msg)}
+								title={isThreadFollowed ? "Unfollow thread" : "Follow thread"}
+							>
+								{isThreadFollowed ? "✓ Following" : "🔔 Follow"}
+							</button>
+						)}
+					</div>
 				)}
 
 				<ReactionBar
@@ -592,11 +656,30 @@ function Message({
 							<path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/>
 						</svg>
 					</button>
+					{onQuote && (
+						<button className="c2-msg-action-btn" title="Quote Reply" onClick={() => onQuote(msg)}>
+							❝
+						</button>
+					)}
+					{onForward && (
+						<button className="c2-msg-action-btn" title="Forward Message" onClick={() => onForward(msg)}>
+							↪
+						</button>
+					)}
 					{Boolean(msg.channelId) && (
 						<button className="c2-msg-action-btn" title="Thread" onClick={() => onOpenThread?.(msg)}>
 							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
 								<path d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/>
 							</svg>
+						</button>
+					)}
+					{Boolean(msg.channelId) && onToggleFollowThread && (
+						<button
+							className={`c2-msg-action-btn${isThreadFollowed ? " active" : ""}`}
+							title={isThreadFollowed ? "Unfollow Thread" : "Follow Thread"}
+							onClick={() => onToggleFollowThread(msg)}
+						>
+							{isThreadFollowed ? "🔖" : "🔔"}
 						</button>
 					)}
 					{canEdit && (
@@ -632,15 +715,22 @@ function Message({
 export default function ChatMessages({
 	channelId,
 	dmUserId,
+	groupDmId,
 	myId,
 	myRole,
 	me,
 	roles = [],
 	wsEvents,
 	highlightMessageId,
+	followedThreadIds,
+	readReceiptsEnabled = true,
+	readReceiptNames = [],
 	onReply,
 	onEdit,
 	onOpenThread,
+	onToggleFollowThread,
+	onQuote,
+	onForward,
 	onOpenProfilePopover,
 	onPreviewImage,
 }) {
@@ -655,7 +745,9 @@ export default function ChatMessages({
 	const prependingRef = useRef(false);
 	const roomKeyRef = useRef("");
 
-	const endpoint = dmUserId
+	const endpoint = groupDmId
+		? `${BASE}/dms/${groupDmId}/messages`
+		: dmUserId
 		? `${BASE}/dms/${dmUserId}/messages`
 		: `${BASE}/channels/${channelId}/messages`;
 
@@ -695,9 +787,9 @@ export default function ChatMessages({
 	}, [endpoint]);
 
 	useEffect(() => {
-		if (!channelId && !dmUserId) return;
+		if (!channelId && !dmUserId && !groupDmId) return;
 		let cancelled = false;
-		const key = `${channelId || ""}:${dmUserId || ""}`;
+		const key = `${channelId || ""}:${dmUserId || ""}:${groupDmId || ""}`;
 		roomKeyRef.current = key;
 		setMessages([]);
 		setHasMore(true);
@@ -714,12 +806,13 @@ export default function ChatMessages({
 			});
 		});
 
-		if (dmUserId) {
-			api("POST", `${BASE}/dms/${dmUserId}/read`).catch(() => {});
+		const readTarget = groupDmId || dmUserId;
+		if (readTarget && readReceiptsEnabled) {
+			api("POST", `${BASE}/dms/${readTarget}/read`).catch(() => {});
 		}
 
 		return () => { cancelled = true; };
-	}, [channelId, dmUserId, load]);
+	}, [channelId, dmUserId, groupDmId, readReceiptsEnabled, load]);
 
 	useEffect(() => {
 		if (!highlightMessageId || !messages.length) return;
@@ -760,7 +853,8 @@ export default function ChatMessages({
 			const { type } = event;
 			const isHere = (m) =>
 				m && ((channelId && m.channelId === channelId) ||
-				(dmId && m.dmId === dmId));
+				(dmId && m.dmId === dmId) ||
+				(groupDmId && (m.dmId === groupDmId || m.groupId === groupDmId)));
 
 			if (type === "message" && isHere(event.message)) {
 				if (event.message.threadParentId) {
@@ -949,10 +1043,24 @@ export default function ChatMessages({
 					onReaction={handleReaction}
 					onVote={handleVote}
 					onOpenThread={onOpenThread}
+					onToggleFollowThread={onToggleFollowThread}
+					isThreadFollowed={Boolean(followedThreadIds?.has?.(msg.id))}
+					onQuote={onQuote}
+					onForward={onForward}
 					onOpenProfilePopover={onOpenProfilePopover}
 					onPreviewImage={setLightboxFile}
 				/>
 			))}
+			{(dmUserId || groupDmId) && readReceiptsEnabled && readReceiptNames?.length > 0 && messages.length > 0 && (
+				<div className="c2-read-receipt-row">
+					<span className="c2-read-receipt-check">✓✓</span>
+					<span>
+						{groupDmId
+							? `Seen by ${readReceiptNames.join(", ")}`
+							: `Seen${readReceiptNames[0] ? ` by ${readReceiptNames[0]}` : ""}`}
+					</span>
+				</div>
+			)}
 			{lightboxFile && (
 				<div
 					onClick={() => setLightboxFile(null)}

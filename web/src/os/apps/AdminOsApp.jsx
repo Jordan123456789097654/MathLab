@@ -25,6 +25,7 @@ const TABS = [
 	"Access Log",
 	"Blocked sites",
 	"Built-in pages",
+	"Bell Schedule",
 ];
 
 function isUserV2(u) {
@@ -139,6 +140,16 @@ function MigrationSecurityTab() {
 	const [targetUser, setTargetUser] = useState("");
 	const [broadcastMsg, setBroadcastMsg] = useState("");
 	const [broadcastBusy, setBroadcastBusy] = useState(false);
+
+	const [alertTargetUser, setAlertTargetUser] = useState("");
+	const [alertTitle, setAlertTitle] = useState("");
+	const [alertMessage, setAlertMessage] = useState("");
+	const [alertMode, setAlertMode] = useState("toast");
+	const [alertBusy, setAlertBusy] = useState(false);
+
+	const [kickUser, setKickUser] = useState("");
+	const [kickReason, setKickReason] = useState("");
+	const [kickBusy, setKickBusy] = useState(false);
 
 	const [keepPinned, setKeepPinned] = useState(true);
 	const [purgeBusy, setPurgeBusy] = useState("");
@@ -387,6 +398,42 @@ function MigrationSecurityTab() {
 		}
 	}
 
+	async function handleLiveAlert(e) {
+		e.preventDefault();
+		const title = alertTitle.trim();
+		const message = alertMessage.trim();
+		if (!title || !message) { setErr("Enter both a title and message for the live alert."); return; }
+		setErr(""); setNotice(""); setAlertBusy(true);
+		try {
+			const targetUserId = alertTargetUser.trim() || undefined;
+			const res = await api("POST", "/api/admin/live-alert", { targetUserId, title, message, mode: alertMode });
+			setAlertTitle("");
+			setAlertMessage("");
+			setNotice(`Live ${alertMode} alert sent (${res.delivered ?? 0} socket(s) notified).`);
+		} catch (e) {
+			setErr(e.message || "Failed to send live alert.");
+		} finally {
+			setAlertBusy(false);
+		}
+	}
+
+	async function handleKickSession(e) {
+		e.preventDefault();
+		const userId = kickUser.trim();
+		if (!userId) { setErr("Enter a username to kick."); return; }
+		setErr(""); setNotice(""); setKickBusy(true);
+		try {
+			const res = await api("POST", "/api/admin/kick-session", { userId, reason: kickReason.trim() || undefined });
+			setKickUser("");
+			setKickReason("");
+			setNotice(`Kicked ${userId} (${res.revokedCount ?? 0} session(s) revoked).`);
+		} catch (e) {
+			setErr(e.message || "Failed to kick session.");
+		} finally {
+			setKickBusy(false);
+		}
+	}
+
 	async function handleBroadcast(e) {
 		e.preventDefault();
 		const msg = broadcastMsg.trim();
@@ -524,6 +571,92 @@ function MigrationSecurityTab() {
 					<div>
 						<button type="submit" className="os-adminOs-btn os-adminOs-btn-primary" disabled={broadcastBusy}>
 							{broadcastBusy ? "Sending…" : "Send Broadcast"}
+						</button>
+					</div>
+				</form>
+			</section>
+
+			<section className="os-adminOs-card">
+				<h3 className="os-adminOs-card-title">Live Alert Composer</h3>
+				<p className="os-adminOs-card-desc">Push a real-time toast or fullscreen alert over WebSocket to one user or all connected users.</p>
+				<form onSubmit={handleLiveAlert} className="os-adminOs-form-grid">
+					<label className="os-adminOs-field">
+						<span>Target username (blank = all)</span>
+						<input
+							className="os-adminOs-input"
+							type="text"
+							placeholder="All users"
+							value={alertTargetUser}
+							onChange={(e) => setAlertTargetUser(e.target.value)}
+							maxLength={80}
+						/>
+					</label>
+					<label className="os-adminOs-field">
+						<span>Display Mode</span>
+						<select className="os-adminOs-input" value={alertMode} onChange={(e) => setAlertMode(e.target.value)}>
+							<option value="toast">Toast Notification</option>
+							<option value="fullscreen">Fullscreen Overlay</option>
+						</select>
+					</label>
+					<label className="os-adminOs-field os-adminOs-field-wide">
+						<span>Alert Title</span>
+						<input
+							className="os-adminOs-input"
+							type="text"
+							placeholder="Important Notice"
+							value={alertTitle}
+							onChange={(e) => setAlertTitle(e.target.value)}
+							maxLength={120}
+						/>
+					</label>
+					<label className="os-adminOs-field os-adminOs-field-wide">
+						<span>Alert Message</span>
+						<textarea
+							className="os-adminOs-textarea"
+							rows={2}
+							maxLength={1000}
+							placeholder="Message shown to user(s)…"
+							value={alertMessage}
+							onChange={(e) => setAlertMessage(e.target.value)}
+						/>
+					</label>
+					<div>
+						<button type="submit" className="os-adminOs-btn os-adminOs-btn-primary" disabled={alertBusy}>
+							{alertBusy ? "Sending…" : "Send Live Alert"}
+						</button>
+					</div>
+				</form>
+			</section>
+
+			<section className="os-adminOs-card">
+				<h3 className="os-adminOs-card-title">Kick Active Session</h3>
+				<p className="os-adminOs-card-desc">Immediately revoke all active sessions for a user and disconnect their live sockets.</p>
+				<form onSubmit={handleKickSession} className="os-adminOs-form-grid">
+					<label className="os-adminOs-field">
+						<span>Username</span>
+						<input
+							className="os-adminOs-input"
+							type="text"
+							placeholder="e.g. alex"
+							value={kickUser}
+							onChange={(e) => setKickUser(e.target.value)}
+							maxLength={80}
+						/>
+					</label>
+					<label className="os-adminOs-field">
+						<span>Reason (optional)</span>
+						<input
+							className="os-adminOs-input"
+							type="text"
+							placeholder="Session ended by administrator"
+							value={kickReason}
+							onChange={(e) => setKickReason(e.target.value)}
+							maxLength={300}
+						/>
+					</label>
+					<div>
+						<button type="submit" className="os-adminOs-btn os-adminOs-btn-danger" disabled={kickBusy}>
+							{kickBusy ? "Kicking…" : "Kick Session"}
 						</button>
 					</div>
 				</form>
@@ -1523,6 +1656,138 @@ function AccessLogTab() {
 
 // ── Root component ────────────────────────────────────────────────────────────
 
+function BellScheduleTab() {
+	const [enabled, setEnabled] = useState(true);
+	const [name, setName] = useState("Standard Schedule");
+	const [periods, setPeriods] = useState([]);
+	const [loading, setLoading] = useState(true);
+	const [saving, setSaving] = useState(false);
+	const [err, setErr] = useState("");
+	const [notice, setNotice] = useState("");
+
+	const load = useCallback(async () => {
+		setLoading(true); setErr("");
+		try {
+			const res = await api("GET", "/api/config");
+			const bs = res?.bellSchedule || { enabled: true, name: "Standard Schedule", periods: [] };
+			setEnabled(Boolean(bs.enabled));
+			setName(bs.name || "Standard Schedule");
+			setPeriods(Array.isArray(bs.periods) ? bs.periods : []);
+		} catch (e) {
+			setErr(e.message || "Failed to load bell schedule.");
+		} finally {
+			setLoading(false);
+		}
+	}, []);
+
+	useEffect(() => { load(); }, [load]);
+
+	function addPeriod() {
+		const idx = periods.length + 1;
+		setPeriods([...periods, { id: `p${Date.now().toString(36)}`, label: `Period ${idx}`, start: "09:00", end: "09:50" }]);
+	}
+
+	function removePeriod(idx) {
+		setPeriods(periods.filter((_, i) => i !== idx));
+	}
+
+	function updatePeriod(idx, field, val) {
+		setPeriods(periods.map((p, i) => (i === idx ? { ...p, [field]: val } : p)));
+	}
+
+	async function handleSave(e) {
+		e.preventDefault();
+		setErr(""); setNotice(""); setSaving(true);
+		try {
+			const res = await api("PUT", "/api/admin/bell-schedule", { enabled, name, periods });
+			const bs = res?.bellSchedule;
+			if (bs) {
+				setEnabled(Boolean(bs.enabled));
+				setName(bs.name || "Standard Schedule");
+				setPeriods(Array.isArray(bs.periods) ? bs.periods : []);
+			}
+			setNotice("Bell schedule saved.");
+		} catch (e) {
+			setErr(e.message || "Failed to save bell schedule.");
+		} finally {
+			setSaving(false);
+		}
+	}
+
+	if (loading) return <div className="os-adminOs-loading">Loading bell schedule…</div>;
+
+	return (
+		<div className="os-adminOs-stack">
+			{err && <div className="os-adminOs-alert os-adminOs-alert-err">{err}</div>}
+			{notice && <div className="os-adminOs-alert os-adminOs-alert-ok">{notice}</div>}
+			<section className="os-adminOs-card">
+				<div className="os-adminOs-card-head">
+					<div>
+						<h3 className="os-adminOs-card-title">Bell Schedule Configuration</h3>
+						<p className="os-adminOs-card-desc">Configure school bell periods shown in the OS status bar and schedule widget.</p>
+					</div>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+						<span>Enabled</span>
+					</label>
+				</div>
+				<form onSubmit={handleSave} className="os-adminOs-stack">
+					<label className="os-adminOs-field">
+						<span>Schedule Name</span>
+						<input
+							className="os-adminOs-input"
+							type="text"
+							value={name}
+							onChange={(e) => setName(e.target.value)}
+							maxLength={80}
+							placeholder="Standard Schedule"
+						/>
+					</label>
+					<div className="os-adminOs-stack">
+						{periods.map((p, idx) => (
+							<div key={p.id || idx} className="os-adminOs-row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+								<input
+									className="os-adminOs-input"
+									style={{ flex: "1 1 160px" }}
+									type="text"
+									value={p.label || ""}
+									onChange={(e) => updatePeriod(idx, "label", e.target.value)}
+									placeholder={`Period ${idx + 1}`}
+									maxLength={60}
+								/>
+								<input
+									className="os-adminOs-input"
+									style={{ width: 120 }}
+									type="time"
+									value={p.start || ""}
+									onChange={(e) => updatePeriod(idx, "start", e.target.value)}
+								/>
+								<span>–</span>
+								<input
+									className="os-adminOs-input"
+									style={{ width: 120 }}
+									type="time"
+									value={p.end || ""}
+									onChange={(e) => updatePeriod(idx, "end", e.target.value)}
+								/>
+								<button type="button" className="os-adminOs-btn os-adminOs-btn-danger" onClick={() => removePeriod(idx)}>
+									Remove
+								</button>
+							</div>
+						))}
+					</div>
+					<div className="os-adminOs-row" style={{ gap: 8 }}>
+						<button type="button" className="os-adminOs-btn" onClick={addPeriod}>+ Add Period</button>
+						<button type="submit" className="os-adminOs-btn os-adminOs-btn-primary" disabled={saving}>
+							{saving ? "Saving…" : "Save Bell Schedule"}
+						</button>
+					</div>
+				</form>
+			</section>
+		</div>
+	);
+}
+
 export default function AdminOsApp({ windowId, props }) {
 	const [tab, setTab] = useState("Migration & Security");
 	// isAdmin is checked on the client for display; the server enforces it on every request.
@@ -1569,6 +1834,7 @@ export default function AdminOsApp({ windowId, props }) {
 				{tab === "Access Log"           && <AccessLogTab />}
 				{tab === "Blocked sites"        && <BlockedSitesTab />}
 				{tab === "Built-in pages"       && <PagesTab />}
+				{tab === "Bell Schedule"        && <BellScheduleTab />}
 			</div>
 		</div>
 	);

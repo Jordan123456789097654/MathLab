@@ -26,8 +26,59 @@ function readEntries() {
 	}
 }
 
+function writeEntries(next) {
+	try {
+		localStorage.setItem(DOWNLOADS_KEY, JSON.stringify(next));
+		window.dispatchEvent(new Event("mathlab-downloads-changed"));
+	} catch {}
+}
+
+export async function saveDownloadToFiles(entry) {
+	const fileName = (entry?.name || "download.txt").replace(/[/\\:]/g, "_");
+	let blob = null;
+	let mime = "application/octet-stream";
+
+	if (entry?.url) {
+		try {
+			const res = await fetch(entry.url);
+			if (res.ok) {
+				blob = await res.blob();
+				mime = blob.type || mime;
+			}
+		} catch {
+			// Cross-origin or non-fetchable URL: fall back to a .url / text reference
+		}
+	}
+
+	if (!blob) {
+		const content = entry?.url
+			? `[InternetShortcut]\nURL=${entry.url}\nName=${entry.name || fileName}\n`
+			: `Downloaded file: ${fileName}\n`;
+		blob = new Blob([content], { type: "text/plain" });
+		mime = "text/plain";
+	}
+
+	const uploadRes = await fetch(`/api/files/upload?parent=root&name=${encodeURIComponent(fileName)}`, {
+		method: "POST",
+		headers: { "Content-Type": mime },
+		body: blob,
+	});
+	if (!uploadRes.ok) {
+		let msg = `Upload failed (${uploadRes.status})`;
+		try {
+			const j = await uploadRes.json();
+			if (j.error) msg = j.error;
+		} catch {}
+		throw new Error(msg);
+	}
+	return uploadRes.json();
+}
+
 export default function DownloadsPage() {
 	const [entries, setEntries] = useState(readEntries);
+	const [savingId, setSavingId] = useState(null);
+	const [savedIds, setSavedIds] = useState({});
+	const [saveErr, setSaveErr] = useState("");
 
 	function refresh() {
 		setEntries(readEntries());
@@ -35,19 +86,43 @@ export default function DownloadsPage() {
 
 	useEffect(() => {
 		window.addEventListener("mathlab-downloads-changed", refresh);
-		return () => window.removeEventListener("mathlab-downloads-changed", refresh);
+		window.addEventListener("storage", refresh);
+		return () => {
+			window.removeEventListener("mathlab-downloads-changed", refresh);
+			window.removeEventListener("storage", refresh);
+		};
 	}, []);
 
 	function clear() {
 		if (!confirm("Clear all download history?")) return;
 		localStorage.removeItem(DOWNLOADS_KEY);
+		window.dispatchEvent(new Event("mathlab-downloads-changed"));
 		setEntries([]);
 	}
 
 	function remove(index) {
 		const next = entries.filter((_, i) => i !== index);
-		localStorage.setItem(DOWNLOADS_KEY, JSON.stringify(next));
+		writeEntries(next);
 		setEntries(next);
+	}
+
+	function updateStatus(index, patch) {
+		const next = entries.map((e, i) => (i === index ? { ...e, ...patch } : e));
+		writeEntries(next);
+		setEntries(next);
+	}
+
+	async function handleSaveToFiles(entry, key) {
+		setSavingId(key);
+		setSaveErr("");
+		try {
+			await saveDownloadToFiles(entry);
+			setSavedIds((prev) => ({ ...prev, [key]: true }));
+		} catch (e) {
+			setSaveErr(e.message);
+		} finally {
+			setSavingId(null);
+		}
 	}
 
 	return (
@@ -60,6 +135,8 @@ export default function DownloadsPage() {
 				</button>
 			</div>
 
+			{saveErr && <p className="empty-note" style={{ color: "#f28b82" }}>{saveErr}</p>}
+
 			{entries.length === 0 && (
 				<p className="empty-note">
 					No downloads recorded yet. Files downloaded via links with a{" "}
@@ -67,25 +144,65 @@ export default function DownloadsPage() {
 				</p>
 			)}
 
-			{entries.map((entry, i) => (
-				<div key={entry.id || `${entry.time}-${entry.url}-${i}`} className="list-row downloads-entry">
-					<span className="what">
-						<span className="download-name">{entry.name || "Unknown file"}</span>
-						<small className="download-url">{entry.url}</small>
-					</span>
-					<span className="download-time">{timeLabel(entry.time)}</span>
-					<span className="row-actions">
-						{entry.url && (
-							<a className="icon-btn" href={entry.url} download={entry.name || "file"} target="_blank" rel="noreferrer" title="Open / Re-download">
-								<Icon name="download" size={16} />
-							</a>
-						)}
-						<button className="icon-btn" title="Remove from list" onClick={() => remove(i)}>
-							<Icon name="trash" size={16} />
-						</button>
-					</span>
-				</div>
-			))}
+			{entries.map((entry, i) => {
+				const key = entry.id || `${entry.time}-${entry.url}-${i}`;
+				const status = entry.status || "completed";
+				const progress = typeof entry.progress === "number" ? entry.progress : 100;
+				return (
+					<div key={key} className="list-row downloads-entry">
+						<span className="what">
+							<span className="download-name">
+								{entry.name || "Unknown file"}
+								{status !== "completed" && (
+									<small className="download-status-pill"> ({status})</small>
+								)}
+							</span>
+							<small className="download-url">{entry.url}</small>
+							{(status === "downloading" || status === "paused") && (
+								<div className="download-progress-track">
+									<div className="download-progress-fill" style={{ width: `${Math.min(100, Math.max(0, progress))}%` }} />
+								</div>
+							)}
+						</span>
+						<span className="download-time">{timeLabel(entry.time)}</span>
+						<span className="row-actions">
+							{status === "downloading" && (
+								<button className="button" onClick={() => updateStatus(i, { status: "paused" })} title="Pause">
+									Pause
+								</button>
+							)}
+							{status === "paused" && (
+								<button className="button" onClick={() => updateStatus(i, { status: "downloading" })} title="Resume">
+									Resume
+								</button>
+							)}
+							{(status === "downloading" || status === "paused") && (
+								<button className="button danger" onClick={() => updateStatus(i, { status: "cancelled" })} title="Cancel">
+									Cancel
+								</button>
+							)}
+							{status !== "cancelled" && (
+								<button
+									className="button"
+									onClick={() => handleSaveToFiles(entry, key)}
+									disabled={savingId === key}
+									title="Save to FilesApp"
+								>
+									{savedIds[key] ? "Saved ✓" : savingId === key ? "Saving…" : "Save to Files"}
+								</button>
+							)}
+							{entry.url && (
+								<a className="icon-btn" href={entry.url} download={entry.name || "file"} target="_blank" rel="noreferrer" title="Open / Re-download">
+									<Icon name="download" size={16} />
+								</a>
+							)}
+							<button className="icon-btn" title="Remove from list" onClick={() => remove(i)}>
+								<Icon name="trash" size={16} />
+							</button>
+						</span>
+					</div>
+				);
+			})}
 		</div>
 	);
 }

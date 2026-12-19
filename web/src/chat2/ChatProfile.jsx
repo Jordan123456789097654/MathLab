@@ -27,6 +27,37 @@ export function statusColorOf(preset) {
 	return found ? found.color : "#23a55a";
 }
 
+export const DEFAULT_FLAIR_CATALOG = [
+	{ id: "frame-neon", slot: "frame", name: "Neon Pulse", desc: "Glowing electric indigo ring", className: "c2-flair-frame-neon", icon: "💠" },
+	{ id: "frame-gold", slot: "frame", name: "Cyber Gold", desc: "Precious gold halo", className: "c2-flair-frame-gold", icon: "👑" },
+	{ id: "frame-emerald", slot: "frame", name: "Emerald Aura", desc: "Vibrant green energy ring", className: "c2-flair-frame-emerald", icon: "❇️" },
+	{ id: "frame-crimson", slot: "frame", name: "Crimson Flame", desc: "Fiery red-orange border", className: "c2-flair-frame-crimson", icon: "🔥" },
+	{ id: "plate-shimmer", slot: "nameplate", name: "Gradient Shimmer", desc: "Animated prism username", className: "c2-flair-plate-shimmer", icon: "✨" },
+	{ id: "plate-galaxy", slot: "nameplate", name: "Galaxy Drift", desc: "Cosmic violet-cyan gradient", className: "c2-flair-plate-galaxy", icon: "🌌" },
+	{ id: "plate-cyber", slot: "nameplate", name: "Cyber Glitch", desc: "Electric neon text glow", className: "c2-flair-plate-cyber", icon: "⚡" },
+	{ id: "badge-arcade", slot: "badge", name: "Arcade Champ", desc: "Multiplayer lobby contender", icon: "🏆", color: "#faa61a" },
+	{ id: "badge-bughunter", slot: "badge", name: "Bug Hunter", desc: "Sharp-eyed issue spotter", icon: "🐛", color: "#23a55a" },
+	{ id: "badge-wizard", slot: "badge", name: "Math Wizard", desc: "Master of /calc & equations", icon: "🧙", color: "#9b59b6" },
+	{ id: "badge-nightowl", slot: "badge", name: "Night Owl", desc: "Late-night study regular", icon: "🦉", color: "#00a8fc" },
+];
+
+export function getFlairMeta(user) {
+	if (!user) return { frameClass: "", nameplateClass: "", badge: null };
+	const eq = user.equippedFlair || user.flair || {};
+	const frameId = eq.frameId || user.flairFrame || "";
+	const nameplateId = eq.nameplateId || user.flairNameplate || "";
+	const badgeId = eq.badgeId || user.flairBadge || "";
+	const frameItem = DEFAULT_FLAIR_CATALOG.find((x) => x.id === frameId && x.slot === "frame");
+	const plateItem = DEFAULT_FLAIR_CATALOG.find((x) => x.id === nameplateId && x.slot === "nameplate");
+	const badgeItem = DEFAULT_FLAIR_CATALOG.find((x) => x.id === badgeId && x.slot === "badge")
+		|| (badgeId ? { id: badgeId, name: badgeId, icon: "⭐", color: "#5865f2" } : null);
+	return {
+		frameClass: frameItem?.className || (frameId ? `c2-flair-${frameId}` : ""),
+		nameplateClass: plateItem?.className || (nameplateId ? `c2-flair-${nameplateId}` : ""),
+		badge: badgeItem,
+	};
+}
+
 function colorFor(name) {
 	let hash = 0;
 	for (const ch of String(name)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
@@ -284,7 +315,8 @@ function AvatarCropModal({ src, fileName, mode = "avatar", onCancel, onApply, on
 	);
 }
 
-export default function ChatProfile({ me, onClose, onSaved }) {
+export default function ChatProfile({ me, onClose, onSaved, readReceiptsEnabled = true, onToggleReadReceipts }) {
+	const [profileTab, setProfileTab] = useState("profile"); // "profile" | "flair"
 	const [displayName, setDisplayName] = useState(me?.displayName || "");
 	const [statusPreset, setStatusPreset] = useState(me?.statusPreset || "Online");
 	const [status, setStatus] = useState(me?.status || "");
@@ -305,9 +337,20 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 	// Privacy & Blocked Users state
 	const [dmPolicy, setDmPolicy] = useState("everyone");
 	const [friendPolicy, setFriendPolicy] = useState("everyone");
+	const [readReceipts, setReadReceipts] = useState(readReceiptsEnabled);
 	const [blockedUsers, setBlockedUsers] = useState([]);
 	const [savingPrivacy, setSavingPrivacy] = useState(false);
 	const [privacySuccess, setPrivacySuccess] = useState(false);
+
+	// Flair Shop state
+	const [flairCatalog, setFlairCatalog] = useState(DEFAULT_FLAIR_CATALOG);
+	const [equippedFlair, setEquippedFlair] = useState(() => ({
+		frameId: me?.equippedFlair?.frameId || me?.flairFrame || "",
+		nameplateId: me?.equippedFlair?.nameplateId || me?.flairNameplate || "",
+		badgeId: me?.equippedFlair?.badgeId || me?.flairBadge || "",
+	}));
+	const [equipBusy, setEquipBusy] = useState(false);
+	const [flairNotice, setFlairNotice] = useState("");
 
 	useEffect(() => {
 		api("GET", `${BASE}/privacy`)
@@ -315,8 +358,22 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 				const p = data?.privacy || data || {};
 				if (p.dmPolicy) setDmPolicy(p.dmPolicy);
 				if (p.friendPolicy) setFriendPolicy(p.friendPolicy);
+				if (typeof p.readReceipts === "boolean") {
+					setReadReceipts(p.readReceipts);
+					onToggleReadReceipts?.(p.readReceipts);
+				}
 				if (Array.isArray(p.blockedUsers)) setBlockedUsers(p.blockedUsers);
 				else if (Array.isArray(data?.blocked)) setBlockedUsers(data.blocked);
+			})
+			.catch(() => {});
+
+		api("GET", "/api/v2/flair")
+			.then((data) => {
+				const items = Array.isArray(data) ? data : (data?.items || data?.flair || []);
+				if (items.length > 0) setFlairCatalog(items);
+				if (data?.equipped) {
+					setEquippedFlair((prev) => ({ ...prev, ...data.equipped }));
+				}
 			})
 			.catch(() => {});
 	}, []);
@@ -326,13 +383,42 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 		setError("");
 		setPrivacySuccess(false);
 		try {
-			await api("PUT", `${BASE}/privacy`, { dmPolicy, friendPolicy });
+			await api("PUT", `${BASE}/privacy`, { dmPolicy, friendPolicy, readReceipts });
+			onToggleReadReceipts?.(readReceipts);
 			setPrivacySuccess(true);
 			setTimeout(() => setPrivacySuccess(false), 2500);
 		} catch (e) {
 			setError(e.message);
 		} finally {
 			setSavingPrivacy(false);
+		}
+	};
+
+	const handleEquipFlair = async (slot, itemId) => {
+		const nextId = equippedFlair[`${slot}Id`] === itemId ? "" : itemId;
+		const next = { ...equippedFlair, [`${slot}Id`]: nextId };
+		setEquippedFlair(next);
+		setEquipBusy(true);
+		setFlairNotice("");
+		try {
+			const res = await api("POST", "/api/v2/flair/equip", {
+				slot,
+				itemId: nextId || null,
+				...next,
+			}).catch(() => null);
+			const updatedFlair = res?.equipped || res?.equippedFlair || next;
+			onSaved?.({
+				equippedFlair: updatedFlair,
+				flairFrame: updatedFlair.frameId || "",
+				flairNameplate: updatedFlair.nameplateId || "",
+				flairBadge: updatedFlair.badgeId || "",
+			});
+			setFlairNotice(nextId ? "Flair equipped!" : "Flair unequipped.");
+			setTimeout(() => setFlairNotice(""), 2000);
+		} catch (e) {
+			setError(e.message);
+		} finally {
+			setEquipBusy(false);
 		}
 	};
 
@@ -427,11 +513,31 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 	const initials = (displayName || me?.displayName || me?.name || "?")[0]?.toUpperCase() || "?";
 	const color = colorFor(me?.name || "?");
 
+	const flairMeta = getFlairMeta({ equippedFlair });
+
 	return (
 		<div className="c2-profile-panel">
 			<div className="c2-profile-inner">
 				<div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid #3f4147", paddingBottom: 10 }}>
-					<h2 style={{ color: "#fff", margin: 0, fontSize: 18 }}>Edit Profile</h2>
+					<div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+						<h2 style={{ color: "#fff", margin: 0, fontSize: 18 }}>User Settings</h2>
+						<div className="c2-profile-tabs">
+							<button
+								type="button"
+								className={`c2-friends-tab${profileTab === "profile" ? " active" : ""}`}
+								onClick={() => setProfileTab("profile")}
+							>
+								Profile &amp; Privacy
+							</button>
+							<button
+								type="button"
+								className={`c2-friends-tab${profileTab === "flair" ? " active" : ""}`}
+								onClick={() => setProfileTab("flair")}
+							>
+								✨ Flair Shop
+							</button>
+						</div>
+					</div>
 					<button
 						style={{ background: "none", border: "none", cursor: "pointer", color: "#8e9297", padding: 4 }}
 						onClick={onClose}
@@ -441,6 +547,68 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 					</button>
 				</div>
 
+				{profileTab === "flair" ? (
+					<div className="c2-flair-shop">
+						<div className="c2-flair-preview-bar">
+							<div className={`c2-flair-avatar-demo ${flairMeta.frameClass}`}>
+								{avatarUrl && !avatarFailed
+									? <img src={avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }} />
+									: <span style={{ color, fontWeight: 700, fontSize: 20 }}>{initials}</span>
+								}
+							</div>
+							<div>
+								<div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+									<span className={`c2-flair-name-demo ${flairMeta.nameplateClass}`}>
+										{displayName || me?.name || "You"}
+									</span>
+									{flairMeta.badge && (
+										<span className="c2-flair-badge-pill" style={{ background: `${flairMeta.badge.color || "#5865f2"}24`, color: flairMeta.badge.color || "#dbdee1" }}>
+											{flairMeta.badge.icon} {flairMeta.badge.name}
+										</span>
+									)}
+								</div>
+								<div style={{ fontSize: 12, color: "#949ba4", marginTop: 2 }}>
+									Live flair preview — click any item below to equip or unequip
+								</div>
+							</div>
+							{flairNotice && <span style={{ marginLeft: "auto", color: "#23a55a", fontSize: 12, fontWeight: 600 }}>{flairNotice}</span>}
+						</div>
+
+						{["frame", "nameplate", "badge"].map((slot) => {
+							const items = flairCatalog.filter((it) => it.slot === slot);
+							const slotTitle = slot === "frame" ? "Avatar Frames" : slot === "nameplate" ? "Animated Nameplates" : "Achievement Flair Badges";
+							const currentId = equippedFlair[`${slot}Id`] || "";
+							return (
+								<div key={slot} className="c2-flair-section">
+									<div className="c2-form-label">{slotTitle}</div>
+									<div className="c2-flair-grid">
+										{items.map((item) => {
+											const active = currentId === item.id;
+											return (
+												<button
+													key={item.id}
+													type="button"
+													disabled={equipBusy}
+													className={`c2-flair-card${active ? " active" : ""}`}
+													onClick={() => handleEquipFlair(slot, item.id)}
+												>
+													<span className="c2-flair-card-icon">{item.icon || "✨"}</span>
+													<div style={{ textAlign: "left", flex: 1, minWidth: 0 }}>
+														<div className={`c2-flair-card-name ${slot === "nameplate" ? (item.className || "") : ""}`}>{item.name}</div>
+														<div className="c2-flair-card-desc">{item.desc}</div>
+													</div>
+													<span className={`c2-flair-equip-tag${active ? " equipped" : ""}`}>
+														{active ? "Equipped" : "Equip"}
+													</span>
+												</button>
+											);
+										})}
+									</div>
+								</div>
+							);
+						})}
+					</div>
+				) : (
 				<div className="c2-profile-grid">
 					<div className="c2-profile-form-col">
 						<div className="c2-profile-row-2">
@@ -611,6 +779,14 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 									</select>
 								</div>
 							</div>
+							<label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, cursor: "pointer", fontSize: 13, color: "#dbdee1" }}>
+								<input
+									type="checkbox"
+									checked={readReceipts}
+									onChange={(e) => setReadReceipts(e.target.checked)}
+								/>
+								<span>Send &amp; display Read Receipts (&quot;Seen&quot;) in DMs &amp; Group DMs</span>
+							</label>
 							{privacySuccess && <div className="c2-banner info">Privacy settings saved!</div>}
 							<div>
 								<button
@@ -735,6 +911,7 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 						</div>
 					</div>
 				</div>
+				)}
 			</div>
 
 			{cropState && (

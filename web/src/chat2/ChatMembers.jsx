@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { getFlairMeta } from "./ChatProfile.jsx";
 
 const BASE = "/api/v2/chat";
 
@@ -85,6 +86,7 @@ export default function ChatMembers({ members, onlineUsers, roles = [], title, o
 		const uRoles = getUserRoles(user);
 		const topCustomRole = [...uRoles].sort((a, b) => (Number(b.position) || 0) - (Number(a.position) || 0))[0];
 		const roleIcon = topCustomRole?.icon || uRoles.find((r) => r.icon)?.icon || "";
+		const flair = getFlairMeta(user);
 		return (
 			<div
 				className="c2-member-item"
@@ -92,7 +94,7 @@ export default function ChatMembers({ members, onlineUsers, roles = [], title, o
 				onClick={(e) => onSelectUser?.(user, e)}
 				title={`View ${user.displayName || user.name}'s profile`}
 			>
-				<div className="c2-member-avatar" style={{ position: "relative" }}>
+				<div className={`c2-member-avatar ${flair.frameClass}`} style={{ position: "relative" }}>
 					{user.avatarFileId && !imgFailed
 						? <img src={fileUrl(user.avatarFileId)} alt="" onError={() => setImgFailed(true)} />
 						: <span style={{ color }}>{initials}</span>
@@ -102,11 +104,20 @@ export default function ChatMembers({ members, onlineUsers, roles = [], title, o
 				<div className="c2-member-meta">
 					<div className="c2-member-name-row">
 						<span
-							className="c2-member-name"
-							style={topCustomRole?.color ? { color: topCustomRole.color } : undefined}
+							className={`c2-member-name ${flair.nameplateClass}`}
+							style={topCustomRole?.color && !flair.nameplateClass ? { color: topCustomRole.color } : undefined}
 						>
 							{user.displayName || user.name}
 						</span>
+						{flair.badge && (
+							<span
+								className="c2-flair-badge-mini"
+								title={flair.badge.name}
+								style={{ color: flair.badge.color || "#dbdee1" }}
+							>
+								{flair.badge.icon}
+							</span>
+						)}
 						{roleIcon && <RoleIcon icon={roleIcon} size={15} />}
 						{topCustomRole && !roleIcon && (
 							<span

@@ -49,10 +49,10 @@ export default function WindowFrame({ window: win }) {
 	const {
 		windows,
 		activeDeskId = "desk-1",
-		desks = [{ id: "desk-1", name: "Desk 1" }],
+		desks = [{ id: "desk-1", name: "Desk 1 (School)" }],
 		focusWindow, closeWindow, minimizeWindow,
 		toggleMaximize, moveWindow, resizeWindow, snapWindow,
-		moveWindowToDesk,
+		moveWindowToDesk, togglePinTop, setWindowOpacity,
 	} = useWindows();
 
 	const titleDragRef  = useRef(null);
@@ -60,8 +60,10 @@ export default function WindowFrame({ window: win }) {
 	const leaveTimerRef = useRef(null);
 	const snapHoverRef  = useRef(null);
 	const titleMenuRef  = useRef(null);
+	const opacityWrapRef = useRef(null);
 	const [snapPreview, setSnapPreview] = useState(null);
 	const [snapMenuOpen, setSnapMenuOpen] = useState(false);
+	const [opacityOpen, setOpacityOpen] = useState(false);
 	const [titleMenu, setTitleMenu]     = useState(null);
 	// "close" or "min" while the short exit animation plays; the window is removed/minimized when it ends.
 	const [leaving, setLeaving] = useState(null);
@@ -72,6 +74,25 @@ export default function WindowFrame({ window: win }) {
 			if (snapHoverRef.current) clearTimeout(snapHoverRef.current);
 		};
 	}, []);
+
+	// Close opacity popover on outside click or Escape.
+	useEffect(() => {
+		if (!opacityOpen) return;
+		function onDown(e) {
+			if (opacityWrapRef.current && !opacityWrapRef.current.contains(e.target)) {
+				setOpacityOpen(false);
+			}
+		}
+		function onKey(e) {
+			if (e.key === "Escape") setOpacityOpen(false);
+		}
+		document.addEventListener("mousedown", onDown);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onDown);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [opacityOpen]);
 
 	// Close titlebar context menu on outside click or Escape.
 	useEffect(() => {
@@ -235,14 +256,15 @@ export default function WindowFrame({ window: win }) {
 		<>
 			{!isHidden && <SnapPreview zone={snapPreview} />}
 			<div
-				className={`os-window${isMaxed ? " os-window--max" : ""}${isFocused ? " os-window--focused" : ""}${leaving ? " os-window--" + leaving : ""}`}
+				className={`os-window${isMaxed ? " os-window--max" : ""}${isFocused ? " os-window--focused" : ""}${win.pinnedTop ? " os-window--pinned" : ""}${leaving ? " os-window--" + leaving : ""}`}
 				style={{
 					display: isHidden ? "none" : undefined,
 					left: rect.x,
 					top: rect.y,
 					width: rect.w,
 					height: rect.h,
-					zIndex: win.z,
+					zIndex: win.pinnedTop ? win.z + 1000 : win.z,
+					opacity: typeof win.opacity === "number" ? win.opacity : 1,
 				}}
 				onPointerDownCapture={handleFocusCapture}
 			>
@@ -261,6 +283,55 @@ export default function WindowFrame({ window: win }) {
 						<span className="os-window-title">{win.title}</span>
 					</div>
 					<div className="os-window-controls">
+						{/* Opacity slider popover */}
+						<div className="os-window-opacity-wrap" ref={opacityWrapRef}>
+							<button
+								className={"os-window-btn os-window-btn--opacity" + (opacityOpen || (win.opacity != null && win.opacity < 0.99) ? " os-window-btn--active" : "")}
+								aria-label="Window opacity"
+								title={`Window opacity (${Math.round((win.opacity ?? 1) * 100)}%)`}
+								onPointerDown={e => e.stopPropagation()}
+								onClick={e => { e.stopPropagation(); setOpacityOpen(v => !v); }}
+							>
+								<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true">
+									<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+									<path d="M8 2a6 6 0 0 1 0 12V2z" fill="currentColor" />
+								</svg>
+							</button>
+							{opacityOpen && (
+								<div
+									className="os-window-opacity-pop"
+									onPointerDown={e => e.stopPropagation()}
+									onClick={e => e.stopPropagation()}
+								>
+									<div className="os-window-opacity-head">
+										<span>Opacity</span>
+										<span>{Math.round((win.opacity ?? 1) * 100)}%</span>
+									</div>
+									<input
+										type="range"
+										min={35}
+										max={100}
+										step={1}
+										value={Math.round((win.opacity ?? 1) * 100)}
+										onChange={e => setWindowOpacity?.(win.id, Number(e.target.value) / 100)}
+										aria-label="Window opacity percentage"
+									/>
+								</div>
+							)}
+						</div>
+						{/* Always-on-Top Pin */}
+						<button
+							className={"os-window-btn os-window-btn--pin" + (win.pinnedTop ? " os-window-btn--active" : "")}
+							aria-label={win.pinnedTop ? "Unpin from top" : "Pin always on top"}
+							title={win.pinnedTop ? "Pinned on top (click to unpin)" : "Always on top"}
+							aria-pressed={Boolean(win.pinnedTop)}
+							onPointerDown={e => e.stopPropagation()}
+							onClick={e => { e.stopPropagation(); togglePinTop?.(win.id); }}
+						>
+							<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true">
+								<path d="M9.8 1.5l4.7 4.7-1.4 1.4-1.1-.4-2.6 2.6.6 2.2-1.2 1.2-2.7-2.7-3.4 3.4-1.1-1.1 3.4-3.4-2.7-2.7 1.2-1.2 2.2.6 2.6-2.6-.4-1.1 1.3-1.4z" fill="currentColor" />
+							</svg>
+						</button>
 						<button
 							className="os-window-btn os-window-btn--min"
 							aria-label="Minimize"

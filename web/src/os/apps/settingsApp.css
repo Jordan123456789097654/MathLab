@@ -344,6 +344,30 @@
 	background: var(--os-accent-bg);
 }
 
+.os-sbtn--primary {
+	background: var(--os-accent);
+	border-color: var(--os-accent);
+	color: #111;
+	font-weight: 600;
+}
+
+.os-sseg-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.os-sinput-inline {
+	padding: 6px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--os-border);
+	background: var(--os-surface2);
+	color: var(--os-text);
+	font-size: 13px;
+	font-family: inherit;
+	min-width: 170px;
+}
+
 .os-sbtn--danger {
 	border-color: var(--os-danger);
 	color: var(--os-danger);

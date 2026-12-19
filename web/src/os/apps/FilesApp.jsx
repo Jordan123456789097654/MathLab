@@ -376,6 +376,7 @@ export default function FilesApp({ windowId, props }) {
 	const [versionsItem, setVersionsItem] = useState(null);
 	const [ctxMenu, setCtxMenu] = useState(null);
 	const [emptyTrashConfirm, setEmptyTrashConfirm] = useState(false);
+	const [deleteForeverTarget, setDeleteForeverTarget] = useState(null);
 
 	const fileInputRef = useRef(null);
 	const dropRef = useRef(null);
@@ -437,6 +438,10 @@ export default function FilesApp({ windowId, props }) {
 			loadSharedWithMe();
 		} else {
 			loadItems(folder);
+			// Keep trash count badge in sync
+			apiJson("/api/files/trash")
+				.then((d) => setTrashItems(Array.isArray(d) ? d : (d.items ?? [])))
+				.catch(() => {});
 		}
 		loadUsage();
 	}, [folder, showTrash, showShared, loadItems, loadTrash, loadSharedWithMe, loadUsage]);
@@ -550,6 +555,9 @@ export default function FilesApp({ windowId, props }) {
 		try {
 			await apiFetch("/api/files/item/" + item.id, { method: "DELETE" });
 			await loadItems(folder);
+			apiJson("/api/files/trash")
+				.then((d) => setTrashItems(Array.isArray(d) ? d : (d.items ?? [])))
+				.catch(() => {});
 			await loadUsage();
 		} catch (e) {
 			setError(e.message);
@@ -559,11 +567,41 @@ export default function FilesApp({ windowId, props }) {
 	async function doRestore(item) {
 		setError(null);
 		try {
-			await apiJson("/api/files/item/" + item.id + "/restore", { method: "POST" });
+			try {
+				await apiJson("/api/files/item/" + item.id + "/restore", { method: "POST" });
+			} catch {
+				await apiJson("/api/files/restore/" + item.id, { method: "POST" });
+			}
 			await loadTrash();
 			await loadUsage();
 		} catch (e) {
 			setError(e.message);
+		}
+	}
+
+	async function doDeleteForever(item) {
+		setBusy(true);
+		setError(null);
+		try {
+			const res = await fetch("/api/files/trash/" + item.id, { method: "DELETE" });
+			if (res.status === 404 || res.status === 405) {
+				if (trashItems.length <= 1) {
+					await apiJson("/api/files/trash/empty", { method: "POST" });
+				} else {
+					throw new Error("Single-item permanent delete is not supported by this server — use Empty trash.");
+				}
+			} else if (!res.ok) {
+				let msg = "Delete failed (" + res.status + ")";
+				try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
+				throw new Error(msg);
+			}
+			setDeleteForeverTarget(null);
+			await loadTrash();
+			await loadUsage();
+		} catch (e) {
+			setError(e.message);
+		} finally {
+			setBusy(false);
 		}
 	}
 
@@ -854,7 +892,11 @@ export default function FilesApp({ windowId, props }) {
 						onClick={() => { setShowShared(false); setShowTrash((v) => !v); }}
 						title={showTrash ? "Back to files" : "Trash"}
 						aria-label={showTrash ? "Back to files" : "Trash"}
-					><Icon name="trash" size={18} /></button>
+					>
+						<Icon name="trash" size={16} />
+						<span>Trash</span>
+						{trashItems.length > 0 && <span className="os-files-trash-badge">{trashItems.length}</span>}
+					</button>
 					<button
 						className={"os-files-view-btn" + (view === "grid" ? " active" : "")}
 						onClick={() => setView("grid")}
@@ -947,6 +989,13 @@ export default function FilesApp({ windowId, props }) {
 				</div>
 			)}
 
+			{/* 30-day Trash retention banner */}
+			{showTrash && (
+				<div className="os-files-trash-note" role="status">
+					Items in Trash are kept for 30 days before being permanently deleted.
+				</div>
+			)}
+
 			{/* Content */}
 			<div className="os-files-content">
 				{loading && <div className="os-files-loading">Loading…</div>}
@@ -986,12 +1035,20 @@ export default function FilesApp({ windowId, props }) {
 								<div className="os-files-grid-icon">{fileIcon(item)}</div>
 								<div className="os-files-grid-name">{item.name}</div>
 								{showTrash && (
-									<button
-										className="os-files-btn os-files-btn-sm"
-										onClick={(e) => { e.stopPropagation(); doRestore(item); }}
-									>
-										Restore
-									</button>
+									<div className="os-files-grid-actions">
+										<button
+											className="os-files-btn os-files-btn-sm"
+											onClick={(e) => { e.stopPropagation(); doRestore(item); }}
+										>
+											Restore
+										</button>
+										<button
+											className="os-files-btn os-files-btn-sm os-files-btn-danger"
+											onClick={(e) => { e.stopPropagation(); setDeleteForeverTarget(item); }}
+										>
+											Delete Forever
+										</button>
+									</div>
 								)}
 							</div>
 						))}
@@ -1050,6 +1107,12 @@ export default function FilesApp({ windowId, props }) {
 													onClick={() => doRestore(item)}
 												>
 													Restore
+												</button>
+												<button
+													className="os-files-btn os-files-btn-sm os-files-btn-danger"
+													onClick={() => setDeleteForeverTarget(item)}
+												>
+													Delete Forever
 												</button>
 											</>
 										) : (
@@ -1285,6 +1348,27 @@ export default function FilesApp({ windowId, props }) {
 			{/* File preview */}
 			{previewItem && (
 				<FilePreview item={previewItem} onClose={() => setPreviewItem(null)} />
+			)}
+
+			{/* Delete forever confirmation dialog */}
+			{deleteForeverTarget && (
+				<Dialog title="Delete forever" onClose={() => setDeleteForeverTarget(null)}>
+					<p className="os-files-label">
+						Permanently delete <strong>{deleteForeverTarget.name}</strong>? This cannot be undone.
+					</p>
+					<div className="os-files-dialog-footer">
+						<button className="os-files-btn" onClick={() => setDeleteForeverTarget(null)} disabled={busy}>
+							Cancel
+						</button>
+						<button
+							className="os-files-btn os-files-btn-danger"
+							onClick={() => doDeleteForever(deleteForeverTarget)}
+							disabled={busy}
+						>
+							{busy ? "Deleting…" : "Delete Forever"}
+						</button>
+					</div>
+				</Dialog>
 			)}
 
 			{/* Empty trash confirmation dialog */}
