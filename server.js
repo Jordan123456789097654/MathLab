@@ -527,6 +527,17 @@ async function handleChatV2Extensions(req, res, pathname, body, url) {
 	const isMod = isAdminAccount(me) || db.users[me]?.role === "mod";
 	const v2 = ensureChatV2Ext();
 
+	// 0. Anti-impersonation & anti-harassment guard on Chat v2 profile updates
+	if (req.method === "PUT" && sub === "/me/profile") {
+		if (typeof body?.displayName === "string" && isImpersonatingUsername(body.displayName, me)) {
+			return sendJson(res, 403, { error: "That display name is reserved and cannot be used." });
+		}
+		if (typeof body?.status === "string") body.status = applyHardFilter(body.status).text;
+		if (typeof body?.bio === "string") body.bio = applyHardFilter(body.bio).text;
+		if (typeof body?.pronouns === "string") body.pronouns = applyHardFilter(body.pronouns).text;
+		return false; // Let chat.js persist the sanitized profile
+	}
+
 	// 1. Channel list with slowModeSeconds & locked
 	if (req.method === "GET" && sub === "/channels") {
 		if (!v2.channels.length) return false;
@@ -1110,30 +1121,45 @@ function normalizeUsername(value) {
 }
 
 // Anti-impersonation: only the real admin account ("jordan" / ADMIN_EMAILS) may use "jordan" or lookalike/staff names.
-const RESERVED_IMPERSONATION_WORDS = ["admin", "administrator", "moderator", "owner", "staff", "mathlab"];
+const RESERVED_IMPERSONATION_WORDS = [
+	"jordan", "jordin", "jorden", "jordyn", "jordn", "jrdn",
+	"admin", "administrator", "moderator", "owner", "staff", "mathlab", "developer", "official", "support", "system",
+];
+const HOMOGLYPH_MAP = {
+	"а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x", "і": "i", "у": "y", "к": "k", "т": "t", "м": "m", "н": "h",
+};
 function canonicalImpersonationCheck(name) {
-	return String(name || "")
+	const raw = String(name || "")
+		.normalize("NFKD")
+		.replace(/[\u0300-\u036f\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, "")
 		.toLowerCase()
+		.split("")
+		.map((ch) => HOMOGLYPH_MAP[ch] || ch)
+		.join("");
+	return raw
 		.replace(/0/g, "o")
-		.replace(/1/g, "i")
+		.replace(/[1!|l]/g, "i")
 		.replace(/3/g, "e")
-		.replace(/4/g, "a")
-		.replace(/5/g, "s")
+		.replace(/[4@]/g, "a")
+		.replace(/[5$]/g, "s")
 		.replace(/7/g, "t")
-		.replace(/_/g, "");
+		.replace(/9/g, "g")
+		.replace(/[^a-z0-9]/g, "");
 }
 
-function isImpersonatingUsername(name) {
+function isImpersonatingUsername(name, accountEmail = "") {
 	if (!name) return false;
-	const lower = name.toLowerCase();
-	if (ADMIN_EMAILS.includes(lower)) return false; // Real admin accounts are allowed
+	const lower = String(name).toLowerCase();
+	const acctLower = String(accountEmail || lower).toLowerCase();
+	if (ADMIN_EMAILS.includes(acctLower)) return false; // Real admin accounts are allowed
 	const stripped = canonicalImpersonationCheck(lower);
+	const collapsed = stripped.replace(/(.)\1+/g, "$1");
 	for (const adm of ADMIN_EMAILS) {
 		const admStripped = canonicalImpersonationCheck(adm);
-		if (admStripped && (lower.includes(adm) || stripped.includes(admStripped))) return true;
+		if (admStripped && (lower.includes(adm) || stripped.includes(admStripped) || collapsed.includes(admStripped))) return true;
 	}
 	for (const word of RESERVED_IMPERSONATION_WORDS) {
-		if (lower.includes(word) || stripped.includes(word)) return true;
+		if (lower.includes(word) || stripped.includes(word) || collapsed.includes(word)) return true;
 	}
 	return false;
 }
@@ -2153,6 +2179,9 @@ function getServerBuildId() {
 		let displayName;
 		if (body?.displayName !== undefined) {
 			displayName = String(body.displayName || "").trim().slice(0, 32);
+			if (displayName && isImpersonatingUsername(displayName, finalName)) {
+				return sendJson(res, 403, { error: "That display name is reserved and cannot be used." });
+			}
 		}
 		let recoveryEmail;
 		if (body?.recoveryEmail !== undefined) {
@@ -2284,7 +2313,10 @@ function getServerBuildId() {
 		const user = db.users[session.email];
 		if (!user) return sendJson(res, 404, { error: "Account not found." });
 		const displayName = typeof body?.displayName === "string" ? body.displayName.trim().slice(0, 32) : (user.displayName || "");
-		const bio = typeof body?.bio === "string" ? body.bio.trim().slice(0, 160) : (user.bio || "");
+		if (displayName && isImpersonatingUsername(displayName, user.email)) {
+			return sendJson(res, 403, { error: "That display name is reserved and cannot be used." });
+		}
+		const bio = typeof body?.bio === "string" ? applyHardFilter(body.bio.trim().slice(0, 160)).text : (user.bio || "");
 		const recoveryEmail = typeof body?.recoveryEmail === "string" ? body.recoveryEmail.trim().slice(0, 120) : (user.recoveryEmail || "");
 		if (recoveryEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recoveryEmail)) {
 			return sendJson(res, 400, { error: "Enter a valid recovery email address." });

@@ -101,6 +101,11 @@ export const HARASSMENT_PHRASES = [
 	"kill yourself",
 	"kill urself",
 	"kys",
+	"kms",
+	"kill myself",
+	"end my life",
+	"cut yourself",
+	"self harm",
 	"neck yourself",
 	"end yourself",
 	"hang yourself",
@@ -112,6 +117,7 @@ export const HARASSMENT_PHRASES = [
 	// Sexual harassment / explicit
 	"suck me",
 	"suck my",
+	"suck a",
 	"suck it",
 	"suck on",
 	"blow me",
@@ -119,6 +125,9 @@ export const HARASSMENT_PHRASES = [
 	"lick my",
 	"kiss my",
 	"ride my",
+	"touch you",
+	"touch me",
+	"deez nuts",
 	"deepthroat",
 	"send nudes",
 	"show boobs",
@@ -149,9 +158,10 @@ export const HARASSMENT_PHRASES = [
 	"doxx",
 	"dox you",
 	"swat you",
-	// Bullying / abusive insults
+	// Bullying / abusive insults / slurs
 	"ugly ass",
 	"fat ass",
+	"bitch ass",
 	"dumbass",
 	"motherfucker",
 	"son of a bitch",
@@ -160,10 +170,30 @@ export const HARASSMENT_PHRASES = [
 	"stfu",
 	"sybau",
 	"gtfo",
+	"faggot",
+	"fag",
+	"retard",
+	"retarded",
+	"nigger",
+	"nigga",
+	"niga",
+	"whore",
+	"slut",
+	"thot",
+	"weirdo",
+	"nobody likes you",
+	"everyone hates you",
+	"ur ugly",
+	"youre ugly",
+	"you're ugly",
 ];
 
 // Invisible zero-width, directional, soft-hyphen, and combining obfuscation characters.
 const OBFUSCATION_CHAR_RE = /[\u00AD\u0300-\u036F\u034F\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
+const CHAR_HOMOGLYPHS = {
+	"а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x", "і": "i", "у": "y", "к": "k", "т": "t", "м": "m", "н": "h",
+	"А": "A", "Е": "E", "О": "O", "Р": "P", "С": "C", "Х": "X", "І": "I", "У": "Y", "К": "K", "Т": "T", "М": "M", "Н": "H",
+};
 
 function stripObfuscationWithMap(str) {
 	let clean = "";
@@ -171,7 +201,7 @@ function stripObfuscationWithMap(str) {
 	for (let i = 0; i < str.length; i++) {
 		const ch = str[i];
 		if (!OBFUSCATION_CHAR_RE.test(ch)) {
-			clean += ch;
+			clean += CHAR_HOMOGLYPHS[ch] || ch;
 			indexMap.push(i);
 		}
 	}
