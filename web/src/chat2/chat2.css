@@ -1426,10 +1426,54 @@
 	background: #313338;
 	z-index: 10;
 	overflow-y: auto;
-	padding: 24px;
+	padding: 18px 22px;
 	display: flex;
 	flex-direction: column;
-	gap: 16px;
+	gap: 14px;
+}
+.c2-profile-inner {
+	max-width: 860px;
+	width: 100%;
+	margin: 0 auto;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+.c2-profile-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 300px;
+	gap: 20px;
+	align-items: start;
+}
+.c2-profile-form-col {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+}
+.c2-profile-preview-col {
+	position: sticky;
+	top: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.c2-profile-row-2 {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+}
+@media (max-width: 720px) {
+	.c2-profile-grid {
+		grid-template-columns: 1fr;
+	}
+	.c2-profile-preview-col {
+		position: static;
+		order: -1;
+	}
+	.c2-profile-row-2 {
+		grid-template-columns: 1fr;
+	}
 }
 .c2-profile-avatar-row {
 	display: flex;

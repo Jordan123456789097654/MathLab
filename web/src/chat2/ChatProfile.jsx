@@ -429,303 +429,311 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 
 	return (
 		<div className="c2-profile-panel">
-			<div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-				<h2 style={{ color: "#fff", margin: 0, fontSize: 18 }}>Edit Profile</h2>
-				<button
-					style={{ background: "none", border: "none", cursor: "pointer", color: "#8e9297", padding: 4 }}
-					onClick={onClose}
-				>
-					<Icon name="close" size={20} />
-				</button>
-			</div>
+			<div className="c2-profile-inner">
+				<div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid #3f4147", paddingBottom: 10 }}>
+					<h2 style={{ color: "#fff", margin: 0, fontSize: 18 }}>Edit Profile</h2>
+					<button
+						style={{ background: "none", border: "none", cursor: "pointer", color: "#8e9297", padding: 4 }}
+						onClick={onClose}
+						title="Close"
+					>
+						<Icon name="close" size={20} />
+					</button>
+				</div>
 
-			<div
-				style={{
-					background: "#111214",
-					border: "1px solid #2b2d31",
-					borderRadius: 10,
-					overflow: "hidden",
-					marginBottom: 4,
-				}}
-			>
-				<ProfileBanner bannerColor={bannerColor || color} bannerFileId={bannerFileId} height={84} />
-				<div style={{ padding: "0 14px 12px", marginTop: -30, position: "relative", zIndex: 2 }}>
-					<div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
-						<div className="c2-profile-avatar-wrap" onClick={() => avatarInputRef.current?.click()} title="Change & crop avatar" style={{ border: "4px solid #111214", borderRadius: "50%" }}>
-							<div className="c2-profile-avatar">
-								{avatarUrl && !avatarFailed
-									? <img src={avatarUrl} alt="" onError={() => setAvatarFailed(true)} />
-									: <span style={{ color }}>{initials}</span>
-								}
+				<div className="c2-profile-grid">
+					<div className="c2-profile-form-col">
+						<div className="c2-profile-row-2">
+							<div>
+								<div className="c2-form-label">Display name</div>
+								<input
+									className="c2-form-input"
+									value={displayName}
+									onChange={(e) => setDisplayName(e.target.value)}
+									placeholder={me?.name || "Display name"}
+									maxLength={32}
+								/>
 							</div>
-							<div className="c2-profile-avatar-change"><Icon name="pencil" size={16} /></div>
+							<div>
+								<div className="c2-form-label">Pronouns</div>
+								<input
+									className="c2-form-input"
+									value={pronouns}
+									onChange={(e) => setPronouns(e.target.value)}
+									placeholder="e.g. they/them"
+									maxLength={20}
+								/>
+							</div>
 						</div>
-						<div style={{ display: "flex", gap: 6, paddingBottom: 4 }}>
-							<button
-								type="button"
-								className="c2-btn-secondary"
-								style={{ fontSize: 11, padding: "4px 9px" }}
-								onClick={() => avatarInputRef.current?.click()}
-							>
-								Upload Avatar
-							</button>
-							{avatarUrl && !avatarFailed && (
+
+						<div>
+							<div className="c2-form-label">Status Preset</div>
+							<div className="c2-status-preset-grid">
+								{STATUS_PRESETS.map((p) => (
+									<button
+										key={p.id}
+										type="button"
+										className={`c2-status-preset-btn${statusPreset === p.id ? " active" : ""}`}
+										onClick={() => setStatusPreset(p.id)}
+									>
+										<span className="c2-status-dot" style={{ background: p.color }} />
+										<span>{p.label}</span>
+									</button>
+								))}
+							</div>
+						</div>
+
+						<div>
+							<div className="c2-form-label">Custom Status</div>
+							<input
+								className="c2-form-input"
+								value={status}
+								onChange={(e) => setStatus(e.target.value)}
+								placeholder="What are you up to?"
+								maxLength={80}
+							/>
+						</div>
+
+						<div>
+							<div className="c2-form-label" style={{ display: "flex", justifyContent: "space-between" }}>
+								<span>About Me (Bio)</span>
+								<span style={{ color: "#949ba4", fontWeight: 400 }}>{bio.length}/160</span>
+							</div>
+							<textarea
+								className="c2-form-input"
+								value={bio}
+								onChange={(e) => setBio(e.target.value.slice(0, 160))}
+								placeholder="Tell others a bit about yourself…"
+								maxLength={160}
+								rows={2}
+								style={{ resize: "vertical", fontFamily: "inherit" }}
+							/>
+						</div>
+
+						<div>
+							<div className="c2-form-label">Profile Banner (Custom Image or Color)</div>
+							<div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+								<input
+									ref={bannerInputRef}
+									type="file"
+									accept="image/png,image/jpeg,image/gif,image/webp"
+									style={{ display: "none" }}
+									onChange={handleBannerChange}
+								/>
 								<button
 									type="button"
 									className="c2-btn-secondary"
-									style={{ fontSize: 11, padding: "4px 9px" }}
-									onClick={() => setCropState({ src: avatarUrl, file: null, isObjectUrl: false })}
+									style={{ fontSize: 12, padding: "5px 10px" }}
+									onClick={() => bannerInputRef.current?.click()}
 								>
-									Crop
+									Upload Banner
 								</button>
-							)}
-						</div>
-					</div>
-					<input
-						ref={avatarInputRef}
-						type="file"
-						accept="image/png,image/jpeg,image/gif,image/webp"
-						style={{ display: "none" }}
-						onChange={handleAvatarChange}
-					/>
-					<div style={{ marginTop: 8 }}>
-						<div style={{ color: "#f2f3f5", fontWeight: 700, fontSize: 17 }}>
-							{displayName.trim() || me?.displayName || me?.name}
-						</div>
-						<div style={{ color: "#949ba4", fontSize: 12 }}>
-							{me?.name}{pronouns.trim() ? ` • ${pronouns.trim()}` : ""}
-						</div>
-						<div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 6, background: "#1e1f22", padding: "3px 8px", borderRadius: 6, fontSize: 11, color: "#dbdee1" }}>
-							<span style={{ width: 8, height: 8, borderRadius: "50%", background: statusColorOf(statusPreset) }} />
-							<span>{statusPreset}</span>
-							{status.trim() && <span style={{ color: "#949ba4" }}>— {status.trim()}</span>}
-						</div>
-						{bio.trim() && (
-							<div style={{ marginTop: 8, fontSize: 12, color: "#dbdee1", whiteSpace: "pre-wrap" }}>
-								{bio.trim()}
-							</div>
-						)}
-					</div>
-				</div>
-			</div>
-
-			<div>
-				<div className="c2-form-label">Display name</div>
-				<input
-					className="c2-form-input"
-					value={displayName}
-					onChange={(e) => setDisplayName(e.target.value)}
-					placeholder={me?.name || "Display name"}
-					maxLength={32}
-				/>
-			</div>
-
-			<div>
-				<div className="c2-form-label">Status Preset</div>
-				<div className="c2-status-preset-grid">
-					{STATUS_PRESETS.map((p) => (
-						<button
-							key={p.id}
-							type="button"
-							className={`c2-status-preset-btn${statusPreset === p.id ? " active" : ""}`}
-							onClick={() => setStatusPreset(p.id)}
-						>
-							<span className="c2-status-dot" style={{ background: p.color }} />
-							<span>{p.label}</span>
-						</button>
-					))}
-				</div>
-			</div>
-
-			<div>
-				<div className="c2-form-label">Custom Status</div>
-				<input
-					className="c2-form-input"
-					value={status}
-					onChange={(e) => setStatus(e.target.value)}
-					placeholder="What are you up to?"
-					maxLength={80}
-				/>
-			</div>
-
-			<div>
-				<div className="c2-form-label" style={{ display: "flex", justifyContent: "space-between" }}>
-					<span>About Me (Bio)</span>
-					<span style={{ color: "#949ba4", fontWeight: 400 }}>{bio.length}/160</span>
-				</div>
-				<textarea
-					className="c2-form-input"
-					value={bio}
-					onChange={(e) => setBio(e.target.value.slice(0, 160))}
-					placeholder="Tell others a bit about yourself…"
-					maxLength={160}
-					rows={3}
-					style={{ resize: "vertical", fontFamily: "inherit" }}
-				/>
-			</div>
-
-			<div>
-				<div className="c2-form-label">Profile Banner (Custom Image or Color)</div>
-				<div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-					<input
-						ref={bannerInputRef}
-						type="file"
-						accept="image/png,image/jpeg,image/gif,image/webp"
-						style={{ display: "none" }}
-						onChange={handleBannerChange}
-					/>
-					<button
-						type="button"
-						className="c2-btn-secondary"
-						style={{ fontSize: 12, padding: "5px 10px" }}
-						onClick={() => bannerInputRef.current?.click()}
-					>
-						Upload Banner
-					</button>
-					{bannerFileId && (
-						<>
-							<button
-								type="button"
-								className="c2-btn-secondary"
-								style={{ fontSize: 12, padding: "5px 10px" }}
-								onClick={() => setCropState({ src: `${BASE}/files/${bannerFileId}`, file: null, isObjectUrl: false, mode: "banner" })}
-							>
-								Crop Banner
-							</button>
-							<button
-								type="button"
-								className="c2-btn-secondary"
-								style={{ fontSize: 12, padding: "5px 10px" }}
-								onClick={() => setBannerFileId(null)}
-							>
-								Use Default MathLabOS Banner
-							</button>
-						</>
-					)}
-				</div>
-				<div className="c2-banner-picker">
-					{BANNER_SWATCHES.map((c) => (
-						<button
-							key={c}
-							type="button"
-							className={`c2-banner-swatch${bannerColor === c ? " active" : ""}`}
-							style={{ background: c }}
-							onClick={() => setBannerColor(c)}
-							title={c}
-						/>
-					))}
-					<label className="c2-banner-custom" title="Custom banner color">
-						<input
-							type="color"
-							value={bannerColor || "#5865f2"}
-							onChange={(e) => setBannerColor(e.target.value)}
-						/>
-						<span>Custom</span>
-					</label>
-				</div>
-			</div>
-
-			<div>
-				<div className="c2-form-label">Pronouns</div>
-				<input
-					className="c2-form-input"
-					value={pronouns}
-					onChange={(e) => setPronouns(e.target.value)}
-					placeholder="e.g. they/them"
-					maxLength={20}
-				/>
-			</div>
-
-			{avatarFileId && (
-				<div>
-					<button
-						type="button"
-						className="c2-btn-secondary"
-						style={{ fontSize: 12, padding: "4px 10px" }}
-						onClick={() => setAvatarFileId(null)}
-					>
-						Remove avatar
-					</button>
-				</div>
-			)}
-
-			{error && <div className="c2-banner error">{error}</div>}
-			{success && <div className="c2-banner info">Profile saved!</div>}
-
-			<div style={{ display: "flex", gap: 8 }}>
-				<button className="c2-btn-primary" onClick={handleSave} disabled={saving}>
-					{saving ? "Saving…" : "Save changes"}
-				</button>
-				<button className="c2-btn-secondary" onClick={onClose}>
-					Cancel
-				</button>
-			</div>
-
-			{/* Privacy & Blocked Users */}
-			<div className="c2-privacy-section">
-				<h3 className="c2-privacy-heading">Privacy &amp; Blocked Users</h3>
-				<div className="c2-privacy-grid">
-					<div>
-						<div className="c2-form-label">Who can send me DMs</div>
-						<select
-							className="c2-form-input"
-							value={dmPolicy}
-							onChange={(e) => setDmPolicy(e.target.value)}
-						>
-							<option value="everyone">Everyone</option>
-							<option value="friends">Friends only</option>
-							<option value="none">No one</option>
-						</select>
-					</div>
-					<div>
-						<div className="c2-form-label">Who can send friend requests</div>
-						<select
-							className="c2-form-input"
-							value={friendPolicy}
-							onChange={(e) => setFriendPolicy(e.target.value)}
-						>
-							<option value="everyone">Everyone</option>
-							<option value="none">No one</option>
-						</select>
-					</div>
-				</div>
-				{privacySuccess && <div className="c2-banner info">Privacy settings saved!</div>}
-				<div>
-					<button
-						type="button"
-						className="c2-btn-secondary"
-						onClick={handleSavePrivacy}
-						disabled={savingPrivacy}
-					>
-						{savingPrivacy ? "Saving…" : "Save Privacy Settings"}
-					</button>
-				</div>
-
-				<div>
-					<div className="c2-form-label">Blocked Users ({blockedUsers.length})</div>
-					{blockedUsers.length === 0 ? (
-						<div style={{ color: "#949ba4", fontSize: 12 }}>You haven&apos;t blocked anyone.</div>
-					) : (
-						<div className="c2-blocked-list">
-							{blockedUsers.map((u) => {
-								const uid = typeof u === "string" ? u : (u.id || u.userId);
-								const label = typeof u === "string" ? u : (u.displayName || u.name || uid);
-								return (
-									<div key={uid} className="c2-blocked-row">
-										<span className="c2-blocked-name">{label}</span>
+								{bannerFileId && (
+									<>
 										<button
 											type="button"
 											className="c2-btn-secondary"
-											style={{ padding: "3px 10px", fontSize: 12 }}
-											onClick={() => handleUnblock(uid)}
+											style={{ fontSize: 12, padding: "5px 10px" }}
+											onClick={() => setCropState({ src: `${BASE}/files/${bannerFileId}`, file: null, isObjectUrl: false, mode: "banner" })}
 										>
-											Unblock
+											Crop Banner
 										</button>
-									</div>
-								);
-							})}
+										<button
+											type="button"
+											className="c2-btn-secondary"
+											style={{ fontSize: 12, padding: "5px 10px" }}
+											onClick={() => setBannerFileId(null)}
+										>
+											Default Banner
+										</button>
+									</>
+								)}
+							</div>
+							<div className="c2-banner-picker">
+								{BANNER_SWATCHES.map((c) => (
+									<button
+										key={c}
+										type="button"
+										className={`c2-banner-swatch${bannerColor === c ? " active" : ""}`}
+										style={{ background: c }}
+										onClick={() => setBannerColor(c)}
+										title={c}
+									/>
+								))}
+								<label className="c2-banner-custom" title="Custom banner color">
+									<input
+										type="color"
+										value={bannerColor || "#5865f2"}
+										onChange={(e) => setBannerColor(e.target.value)}
+									/>
+									<span>Custom</span>
+								</label>
+							</div>
 						</div>
-					)}
+
+						{error && <div className="c2-banner error">{error}</div>}
+						{success && <div className="c2-banner info">Profile saved!</div>}
+
+						<div style={{ display: "flex", gap: 8 }}>
+							<button className="c2-btn-primary" onClick={handleSave} disabled={saving}>
+								{saving ? "Saving…" : "Save changes"}
+							</button>
+							<button className="c2-btn-secondary" onClick={onClose}>
+								Cancel
+							</button>
+						</div>
+
+						{/* Privacy & Blocked Users */}
+						<div className="c2-privacy-section">
+							<h3 className="c2-privacy-heading">Privacy &amp; Blocked Users</h3>
+							<div className="c2-privacy-grid">
+								<div>
+									<div className="c2-form-label">Who can send me DMs</div>
+									<select
+										className="c2-form-input"
+										value={dmPolicy}
+										onChange={(e) => setDmPolicy(e.target.value)}
+									>
+										<option value="everyone">Everyone</option>
+										<option value="friends">Friends only</option>
+										<option value="none">No one</option>
+									</select>
+								</div>
+								<div>
+									<div className="c2-form-label">Who can send friend requests</div>
+									<select
+										className="c2-form-input"
+										value={friendPolicy}
+										onChange={(e) => setFriendPolicy(e.target.value)}
+									>
+										<option value="everyone">Everyone</option>
+										<option value="none">No one</option>
+									</select>
+								</div>
+							</div>
+							{privacySuccess && <div className="c2-banner info">Privacy settings saved!</div>}
+							<div>
+								<button
+									type="button"
+									className="c2-btn-secondary"
+									onClick={handleSavePrivacy}
+									disabled={savingPrivacy}
+								>
+									{savingPrivacy ? "Saving…" : "Save Privacy Settings"}
+								</button>
+							</div>
+
+							<div>
+								<div className="c2-form-label">Blocked Users ({blockedUsers.length})</div>
+								{blockedUsers.length === 0 ? (
+									<div style={{ color: "#949ba4", fontSize: 12 }}>You haven&apos;t blocked anyone.</div>
+								) : (
+									<div className="c2-blocked-list">
+										{blockedUsers.map((u) => {
+											const uid = typeof u === "string" ? u : (u.id || u.userId);
+											const label = typeof u === "string" ? u : (u.displayName || u.name || uid);
+											return (
+												<div key={uid} className="c2-blocked-row">
+													<span className="c2-blocked-name">{label}</span>
+													<button
+														type="button"
+														className="c2-btn-secondary"
+														style={{ padding: "3px 10px", fontSize: 12 }}
+														onClick={() => handleUnblock(uid)}
+													>
+														Unblock
+													</button>
+												</div>
+											);
+										})}
+									</div>
+								)}
+							</div>
+						</div>
+					</div>
+
+					<div className="c2-profile-preview-col">
+						<div className="c2-form-label" style={{ marginBottom: 0 }}>Preview</div>
+						<div
+							style={{
+								background: "#111214",
+								border: "1px solid #2b2d31",
+								borderRadius: 10,
+								overflow: "hidden",
+							}}
+						>
+							<ProfileBanner bannerColor={bannerColor || color} bannerFileId={bannerFileId} height={84} />
+							<div style={{ padding: "0 14px 14px", marginTop: -30, position: "relative", zIndex: 2 }}>
+								<div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 8 }}>
+									<div className="c2-profile-avatar-wrap" onClick={() => avatarInputRef.current?.click()} title="Change & crop avatar" style={{ border: "4px solid #111214", borderRadius: "50%" }}>
+										<div className="c2-profile-avatar" style={{ width: 68, height: 68, fontSize: 26 }}>
+											{avatarUrl && !avatarFailed
+												? <img src={avatarUrl} alt="" onError={() => setAvatarFailed(true)} />
+												: <span style={{ color }}>{initials}</span>
+											}
+										</div>
+										<div className="c2-profile-avatar-change"><Icon name="pencil" size={14} /></div>
+									</div>
+									<div style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "flex-end", paddingBottom: 4 }}>
+										<button
+											type="button"
+											className="c2-btn-secondary"
+											style={{ fontSize: 11, padding: "4px 8px" }}
+											onClick={() => avatarInputRef.current?.click()}
+										>
+											Avatar
+										</button>
+										{avatarUrl && !avatarFailed && (
+											<button
+												type="button"
+												className="c2-btn-secondary"
+												style={{ fontSize: 11, padding: "4px 8px" }}
+												onClick={() => setCropState({ src: avatarUrl, file: null, isObjectUrl: false })}
+											>
+												Crop
+											</button>
+										)}
+										{avatarFileId && (
+											<button
+												type="button"
+												className="c2-btn-secondary"
+												style={{ fontSize: 11, padding: "4px 8px" }}
+												onClick={() => setAvatarFileId(null)}
+												title="Remove avatar"
+											>
+												Remove
+											</button>
+										)}
+									</div>
+								</div>
+								<input
+									ref={avatarInputRef}
+									type="file"
+									accept="image/png,image/jpeg,image/gif,image/webp"
+									style={{ display: "none" }}
+									onChange={handleAvatarChange}
+								/>
+								<div style={{ marginTop: 8 }}>
+									<div style={{ color: "#f2f3f5", fontWeight: 700, fontSize: 16 }}>
+										{displayName.trim() || me?.displayName || me?.name}
+									</div>
+									<div style={{ color: "#949ba4", fontSize: 12 }}>
+										{me?.name}{pronouns.trim() ? ` • ${pronouns.trim()}` : ""}
+									</div>
+									<div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 6, background: "#1e1f22", padding: "3px 8px", borderRadius: 6, fontSize: 11, color: "#dbdee1" }}>
+										<span style={{ width: 8, height: 8, borderRadius: "50%", background: statusColorOf(statusPreset) }} />
+										<span>{statusPreset}</span>
+										{status.trim() && <span style={{ color: "#949ba4" }}>— {status.trim()}</span>}
+									</div>
+									{bio.trim() && (
+										<div style={{ marginTop: 8, fontSize: 12, color: "#dbdee1", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+											{bio.trim()}
+										</div>
+									)}
+								</div>
+							</div>
+						</div>
+					</div>
 				</div>
 			</div>
 
