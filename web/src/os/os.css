@@ -306,6 +306,8 @@
 	box-shadow: var(--os-shadow);
 	padding: 4px;
 	min-width: 180px;
+	max-height: calc(100vh - 64px);
+	overflow-y: auto;
 	backdrop-filter: blur(16px);
 }
 

@@ -1707,6 +1707,7 @@ function BellScheduleTab() {
 				setPeriods(Array.isArray(bs.periods) ? bs.periods : []);
 			}
 			setNotice("Bell schedule saved.");
+			window.dispatchEvent(new Event("mathlabos-bell-updated"));
 		} catch (e) {
 			setErr(e.message || "Failed to save bell schedule.");
 		} finally {

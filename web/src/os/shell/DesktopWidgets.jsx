@@ -90,21 +90,29 @@ export function useBellSchedule() {
 				const res = await fetch("/api/config", { cache: "no-store" });
 				if (!res.ok || cancelled) return;
 				const data = await res.json().catch(() => null);
-				if (!cancelled && Array.isArray(data?.bellSchedule) && data.bellSchedule.length > 0) {
-					setServerSchedule(data.bellSchedule.map((p, idx) => ({
-						id: String(p.id ?? idx + 1),
-						start: p.start,
-						end: p.end,
-						label: p.label || `Period ${idx + 1}`,
-					})));
+				const bs = data?.bellSchedule;
+				const rawPeriods = Array.isArray(bs) ? bs : (Array.isArray(bs?.periods) ? bs.periods : null);
+				if (!cancelled && rawPeriods) {
+					setServerSchedule(
+						bs && !Array.isArray(bs) && bs.enabled === false
+							? []
+							: rawPeriods.map((p, idx) => ({
+								id: String(p.id ?? idx + 1),
+								start: p.start,
+								end: p.end,
+								label: p.label || `Period ${idx + 1}`,
+							}))
+					);
 				}
 			} catch {}
 		}
 		fetchConfig();
 		const cfgTimer = setInterval(fetchConfig, 5 * 60 * 1000);
+		window.addEventListener("mathlabos-bell-updated", fetchConfig);
 		return () => {
 			cancelled = true;
 			clearInterval(cfgTimer);
+			window.removeEventListener("mathlabos-bell-updated", fetchConfig);
 		};
 	}, []);
 
@@ -442,7 +450,9 @@ function BellCountdownWidget({ onClose }) {
 					? `${bell.current.start} – ${bell.current.end}`
 					: bell.next
 						? `Starts at ${bell.next.start}`
-						: "All 7 periods complete"}
+						: schedule.length === 0
+							? "Bell schedule disabled"
+							: `All ${schedule.length} periods complete`}
 			</div>
 			{editing && (
 				<div className="os-widget-bell-edit">
