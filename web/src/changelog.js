@@ -1,6 +1,21 @@
 // What changed in each version of MathLab, newest first. Add a new entry at the top for every release.
 export const CHANGELOG = [
 	{
+		version: "2.1",
+		date: "2026-12-18",
+		changes: [
+			"Chat GIFs (Klipy): Added a Discord-style GIF button and searchable Klipy GIF picker with Trending, Hype, Laugh, GG, Love, Shocked, Sad, and Dance categories, plus proxied inline animated GIF embeds.",
+			"Chat Upgrades: Added per-channel Slow Mode (`5s`, `30s`, `5m`) and Channel Lockdown controls for moderators, Followed Threads bookmarks, Message Forwarding & Quote Replies, Walkie-Talkie Voice Messages with waveform playback, Group DMs, toggleable DM Read Receipts, Slash Commands (`/roll`, `/8ball`, `/flip`, `/poll`, `/calc`, `/remind`), Community Events with countdowns & RSVPs, and a Flair Shop for profile frames and nameplates.",
+			"Multiplayer Game Lobbies: Added real-time WebSocket lobbies launched right from Chat for Connect 4, Chess, Uno Match, and Drawing/Skribbl.",
+			"Voice Hangouts: Added Screen Sharing spotlight stage with fullscreen, Watch Together synced video rooms, built-in WebAudio Lo-Fi Radio Bot, 8-effect Voice Soundboard with cooldowns, and Live Speech-to-Text Captions.",
+			"Profile & Avatars: Added image cropping for avatars and banners, default MathLabOS grid banner, and a compact two-column Edit Profile layout.",
+			"Browser & Files: Added Incognito / Private Browser Windows, pure-JS QR Code & Link Share Sheet, Chrome-style Download Manager Drawer with 1-click Save to Files, 30-day Trash / Recycle Bin in FilesApp, and a LaTeX / Scientific Equation Builder with PNG export.",
+			"ChromeOS Desktop & Bell Schedule: Added Virtual Desks (`Desk 1 (School)`, `Desk 2 (Chill)`, `+ New Desk`), Window Always-on-Top Pin and Opacity controls, Focus / Study Mode blocker, Quick AirDrop between online friends, Admin Live Alerts & Session Kick, Panic Key (`Ctrl+Shift+X` / Double `Esc`), and an Admin-configured Bell Schedule widget & shelf countdown with 1-click presets.",
+			"Animated Wallpapers & Daily Verse: Added 8 animated wallpapers (Gradient Waves, Starfield, Time-of-Day Sky, Aurora Borealis, Matrix Rain, Floating Bokeh, Synthwave Grid, Midnight Fireflies) plus 3 Holiday animated wallpapers (Christmas Snowfall, Christmas Lights, New Year Fireworks), and a Verse of the Day Config with 50 presets and custom verse support.",
+			"Security & Maintenance: Strengthened anti-impersonation (blocking `jordan` and lookalikes/homoglyphs in both usernames and display names) and anti-harassment filtering, added an Updating screen on new deployments, upgraded the Maintenance screen with live countdown, and synced holiday announcement acknowledgments to accounts.",
+		],
+	},
+	{
 		version: "2.0",
 		date: "2026-12-18",
 		changes: [

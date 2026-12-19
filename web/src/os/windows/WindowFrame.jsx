@@ -263,7 +263,7 @@ export default function WindowFrame({ window: win }) {
 					top: rect.y,
 					width: rect.w,
 					height: rect.h,
-					zIndex: win.pinnedTop ? win.z + 1000 : win.z,
+					zIndex: (win.pinnedTop ? 1000 : 10) + win.z,
 					opacity: typeof win.opacity === "number" ? win.opacity : 1,
 				}}
 				onPointerDownCapture={handleFocusCapture}

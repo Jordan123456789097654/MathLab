@@ -1286,7 +1286,7 @@
 	max-height: calc(100vh - 96px);
 	overflow-y: auto;
 	pointer-events: none;
-	z-index: 2;
+	z-index: 1;
 }
 
 .os-widget-card {
