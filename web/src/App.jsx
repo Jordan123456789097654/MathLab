@@ -23,6 +23,7 @@ import ChatV2App from "./chat2/ChatV2App.jsx";
 import Pending from "./components/Pending.jsx";
 import OSRoot from "./os/OSRoot.jsx";
 import SignInScreen from "./components/SignInScreen.jsx";
+import "./opium-landing.css";
 import Maintenance from "./os/shell/Maintenance.jsx";
 import DownloadsPage from "./browser/DownloadsPage.jsx";
 import "./browser/browser-features.css";
@@ -1974,58 +1975,13 @@ function TabPage({
 				/>
 			)}
 			{showNewTab && (
-				<div className="landing active">
-					<div className="landing-hero">
-						<ClockGreeting />
-
-						<div className="landing-logo" role="img" aria-label="MathLab">
-							<svg xmlns="http://www.w3.org/2000/svg" width="300" height="68" viewBox="0 0 300 68">
-								<text x="150" y="50" textAnchor="middle" fontFamily="Segoe UI, system-ui, sans-serif" fontSize="48" fontWeight="600" letterSpacing="-0.5">
-									<tspan fill="#e8eaed">Math</tspan>
-									<tspan fill="#8ab4f8">Lab</tspan>
-								</text>
-							</svg>
-						</div>
-
-						<form
-							className="landing-search"
-							autoComplete="off"
-							onSubmit={(e) => {
-								e.preventDefault();
-								if (query.trim()) onNavigate(query);
-							}}
-						>
-							<Icon name="search" size={20} />
-							<input type="text" placeholder="Search or enter an address" spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search or enter an address" />
-							<button type="submit" className="landing-go" aria-label="Go">
-								<Icon name="forward" size={18} />
-							</button>
-						</form>
-
-						{shortcuts.length > 0 && (
-							<div className="landing-links">
-								{shortcuts.map((site) => (
-									<SiteLink key={site.url} site={site} onOpen={() => onNavigate(site.url)} />
-								))}
-							</div>
-						)}
-						{recent.length > 0 && (
-							<>
-								<h3 className="landing-section">Recently visited</h3>
-								<div className="landing-links">
-									{recent.map((site) => (
-										<SiteLink key={site.url} site={site} onOpen={() => onNavigate(site.url)} />
-									))}
-								</div>
-							</>
-						)}
-					</div>
-
-					<button className="landing-customize" onClick={() => onOpenInternal("settings")}>
-						<Icon name="settings" size={16} />
-						<span>Customize</span>
-					</button>
-				</div>
+				<OpiumLanding
+					query={query}
+					setQuery={setQuery}
+					shortcuts={shortcuts}
+					onNavigate={onNavigate}
+					onOpenInternal={onOpenInternal}
+				/>
 			)}
 			{showInternal && (
 				<div className="internal active" style={isGamePage || page === "games" ? { padding: 0, display: "flex", flexDirection: "column", height: "100%" } : undefined}>
@@ -2060,6 +2016,198 @@ function TabPage({
 				</div>
 			)}
 		</>
+	);
+}
+
+const OPIUM_QUICK_APPS = [
+	{ title: "YouTube", url: "https://www.youtube.com", host: "youtube.com" },
+	{ title: "TikTok", url: "https://www.tiktok.com", host: "tiktok.com" },
+	{ title: "GeForce NOW", url: "https://play.geforcenow.com", host: "nvidia.com" },
+	{ title: "Kick", url: "https://kick.com", host: "kick.com" },
+	{ title: "Twitch", url: "https://www.twitch.tv", host: "twitch.tv" },
+	{ title: "Snapchat", url: "https://web.snapchat.com", host: "snapchat.com" },
+	{ title: "Instagram", url: "https://www.instagram.com", host: "instagram.com" },
+	{ title: "Discord", url: "https://discord.com/app", host: "discord.com" },
+	{ title: "Spotify", url: "https://open.spotify.com", host: "spotify.com" },
+	{ title: "GitHub", url: "https://github.com", host: "github.com" },
+	{ title: "Chat", internal: "chat", icon: "chat" },
+	{ title: "Games", internal: "games", icon: "starFilled" },
+];
+
+const OPIUM_STARS = Array.from({ length: 48 }, (_, i) => ({
+	left: `${(i * 37 + 13) % 100}%`,
+	top: `${(i * 23 + 7) % 85}%`,
+	size: i % 5 === 0 ? 3 : i % 2 === 0 ? 2 : 1.5,
+	dur: `${3 + (i % 4)}s`,
+	delay: `${(i % 7) * 0.45}s`,
+}));
+
+const OPIUM_FLAKES = Array.from({ length: 24 }, (_, i) => ({
+	left: `${(i * 41 + 5) % 100}%`,
+	size: i % 3 === 0 ? 4 : 2.5,
+	dur: `${7 + (i % 6)}s`,
+	delay: `${(i % 8) * 0.9}s`,
+}));
+
+function OpiumAppTile({ app, onClick }) {
+	const [failed, setFailed] = useState(false);
+	const letter = (app.title || "?").charAt(0).toUpperCase();
+	return (
+		<button type="button" className="opium-app-tile" onClick={onClick} title={app.url || `mathlab://${app.internal}`}>
+			<div className="opium-app-icon-box">
+				{app.icon ? (
+					<Icon name={app.icon} size={22} />
+				) : !failed && app.host ? (
+					<img
+						src={`/api/favicon?host=${encodeURIComponent(app.host)}`}
+						alt=""
+						onError={() => setFailed(true)}
+					/>
+				) : (
+					<span>{letter}</span>
+				)}
+			</div>
+			<span className="opium-app-label">{app.title}</span>
+		</button>
+	);
+}
+
+function OpiumLanding({ query, setQuery, shortcuts, onNavigate, onOpenInternal }) {
+	const [effectsOn, setEffectsOn] = useState(() => {
+		try { return localStorage.getItem("mathlab-opium-effects") !== "0"; } catch { return true; }
+	});
+	const [cloaked, setCloaked] = useState(false);
+	const [pingMs, setPingMs] = useState(null);
+
+	useEffect(() => {
+		let alive = true;
+		const measure = async () => {
+			const t0 = performance.now();
+			try {
+				await fetch("/api/config", { cache: "no-store" });
+				if (alive) setPingMs(Math.max(1, Math.round(performance.now() - t0)));
+			} catch {}
+		};
+		measure();
+		const id = setInterval(measure, 15000);
+		return () => { alive = false; clearInterval(id); };
+	}, []);
+
+	const toggleEffects = () => {
+		setEffectsOn((prev) => {
+			const next = !prev;
+			try { localStorage.setItem("mathlab-opium-effects", next ? "1" : "0"); } catch {}
+			return next;
+		});
+	};
+
+	const toggleCloak = () => {
+		setCloaked((prev) => {
+			const next = !prev;
+			try {
+				if (window.top && window.top.document) {
+					window.top.document.title = next ? "Home - Google Classroom" : "MathLabOS";
+				}
+				document.title = next ? "Home - Google Classroom" : "MathLab";
+			} catch {}
+			return next;
+		});
+	};
+
+	const extraApps = (shortcuts || [])
+		.slice(0, 6)
+		.map((s) => ({ title: s.title || hostOf(s.url), url: s.url, host: hostOf(s.url) }));
+	const tiles = extraApps.length > 0
+		? [...OPIUM_QUICK_APPS.slice(0, 12 - Math.min(4, extraApps.length)), ...extraApps.slice(0, 4)]
+		: OPIUM_QUICK_APPS;
+
+	return (
+		<div className="opium-landing active">
+			<div className="opium-sky" aria-hidden="true">
+				{OPIUM_STARS.map((s, idx) => (
+					<span
+						key={idx}
+						className="opium-star"
+						style={{ left: s.left, top: s.top, width: s.size, height: s.size, "--dur": s.dur, "--delay": s.delay }}
+					/>
+				))}
+				<div className="opium-moon" />
+				{effectsOn && OPIUM_FLAKES.map((f, idx) => (
+					<span
+						key={idx}
+						className="opium-snow"
+						style={{ left: f.left, width: f.size, height: f.size, "--dur": f.dur, "--delay": f.delay }}
+					/>
+				))}
+				<div className="opium-horizon" />
+			</div>
+
+			<div className="opium-center">
+				<div className="opium-brand" role="img" aria-label="MathLab">MathLab</div>
+
+				<form
+					className="opium-search"
+					autoComplete="off"
+					onSubmit={(e) => {
+						e.preventDefault();
+						if (query.trim()) onNavigate(query);
+					}}
+				>
+					<Icon name="search" size={18} />
+					<input
+						type="text"
+						placeholder="Search or enter URL"
+						spellCheck={false}
+						value={query}
+						onChange={(e) => setQuery(e.target.value)}
+						aria-label="Search or enter URL"
+					/>
+					<button type="submit" className="opium-search-go" aria-label="Go">
+						<Icon name="forward" size={18} />
+					</button>
+				</form>
+
+				<div className="opium-apps-grid">
+					{tiles.map((app, i) => (
+						<OpiumAppTile
+							key={`${app.title}-${i}`}
+							app={app}
+							onClick={() => (app.internal ? onOpenInternal(app.internal) : onNavigate(app.url))}
+						/>
+					))}
+				</div>
+			</div>
+
+			<footer className="opium-footer">
+				<div className="opium-footer-stats">
+					<span>MathLabOS</span>
+					<span>ping: {pingMs !== null ? `${pingMs}ms` : "—"}</span>
+					<span>base: {typeof window !== "undefined" ? window.location.host : "mathlab"}</span>
+				</div>
+				<div className="opium-footer-dock">
+					<button type="button" className="opium-dock-btn" onClick={() => onOpenInternal("games")}>
+						<Icon name="starFilled" size={16} />
+						<span>Games</span>
+					</button>
+					<button type="button" className="opium-dock-btn" onClick={() => onOpenInternal("chat")}>
+						<Icon name="chat" size={16} />
+						<span>Chat</span>
+					</button>
+					<button type="button" className={`opium-dock-btn${effectsOn ? " active" : ""}`} onClick={toggleEffects}>
+						<Icon name="starOutline" size={16} />
+						<span>Effects</span>
+					</button>
+					<button type="button" className={`opium-dock-btn${cloaked ? " active" : ""}`} onClick={toggleCloak}>
+						<Icon name="incognito" size={16} />
+						<span>{cloaked ? "Cloaked" : "Cloak"}</span>
+					</button>
+					<button type="button" className="opium-dock-btn" onClick={() => onOpenInternal("settings")}>
+						<Icon name="settings" size={16} />
+						<span>Settings</span>
+					</button>
+				</div>
+			</footer>
+		</div>
 	);
 }
 
