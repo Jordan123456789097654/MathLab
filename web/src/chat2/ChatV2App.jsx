@@ -2158,96 +2158,24 @@ export default function ChatV2App({ windowId, props }) {
 							{activeChannel && (
 								<>
 									<span style={{ color: "#80848e", fontSize: 19, fontWeight: 600 }}>
-										{activeChannel.locked ? "🔒" : "#"}
+										{activeChannel.locked ? (
+											<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-label="Locked">
+												<path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>
+											</svg>
+										) : "#"}
 									</span>
 									<span className="c2-header-title">{activeChannel.name}</span>
-									<button
-							className={`c2-header-btn c2-header-pill-btn${showArcadeLobby ? " active" : ""}`}
-							title="Multiplayer Game Lobbies (Connect 4, Chess, Uno, Skribbl)"
-							onClick={() => setShowArcadeLobby(true)}
-						>
-							<span>🎮 Game Lobbies</span>
-						</button>
-						<button
-							className={`c2-header-btn c2-header-pill-btn${showEvents ? " active" : ""}`}
-							title="Community Events & Countdowns"
-							onClick={() => {
-								setShowEvents(true);
-								api("GET", `${BASE}/events`)
-									.then((d) => setEventsList(Array.isArray(d) ? d : (d?.events || [])))
-									.catch(() => {});
-							}}
-						>
-							<span>📅 Events{eventsList.length > 0 ? ` (${eventsList.length})` : ""}</span>
-						</button>
-						<div style={{ position: "relative" }}>
-							<button
-								className={`c2-header-btn c2-header-pill-btn${showFollowedThreads ? " active" : ""}`}
-								title="Followed Threads"
-								onClick={() => setShowFollowedThreads((v) => !v)}
-							>
-								<span>🔖 Threads{followedThreads.length > 0 ? ` (${followedThreads.length})` : ""}</span>
-							</button>
-							{showFollowedThreads && (
-								<div className="c2-scheduled-popover" style={{ width: 320 }}>
-									<div className="c2-scheduled-head">
-										<span>Followed Threads</span>
-										<button type="button" onClick={() => setShowFollowedThreads(false)} title="Close">
-											<Icon name="close" size={14} />
-										</button>
-									</div>
-									{followedThreads.length === 0 ? (
-										<div className="c2-scheduled-empty">No followed threads yet. Click 🔔 on any message to bookmark its thread!</div>
-									) : (
-										<div className="c2-scheduled-list">
-											{followedThreads.map((t) => {
-												const tid = t.threadId || t.id;
-												return (
-													<div key={tid} className="c2-scheduled-item">
-														<div style={{ fontSize: 11, color: "#8ab4f8", fontWeight: 600 }}>
-															#{t.channelName || "channel"} · {t.authorName || "User"}
-														</div>
-														<div className="c2-scheduled-text">{t.preview || "Thread"}</div>
-														<div className="c2-scheduled-meta">
-															<button
-																type="button"
-																className="c2-btn-primary"
-																style={{ padding: "3px 8px", fontSize: 11 }}
-																onClick={() => {
-																	setShowFollowedThreads(false);
-																	const ch = channels.find((c) => c.id === t.channelId);
-																	if (ch) selectChannel(ch);
-																	setHighlightMsgId(tid);
-																	setTimeout(() => setHighlightMsgId((cur) => (cur === tid ? null : cur)), 3500);
-																}}
-															>
-																Jump
-															</button>
-															<button
-																type="button"
-																className="c2-mod-btn danger"
-																onClick={() => handleToggleFollowThread({ id: tid, channelId: t.channelId })}
-															>
-																Unfollow
-															</button>
-														</div>
-													</div>
-												);
-											})}
-										</div>
-									)}
-								</div>
-							)}
-						</div>
-						{isModerator && (
+									{isModerator && (
 										<button
 											type="button"
 											className="c2-header-btn"
 											title="Channel Settings (Slow mode & Lock)"
 											onClick={() => setChannelSettingsTarget(activeChannel)}
-											style={{ fontSize: 14, padding: "2px 6px" }}
+											style={{ padding: "4px 6px" }}
 										>
-											⚙
+											<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+												<path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+											</svg>
 										</button>
 									)}
 								</>
@@ -2296,7 +2224,10 @@ export default function ChatV2App({ windowId, props }) {
 							title="Multiplayer Game Lobbies (Connect 4, Chess, Uno, Skribbl)"
 							onClick={() => setShowArcadeLobby(true)}
 						>
-							<span>🎮 Game Lobbies</span>
+							<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+								<path d="M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4-3c-.83 0-1.5-.67-1.5-1.5S18.67 9 19.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/>
+							</svg>
+							<span>Games</span>
 						</button>
 						<button
 							className={`c2-header-btn c2-header-pill-btn${showEvents ? " active" : ""}`}
@@ -2308,7 +2239,10 @@ export default function ChatV2App({ windowId, props }) {
 									.catch(() => {});
 							}}
 						>
-							<span>📅 Events{eventsList.length > 0 ? ` (${eventsList.length})` : ""}</span>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+								<path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V9h14v11z"/>
+							</svg>
+							<span>Events{eventsList.length > 0 ? ` (${eventsList.length})` : ""}</span>
 						</button>
 						<div style={{ position: "relative" }}>
 							<button
@@ -2316,7 +2250,10 @@ export default function ChatV2App({ windowId, props }) {
 								title="Followed Threads"
 								onClick={() => setShowFollowedThreads((v) => !v)}
 							>
-								<span>🔖 Threads{followedThreads.length > 0 ? ` (${followedThreads.length})` : ""}</span>
+								<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+									<path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"/>
+								</svg>
+								<span>Threads{followedThreads.length > 0 ? ` (${followedThreads.length})` : ""}</span>
 							</button>
 							{showFollowedThreads && (
 								<div className="c2-scheduled-popover" style={{ width: 320 }}>
