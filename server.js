@@ -560,52 +560,51 @@ async function handleChatV2Extensions(req, res, pathname, body, url) {
 		const catRaw = String(url?.searchParams?.get("category") || "trending").trim();
 		const query = (qRaw || (catRaw === "all" || catRaw === "trending" ? "trending" : catRaw)).slice(0, 60);
 		const slug = query.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "trending";
+		const klipyKey = process.env.KLIPY_API_KEY || "Q5d7dEIX4aPiOZNjvtPar9cc6sq2t3F91ek06ABBPtuKU4bT5m7A8rlsOCHhhjau";
 		globalThis.__gifCache = globalThis.__gifCache || new Map();
-		const cached = globalThis.__gifCache.get(`klipy:${slug}`);
+		const cached = globalThis.__gifCache.get(`klipy-api:${slug}`);
 		if (cached && Date.now() - cached.ts < 120000) {
 			return sendJson(res, 200, { gifs: cached.gifs, query });
 		}
 		const FALLBACK_GIFS = [
-			"https://static.klipy.com/ii/d7aec6f6f171607374b2065c836f92f4/ec/f3/OXB1QWhn.gif",
-			"https://static.klipy.com/ii/c3a19a0b747a76e98651f2b9a3cca5ff/15/a3/E10wQjEC.webp",
-			"https://static.klipy.com/ii/c44064a00e4b7451969381d90dea1769/4a/63/zRqGs2Zk.webp",
-			"https://media.tenor.com/suuw87y7kEwAAAAM/excited-dance.gif",
+			{ id: "fb-1", title: "Excited Dance", rawUrl: "https://static.klipy.com/ii/d7aec6f6f171607374b2065c836f92f4/ec/f3/OXB1QWhn.gif", previewRawUrl: "https://static.klipy.com/ii/d7aec6f6f171607374b2065c836f92f4/ec/f3/OXB1QWhn.gif" },
+			{ id: "fb-2", title: "Reaction", rawUrl: "https://static.klipy.com/ii/c3a19a0b747a76e98651f2b9a3cca5ff/15/a3/E10wQjEC.webp", previewRawUrl: "https://static.klipy.com/ii/c3a19a0b747a76e98651f2b9a3cca5ff/15/a3/E10wQjEC.webp" },
+			{ id: "fb-3", title: "Vibe", rawUrl: "https://static.klipy.com/ii/c44064a00e4b7451969381d90dea1769/4a/63/zRqGs2Zk.webp", previewRawUrl: "https://static.klipy.com/ii/c44064a00e4b7451969381d90dea1769/4a/63/zRqGs2Zk.webp" },
 		];
-		let urls = [];
+		let items = [];
 		try {
-			const klipyUrl = query === "trending"
-				? "https://klipy.com/"
-				: `https://klipy.com/search?q=${encodeURIComponent(query)}`;
-			const pageRes = await fetch(klipyUrl, {
-				headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+			const apiUrl = query === "trending"
+				? `https://api.klipy.com/api/v1/${klipyKey}/gifs/trending?per_page=24&customer_id=${encodeURIComponent(me)}`
+				: `https://api.klipy.com/api/v1/${klipyKey}/gifs/search?q=${encodeURIComponent(query)}&per_page=24&customer_id=${encodeURIComponent(me)}`;
+			const apiRes = await fetch(apiUrl, {
+				headers: { "User-Agent": "MathLabOS/1.0", Accept: "application/json" },
 				signal: AbortSignal.timeout(5000),
 			});
-			if (pageRes.ok) {
-				const html = await pageRes.text();
-				const matches = [...html.matchAll(/https:\/\/static\.klipy\.com\/ii\/[^"\\\s<>]+\.(?:gif|webp)/gi)].map((m) => m[0]);
-				urls = [...new Set(matches)].slice(0, 24);
+			if (apiRes.ok) {
+				const json = await apiRes.json().catch(() => null);
+				const list = Array.isArray(json?.data?.data) ? json.data.data : [];
+				for (const item of list) {
+					const fullUrl = item?.file?.md?.gif?.url || item?.file?.hd?.gif?.url || item?.file?.sm?.gif?.url;
+					const previewUrl = item?.file?.sm?.gif?.url || item?.file?.sm?.webp?.url || fullUrl;
+					if (fullUrl) {
+						items.push({
+							id: String(item.id || items.length),
+							title: String(item.title || query),
+							rawUrl: fullUrl,
+							previewRawUrl: previewUrl,
+						});
+					}
+				}
 			}
 		} catch {}
-		if (urls.length === 0) {
-			try {
-				const tenorRes = await fetch(`https://tenor.com/search/${encodeURIComponent(slug)}-gifs`, {
-					headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
-					signal: AbortSignal.timeout(5000),
-				});
-				if (tenorRes.ok) {
-					const html = await tenorRes.text();
-					const matches = [...html.matchAll(/https:\/\/media1?\.tenor\.com\/[^"\\\s<>]+\.gif/g)].map((m) => m[0]);
-					urls = [...new Set(matches)].slice(0, 24);
-				}
-			} catch {}
-		}
-		if (urls.length === 0) urls = FALLBACK_GIFS;
-		const gifs = urls.map((rawUrl, i) => ({
-			id: `gif-${slug}-${i}`,
-			title: `${query} GIF ${i + 1}`,
-			url: `/api/v2/chat/gifs/media?url=${encodeURIComponent(rawUrl)}`,
+		if (items.length === 0) items = FALLBACK_GIFS;
+		const gifs = items.map((it) => ({
+			id: `klipy-${it.id}`,
+			title: it.title,
+			url: `/api/v2/chat/gifs/media?url=${encodeURIComponent(it.rawUrl)}`,
+			previewUrl: `/api/v2/chat/gifs/media?url=${encodeURIComponent(it.previewRawUrl || it.rawUrl)}`,
 		}));
-		globalThis.__gifCache.set(`klipy:${slug}`, { ts: Date.now(), gifs });
+		globalThis.__gifCache.set(`klipy-api:${slug}`, { ts: Date.now(), gifs });
 		if (globalThis.__gifCache.size > 60) {
 			const firstKey = globalThis.__gifCache.keys().next().value;
 			globalThis.__gifCache.delete(firstKey);

@@ -1239,7 +1239,7 @@ export default function ChatComposer({
 												onClick={() => sendReactionGif(gif)}
 												title={gif.title}
 											>
-												<img src={gif.url} alt={gif.title} loading="lazy" />
+												<img src={gif.previewUrl || gif.url} alt={gif.title} loading="lazy" />
 											</button>
 										))}
 									</div>
