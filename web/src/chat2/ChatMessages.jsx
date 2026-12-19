@@ -575,10 +575,31 @@ function Message({
 					</div>
 				)}
 
-				<div
-					className="c2-msg-body"
-					dangerouslySetInnerHTML={{ __html: html }}
-				/>
+				{(() => {
+					const rawText = String(msg.text || "");
+					const gifMatches = [...rawText.matchAll(/\[gif:(\/api\/v2\/chat\/gifs\/media\?url=[^\]]+|https:\/\/[^\]]+\.gif)\]/g)].map((m) => m[1]);
+					const strippedText = rawText.replace(/\[gif:[^\]]+\]/g, "").trim();
+					return (
+						<>
+							{strippedText && (
+								<div
+									className="c2-msg-body"
+									dangerouslySetInnerHTML={{ __html: msg.html || highlightMentions(renderMarkdown(strippedText), myName) }}
+								/>
+							)}
+							{gifMatches.length > 0 && (
+								<div className="c2-gif-embeds">
+									{gifMatches.map((gUrl, gi) => (
+										<div key={gi} className="c2-gif-embed" onClick={() => onPreviewImage?.(gUrl, "GIF")}>
+											<img src={gUrl} alt="GIF" loading="lazy" />
+											<span className="c2-gif-badge">GIF</span>
+										</div>
+									))}
+								</div>
+							)}
+						</>
+					);
+				})()}
 				{msg.editedAt && <span className="c2-msg-edited">(edited)</span>}
 				{msg.filtered && <span className="c2-msg-filtered">⚠ filtered</span>}
 

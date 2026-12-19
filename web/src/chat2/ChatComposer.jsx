@@ -145,7 +145,9 @@ export default function ChatComposer({
 	const [recSeconds, setRecSeconds] = useState(0);
 	const [showEmoji, setShowEmoji] = useState(false);
 	const [emojiTab, setEmojiTab] = useState("standard"); // "standard" | "custom" | "gifs"
-	const [gifCategory, setGifCategory] = useState("all");
+	const [gifCategory, setGifCategory] = useState("trending");
+	const [gifsList, setGifsList] = useState([]);
+	const [gifsLoading, setGifsLoading] = useState(false);
 	const [emojiSearch, setEmojiSearch] = useState("");
 	const [customEmojis, setCustomEmojis] = useState([]);
 	const [showPoll, setShowPoll] = useState(false);
@@ -765,6 +767,32 @@ export default function ChatComposer({
 		}
 	};
 
+	useEffect(() => {
+		if (!showEmoji || emojiTab !== "gifs") return undefined;
+		let live = true;
+		setGifsLoading(true);
+		const timer = setTimeout(() => {
+			const q = emojiSearch.trim();
+			const params = new URLSearchParams();
+			if (q) params.set("q", q);
+			if (gifCategory) params.set("category", gifCategory);
+			api("GET", `${BASE}/gifs?${params.toString()}`)
+				.then((d) => {
+					if (live) setGifsList(Array.isArray(d?.gifs) ? d.gifs : []);
+				})
+				.catch(() => {
+					if (live) setGifsList([]);
+				})
+				.finally(() => {
+					if (live) setGifsLoading(false);
+				});
+		}, 250);
+		return () => {
+			live = false;
+			clearTimeout(timer);
+		};
+	}, [showEmoji, emojiTab, emojiSearch, gifCategory]);
+
 	const sendReactionGif = async (gif) => {
 		if (sending || isLockedForMe) return;
 		if (cooldownLeft > 0 && !isModOrAdmin) {
@@ -774,8 +802,9 @@ export default function ChatComposer({
 		setSending(true);
 		setError("");
 		try {
+			const bodyText = gif.url ? `[gif:${gif.url}]` : `${gif.emoji} **${gif.title}**`;
 			await api("POST", targetEndpoint, {
-				text: `${gif.emoji} **${gif.title}**`,
+				text: bodyText,
 			});
 			startSlowmodeCooldown();
 			setShowEmoji(false);
@@ -1145,7 +1174,7 @@ export default function ChatComposer({
 								className="c2-emoji-search"
 								placeholder={
 									emojiTab === "gifs"
-										? "Search reaction GIFs (e.g. hype, gg, laugh)…"
+										? "Search Klipy GIFs (e.g. hype, gg, cat)…"
 										: emojiTab === "custom"
 										? "Search custom emojis & stickers…"
 										: "Search emoji (e.g. fire, smile)…"
@@ -1174,22 +1203,22 @@ export default function ChatComposer({
 							) : emojiTab === "gifs" ? (
 								<div>
 									<div className="c2-gif-cats">
-										{["all", "hype", "laugh", "gg", "love", "shocked", "thinking"].map((cat) => (
+										{["trending", "hype", "laugh", "gg", "love", "shocked", "sad", "dance"].map((cat) => (
 											<button
 												key={cat}
 												type="button"
 												className={`c2-gif-cat-pill${gifCategory === cat ? " active" : ""}`}
 												onClick={() => setGifCategory(cat)}
 											>
-												{cat === "all" ? "All" : cat.toUpperCase()}
+												{cat.toUpperCase()}
 											</button>
 										))}
 									</div>
-									<div className="c2-gif-grid">
-										{filteredGifs.length === 0 && (
-											<div className="c2-emoji-empty">No matching reactions found.</div>
+									<div className="c2-gif-real-grid">
+										{gifsLoading && (
+											<div className="c2-emoji-empty">Searching GIFs…</div>
 										)}
-										{filteredGifs.map((gif) => (
+										{!gifsLoading && gifsList.length === 0 && filteredGifs.map((gif) => (
 											<button
 												key={gif.id}
 												type="button"
@@ -1200,6 +1229,17 @@ export default function ChatComposer({
 											>
 												<span className="c2-gif-card-emoji">{gif.emoji}</span>
 												<span className="c2-gif-card-title">{gif.title}</span>
+											</button>
+										))}
+										{!gifsLoading && gifsList.map((gif) => (
+											<button
+												key={gif.id}
+												type="button"
+												className="c2-gif-real-item"
+												onClick={() => sendReactionGif(gif)}
+												title={gif.title}
+											>
+												<img src={gif.url} alt={gif.title} loading="lazy" />
 											</button>
 										))}
 									</div>
@@ -1237,6 +1277,22 @@ export default function ChatComposer({
 							)}
 						</div>
 					)}
+
+					<button
+						type="button"
+						className="c2-composer-action c2-composer-gif-btn"
+						title="GIFs"
+						onClick={() => {
+							if (showEmoji && emojiTab === "gifs") {
+								setShowEmoji(false);
+							} else {
+								setEmojiTab("gifs");
+								setShowEmoji(true);
+							}
+						}}
+					>
+						GIF
+					</button>
 
 					<button className="c2-composer-action" title="Emoji" onClick={() => setShowEmoji((v) => !v)}>
 						<Icon name="emoji" size={18} />

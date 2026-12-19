@@ -527,6 +527,92 @@ async function handleChatV2Extensions(req, res, pathname, body, url) {
 	const isMod = isAdminAccount(me) || db.users[me]?.role === "mod";
 	const v2 = ensureChatV2Ext();
 
+	// 0b. Discord-style GIF search & SSRF-safe media proxy (Klipy primary, Tenor fallback)
+	if (req.method === "GET" && sub === "/gifs/media") {
+		const rawUrl = String(url?.searchParams?.get("url") || "").trim();
+		let parsed;
+		try { parsed = new URL(rawUrl); } catch { return sendJson(res, 400, { error: "Invalid GIF URL." }); }
+		const host = parsed.hostname.toLowerCase();
+		const allowed = host === "static.klipy.com" || host.endsWith(".klipy.com") || host === "media.tenor.com" || host === "media1.tenor.com" || host === "c.tenor.com" || host.endsWith(".giphy.com");
+		if (parsed.protocol !== "https:" || !allowed) {
+			return sendJson(res, 403, { error: "Host not allowed." });
+		}
+		try {
+			const upstream = await fetch(parsed.toString(), {
+				headers: { "User-Agent": "Mozilla/5.0 MathLabOS-GIF/1.0" },
+				signal: AbortSignal.timeout(8000),
+			});
+			if (!upstream.ok) return sendJson(res, upstream.status, { error: "GIF fetch failed." });
+			const buf = Buffer.from(await upstream.arrayBuffer());
+			res.writeHead(200, {
+				"Content-Type": upstream.headers.get("content-type") || "image/gif",
+				"Cache-Control": "public, max-age=86400",
+				"Content-Length": buf.length,
+			});
+			return res.end(buf);
+		} catch {
+			return sendJson(res, 502, { error: "Could not load GIF." });
+		}
+	}
+
+	if (req.method === "GET" && sub === "/gifs") {
+		const qRaw = String(url?.searchParams?.get("q") || "").trim();
+		const catRaw = String(url?.searchParams?.get("category") || "trending").trim();
+		const query = (qRaw || (catRaw === "all" || catRaw === "trending" ? "trending" : catRaw)).slice(0, 60);
+		const slug = query.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "trending";
+		globalThis.__gifCache = globalThis.__gifCache || new Map();
+		const cached = globalThis.__gifCache.get(`klipy:${slug}`);
+		if (cached && Date.now() - cached.ts < 120000) {
+			return sendJson(res, 200, { gifs: cached.gifs, query });
+		}
+		const FALLBACK_GIFS = [
+			"https://static.klipy.com/ii/d7aec6f6f171607374b2065c836f92f4/ec/f3/OXB1QWhn.gif",
+			"https://static.klipy.com/ii/c3a19a0b747a76e98651f2b9a3cca5ff/15/a3/E10wQjEC.webp",
+			"https://static.klipy.com/ii/c44064a00e4b7451969381d90dea1769/4a/63/zRqGs2Zk.webp",
+			"https://media.tenor.com/suuw87y7kEwAAAAM/excited-dance.gif",
+		];
+		let urls = [];
+		try {
+			const klipyUrl = query === "trending"
+				? "https://klipy.com/"
+				: `https://klipy.com/search?q=${encodeURIComponent(query)}`;
+			const pageRes = await fetch(klipyUrl, {
+				headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+				signal: AbortSignal.timeout(5000),
+			});
+			if (pageRes.ok) {
+				const html = await pageRes.text();
+				const matches = [...html.matchAll(/https:\/\/static\.klipy\.com\/ii\/[^"\\\s<>]+\.(?:gif|webp)/gi)].map((m) => m[0]);
+				urls = [...new Set(matches)].slice(0, 24);
+			}
+		} catch {}
+		if (urls.length === 0) {
+			try {
+				const tenorRes = await fetch(`https://tenor.com/search/${encodeURIComponent(slug)}-gifs`, {
+					headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+					signal: AbortSignal.timeout(5000),
+				});
+				if (tenorRes.ok) {
+					const html = await tenorRes.text();
+					const matches = [...html.matchAll(/https:\/\/media1?\.tenor\.com\/[^"\\\s<>]+\.gif/g)].map((m) => m[0]);
+					urls = [...new Set(matches)].slice(0, 24);
+				}
+			} catch {}
+		}
+		if (urls.length === 0) urls = FALLBACK_GIFS;
+		const gifs = urls.map((rawUrl, i) => ({
+			id: `gif-${slug}-${i}`,
+			title: `${query} GIF ${i + 1}`,
+			url: `/api/v2/chat/gifs/media?url=${encodeURIComponent(rawUrl)}`,
+		}));
+		globalThis.__gifCache.set(`klipy:${slug}`, { ts: Date.now(), gifs });
+		if (globalThis.__gifCache.size > 60) {
+			const firstKey = globalThis.__gifCache.keys().next().value;
+			globalThis.__gifCache.delete(firstKey);
+		}
+		return sendJson(res, 200, { gifs, query });
+	}
+
 	// 0. Anti-impersonation & anti-harassment guard on Chat v2 profile updates
 	if (req.method === "PUT" && sub === "/me/profile") {
 		if (typeof body?.displayName === "string" && isImpersonatingUsername(body.displayName, me)) {
