@@ -2270,11 +2270,10 @@
 }
 .c2-popover-badges {
 	display: flex;
-	gap: 4px;
+	gap: 5px;
 	flex-wrap: wrap;
-	justify-content: flex-end;
-	padding-top: 40px;
-	padding-bottom: 4px;
+	align-items: center;
+	padding: 0;
 }
 .c2-popover-badge {
 	display: inline-flex;
@@ -2282,15 +2281,14 @@
 	gap: 4px;
 	font-size: 11px;
 	font-weight: 700;
-	padding: 2px 6px;
-	border-radius: 4px;
+	padding: 2px 7px;
+	border-radius: 5px;
 	border: 1px solid;
 }
 .c2-popover-body {
-	margin: 12px;
-	padding: 12px;
-	background: #1e1f22;
-	border-radius: 8px;
+	margin: 0;
+	padding: 10px 16px 16px;
+	background: transparent;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;

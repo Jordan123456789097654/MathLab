@@ -339,6 +339,20 @@ function ProfilePopoverCard({
 					}
 					<span className="c2-popover-status-dot" style={{ background: presetColor }} />
 				</div>
+			</div>
+
+			<div className="c2-popover-body">
+				<div className="c2-popover-names">
+					<span className="c2-popover-display">{displayName}</span>
+					{user.role && user.role !== "member" && (
+						<span className={`c2-msg-role ${user.role}`}>{user.role}</span>
+					)}
+				</div>
+				<div className="c2-popover-handle">
+					{user.name}
+					{user.pronouns && <span className="c2-popover-pronouns"> • {user.pronouns}</span>}
+				</div>
+
 				{earnedBadges.length > 0 && (
 					<div className="c2-popover-badges">
 						{earnedBadges.map((b) => {
@@ -357,19 +371,6 @@ function ProfilePopoverCard({
 						})}
 					</div>
 				)}
-			</div>
-
-			<div className="c2-popover-body">
-				<div className="c2-popover-names">
-					<span className="c2-popover-display">{displayName}</span>
-					{user.role && user.role !== "member" && (
-						<span className={`c2-msg-role ${user.role}`}>{user.role}</span>
-					)}
-				</div>
-				<div className="c2-popover-handle">
-					{user.name}
-					{user.pronouns && <span className="c2-popover-pronouns"> • {user.pronouns}</span>}
-				</div>
 
 				{(user.status || user.statusPreset) && (
 					<div className="c2-popover-status-pill">
