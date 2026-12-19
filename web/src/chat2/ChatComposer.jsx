@@ -69,6 +69,7 @@ export default function ChatComposer({
 	const [notice, setNotice] = useState("");
 
 	const [mentionIndex, setMentionIndex] = useState(0);
+	const [dragOver, setDragOver] = useState(false);
 	const textareaRef = useRef(null);
 	const fileInputRef = useRef(null);
 	const recorderRef = useRef(null);
@@ -258,10 +259,9 @@ export default function ChatComposer({
 		return data.file;
 	}
 
-	const handleFileChange = async (e) => {
-		const files = Array.from(e.target.files || []);
+	const enqueueFiles = async (fileList) => {
+		const files = Array.from(fileList || []);
 		if (!files.length) return;
-		e.target.value = "";
 		const entries = files.map((f) => ({ key: Math.random(), file: f, name: f.name, uploading: true, fileId: null, error: null }));
 		setPendingFiles((prev) => [...prev, ...entries]);
 
@@ -277,6 +277,12 @@ export default function ChatComposer({
 				);
 			}
 		}
+	};
+
+	const handleFileChange = async (e) => {
+		const files = Array.from(e.target.files || []);
+		e.target.value = "";
+		await enqueueFiles(files);
 	};
 
 	const removePending = (key) => {
@@ -756,7 +762,28 @@ export default function ChatComposer({
 					</button>
 				</div>
 			) : (
-				<div className={`c2-composer-box${replyTo || editingMsg ? " has-reply" : ""}`} style={{ position: "relative" }}>
+				<div
+					className={`c2-composer-box${replyTo || editingMsg ? " has-reply" : ""}`}
+					style={{
+						position: "relative",
+						outline: dragOver ? "2px dashed #5865f2" : undefined,
+						outlineOffset: dragOver ? "-2px" : undefined,
+					}}
+					onDragOver={(e) => {
+						if (e.dataTransfer?.types?.includes("Files")) {
+							e.preventDefault();
+							setDragOver(true);
+						}
+					}}
+					onDragLeave={() => setDragOver(false)}
+					onDrop={(e) => {
+						setDragOver(false);
+						if (e.dataTransfer?.files?.length) {
+							e.preventDefault();
+							enqueueFiles(e.dataTransfer.files);
+						}
+					}}
+				>
 					{mentionOptions.length > 0 && (
 						<div className="c2-mention-popup" role="listbox" aria-label="Mention suggestions">
 							<div className="c2-mention-popup-hdr">Members, Roles &amp; Mentions</div>

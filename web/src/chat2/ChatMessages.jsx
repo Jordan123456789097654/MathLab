@@ -264,7 +264,7 @@ function VoiceAttachment({ file }) {
 	);
 }
 
-function Attachment({ file }) {
+function Attachment({ file, onPreviewImage }) {
 	const { kind, name, id } = file;
 	if (kind === "voice") return <VoiceAttachment file={file} />;
 	if (kind === "image") {
@@ -274,7 +274,8 @@ function Attachment({ file }) {
 				src={fileUrl(id)}
 				alt={name}
 				loading="lazy"
-				onClick={() => window.open(fileUrl(id), "_blank")}
+				style={{ cursor: "zoom-in" }}
+				onClick={() => onPreviewImage ? onPreviewImage(file) : window.open(fileUrl(id), "_blank")}
 			/>
 		);
 	}
@@ -389,6 +390,7 @@ function Message({
 	onVote,
 	onOpenThread,
 	onOpenProfilePopover,
+	onPreviewImage,
 }) {
 	const [avatarFailed, setAvatarFailed] = useState(false);
 
@@ -539,7 +541,7 @@ function Message({
 				{msg.attachments?.length > 0 && (
 					<div className="c2-attachments">
 						{msg.attachments.map((f) => (
-							<Attachment key={f.id} file={f} />
+							<Attachment key={f.id} file={f} onPreviewImage={onPreviewImage} />
 						))}
 					</div>
 				)}
@@ -640,12 +642,14 @@ export default function ChatMessages({
 	onEdit,
 	onOpenThread,
 	onOpenProfilePopover,
+	onPreviewImage,
 }) {
 	const [messages, setMessages] = useState([]);
 	const [emojiMap, setEmojiMap] = useState({});
 	const [loadingMore, setLoadingMore] = useState(false);
 	const [hasMore, setHasMore] = useState(true);
 	const [error, setError] = useState("");
+	const [lightboxFile, setLightboxFile] = useState(null);
 	const listRef = useRef(null);
 	const atBottomRef = useRef(true);
 	const prependingRef = useRef(false);
@@ -946,8 +950,67 @@ export default function ChatMessages({
 					onVote={handleVote}
 					onOpenThread={onOpenThread}
 					onOpenProfilePopover={onOpenProfilePopover}
+					onPreviewImage={setLightboxFile}
 				/>
 			))}
+			{lightboxFile && (
+				<div
+					onClick={() => setLightboxFile(null)}
+					onKeyDown={(e) => { if (e.key === "Escape") setLightboxFile(null); }}
+					tabIndex={-1}
+					style={{
+						position: "fixed",
+						inset: 0,
+						background: "rgba(0,0,0,0.84)",
+						zIndex: 9999,
+						display: "flex",
+						flexDirection: "column",
+						alignItems: "center",
+						justifyContent: "center",
+						padding: 24,
+						gap: 12,
+					}}
+				>
+					<img
+						src={fileUrl(lightboxFile.id)}
+						alt={lightboxFile.name || ""}
+						onClick={(e) => e.stopPropagation()}
+						style={{
+							maxWidth: "92vw",
+							maxHeight: "82vh",
+							borderRadius: 8,
+							boxShadow: "0 16px 48px rgba(0,0,0,0.7)",
+							objectFit: "contain",
+						}}
+					/>
+					<div onClick={(e) => e.stopPropagation()} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+						<a
+							href={fileUrl(lightboxFile.id)}
+							target="_blank"
+							rel="noreferrer"
+							style={{ color: "#8ab4f8", fontSize: 13, fontWeight: 600, textDecoration: "none" }}
+						>
+							Open Original
+						</a>
+						<button
+							type="button"
+							onClick={() => setLightboxFile(null)}
+							style={{
+								background: "#2b2d31",
+								border: "1px solid rgba(255,255,255,0.16)",
+								color: "#f2f3f5",
+								borderRadius: 6,
+								padding: "5px 12px",
+								fontSize: 12,
+								fontWeight: 600,
+								cursor: "pointer",
+							}}
+						>
+							Close
+						</button>
+					</div>
+				</div>
+			)}
 		</div>
 	);
 }

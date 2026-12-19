@@ -58,8 +58,16 @@ import AppBuilderApp from "./AppBuilderApp.jsx";
 import "./library/library-polish.css";
 import "./comingSoon.css";
 
+function GamesBrowserApp({ windowId, props }) {
+	return React.createElement(BrowserApp, {
+		windowId,
+		props: { ...(props || {}), url: props?.url || "mathlab://games" },
+	});
+}
+
 export const APPS = [
 	{ id: "browser", title: "Browser", icon: "globe", component: BrowserApp, pinned: true, launcher: true },
+	{ id: "games", title: "Games", icon: "sparkle", component: GamesBrowserApp, pinned: true, launcher: true },
 	{ id: "bible", title: "Bible", icon: "book", component: BibleApp, pinned: false, launcher: true },
 	{ id: "appbuilder", title: "App Builder", icon: "code", component: AppBuilderApp, pinned: false, launcher: true },
 	{ id: "files", title: "Files", icon: "folder", component: FilesApp, pinned: true, launcher: true },

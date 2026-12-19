@@ -2035,7 +2035,7 @@ function TabPage({
 						</div>
 					)}
 					{page === "games" && <GamesHubPage onOpenGame={(url) => onNavigate(url)} />}
-					{isGamePage && <StoreGameFrame gameId={gameId} />}
+					{isGamePage && <StoreGameFrame gameId={gameId} onBack={() => onNavigate("mathlab://games")} />}
 					{page === "settings" && (
 						<Settings
 							state={state}
@@ -2063,16 +2063,41 @@ function TabPage({
 	);
 }
 
-function GameHubCard({ game, onOpen }) {
+const GAME_FAVS_KEY = "mathlab-game-favs-v1";
+const GAME_RECENT_KEY = "mathlab-game-recent-v1";
+
+function loadGameIdList(key) {
+	try {
+		const raw = localStorage.getItem(key);
+		const arr = raw ? JSON.parse(raw) : [];
+		return Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : [];
+	} catch {
+		return [];
+	}
+}
+
+function recordRecentGame(id) {
+	if (!id) return;
+	const next = [id, ...loadGameIdList(GAME_RECENT_KEY).filter((x) => x !== id)].slice(0, 24);
+	try { localStorage.setItem(GAME_RECENT_KEY, JSON.stringify(next)); } catch {}
+}
+
+function toggleFavGame(id) {
+	const cur = loadGameIdList(GAME_FAVS_KEY);
+	const next = cur.includes(id) ? cur.filter((x) => x !== id) : [id, ...cur];
+	try { localStorage.setItem(GAME_FAVS_KEY, JSON.stringify(next)); } catch {}
+	return next;
+}
+
+function GameHubCard({ game, isFav, onToggleFav, onOpen }) {
 	const [imgFailed, setImgFailed] = useState(false);
 	const letter = (game.name || "?").charAt(0).toUpperCase();
 	let hue = 0;
 	for (const ch of String(game.name || "?")) hue = (hue * 31 + ch.charCodeAt(0)) >>> 0;
 	return (
-		<button
-			type="button"
-			onClick={() => onOpen(`mathlab://games/${game.id}`)}
+		<div
 			style={{
+				position: "relative",
 				display: "flex",
 				flexDirection: "column",
 				alignItems: "stretch",
@@ -2080,38 +2105,73 @@ function GameHubCard({ game, onOpen }) {
 				border: "1px solid rgba(255,255,255,0.08)",
 				borderRadius: 12,
 				overflow: "hidden",
-				cursor: "pointer",
-				padding: 0,
-				textAlign: "left",
-				color: "#e8eaed",
 				transition: "transform 0.12s, border-color 0.12s",
 			}}
-			title={`Play ${game.name}`}
 		>
-			<div style={{ width: "100%", aspectRatio: "16 / 10", background: "#14161c", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-				{game.icon && !imgFailed ? (
-					<img
-						src={game.icon}
-						alt=""
-						loading="lazy"
-						onError={() => setImgFailed(true)}
-						style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-					/>
-				) : (
-					<div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: `hsl(${hue % 360} 45% 28%)`, fontSize: 32, fontWeight: 700, color: "#fff" }}>
-						{letter}
+			<button
+				type="button"
+				onClick={() => onOpen(`mathlab://games/${game.id}`)}
+				style={{
+					display: "flex",
+					flexDirection: "column",
+					alignItems: "stretch",
+					background: "none",
+					border: "none",
+					cursor: "pointer",
+					padding: 0,
+					textAlign: "left",
+					color: "#e8eaed",
+				}}
+				title={`Play ${game.name}`}
+			>
+				<div style={{ width: "100%", aspectRatio: "16 / 10", background: "#14161c", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+					{game.icon && !imgFailed ? (
+						<img
+							src={game.icon}
+							alt=""
+							loading="lazy"
+							onError={() => setImgFailed(true)}
+							style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+						/>
+					) : (
+						<div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: `hsl(${hue % 360} 45% 28%)`, fontSize: 32, fontWeight: 700, color: "#fff" }}>
+							{letter}
+						</div>
+					)}
+				</div>
+				<div style={{ padding: "10px 36px 10px 12px" }}>
+					<div style={{ fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+						{game.name}
 					</div>
-				)}
-			</div>
-			<div style={{ padding: "10px 12px" }}>
-				<div style={{ fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-					{game.name}
+					<div style={{ fontSize: 11, color: "#9aa0a6", marginTop: 2 }}>
+						{game.developer || "MathLab Games"}
+					</div>
 				</div>
-				<div style={{ fontSize: 11, color: "#9aa0a6", marginTop: 2 }}>
-					mathlab://games/{game.id}
-				</div>
-			</div>
-		</button>
+			</button>
+			<button
+				type="button"
+				onClick={(e) => { e.stopPropagation(); onToggleFav?.(game.id); }}
+				title={isFav ? "Remove from Favorites" : "Add to Favorites"}
+				style={{
+					position: "absolute",
+					right: 8,
+					bottom: 10,
+					width: 26,
+					height: 26,
+					borderRadius: "50%",
+					border: "none",
+					background: "rgba(255,255,255,0.06)",
+					color: isFav ? "#fdd663" : "#9aa0a6",
+					cursor: "pointer",
+					fontSize: 14,
+					display: "flex",
+					alignItems: "center",
+					justifyContent: "center",
+				}}
+			>
+				{isFav ? "★" : "☆"}
+			</button>
+		</div>
 	);
 }
 
@@ -2119,6 +2179,9 @@ function GamesHubPage({ onOpenGame }) {
 	const [games, setGames] = useState(null);
 	const [error, setError] = useState("");
 	const [query, setQuery] = useState("");
+	const [filter, setFilter] = useState("all"); // all | featured | favorites | recent | ckv | ugs
+	const [favIds, setFavIds] = useState(() => loadGameIdList(GAME_FAVS_KEY));
+	const [recentIds] = useState(() => loadGameIdList(GAME_RECENT_KEY));
 	const [limit, setLimit] = useState(60);
 
 	useEffect(() => {
@@ -2129,49 +2192,148 @@ function GamesHubPage({ onOpenGame }) {
 		return () => { cancelled = true; };
 	}, []);
 
-	useEffect(() => { setLimit(60); }, [query]);
+	useEffect(() => { setLimit(60); }, [query, filter]);
 
+	const favSet = new Set(favIds);
+	const recentSet = new Set(recentIds);
 	const q = query.trim().toLowerCase();
-	const filtered = (games || []).filter((g) => !q || g.name.toLowerCase().includes(q));
-	const featured = !q ? (games || []).filter((g) => g.featured) : [];
-	const visible = filtered.slice(0, limit);
+
+	const filtered = (games || []).filter((g) => {
+		if (q && !g.name.toLowerCase().includes(q)) return false;
+		if (filter === "featured") return !!g.featured;
+		if (filter === "favorites") return favSet.has(g.id);
+		if (filter === "recent") return recentSet.has(g.id);
+		if (filter === "ckv") return g.developer === "CKV Arcade";
+		if (filter === "ugs") return g.developer === "UGS Arcade";
+		return true;
+	});
+
+	const ordered = filter === "recent"
+		? [...filtered].sort((a, b) => recentIds.indexOf(a.id) - recentIds.indexOf(b.id))
+		: filtered;
+	const featured = !q && filter === "all" ? (games || []).filter((g) => g.featured) : [];
+	const recentGames = !q && filter === "all"
+		? recentIds.map((id) => (games || []).find((g) => g.id === id)).filter(Boolean).slice(0, 6)
+		: [];
+	const visible = ordered.slice(0, limit);
+
+	const handleSurprise = () => {
+		if (!games || games.length === 0) return;
+		const pick = games[Math.floor(Math.random() * games.length)];
+		if (pick) onOpenGame(`mathlab://games/${pick.id}`);
+	};
+
+	const TABS = [
+		{ id: "all", label: "All Games" },
+		{ id: "featured", label: "Featured" },
+		{ id: "favorites", label: `Favorites (${favIds.length})` },
+		{ id: "recent", label: `Recently Played (${recentIds.length})` },
+		{ id: "ckv", label: "CKV Arcade" },
+		{ id: "ugs", label: "UGS Arcade" },
+	];
 
 	return (
 		<div style={{ flex: 1, overflowY: "auto", padding: "24px 28px", background: "#14161c", color: "#e8eaed" }}>
 			<div style={{ maxWidth: 1200, margin: "0 auto" }}>
-				<div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap", marginBottom: 20 }}>
+				<div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap", marginBottom: 16 }}>
 					<div>
 						<h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>MathLab Games</h1>
 						<div style={{ fontSize: 13, color: "#9aa0a6", marginTop: 4 }}>
-							{games ? `${filtered.length} games available at mathlab://games` : "Loading games…"}
+							{games ? `${ordered.length} games available at mathlab://games` : "Loading games…"}
 						</div>
 					</div>
-					<input
-						type="search"
-						value={query}
-						onChange={(e) => setQuery(e.target.value)}
-						placeholder="Search games…"
-						style={{
-							width: 280,
-							maxWidth: "100%",
-							padding: "9px 14px",
-							borderRadius: 999,
-							border: "1px solid rgba(255,255,255,0.14)",
-							background: "#1e2028",
-							color: "#e8eaed",
-							fontSize: 13,
-							outline: "none",
-						}}
-					/>
+					<div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+						<button
+							type="button"
+							onClick={handleSurprise}
+							disabled={!games || games.length === 0}
+							style={{
+								padding: "9px 14px",
+								borderRadius: 999,
+								border: "1px solid rgba(138,180,248,0.35)",
+								background: "rgba(138,180,248,0.14)",
+								color: "#8ab4f8",
+								fontSize: 13,
+								fontWeight: 600,
+								cursor: "pointer",
+							}}
+						>
+							Surprise Me
+						</button>
+						<input
+							type="search"
+							value={query}
+							onChange={(e) => setQuery(e.target.value)}
+							placeholder="Search 1,994 games…"
+							style={{
+								width: 260,
+								maxWidth: "100%",
+								padding: "9px 14px",
+								borderRadius: 999,
+								border: "1px solid rgba(255,255,255,0.14)",
+								background: "#1e2028",
+								color: "#e8eaed",
+								fontSize: 13,
+								outline: "none",
+							}}
+						/>
+					</div>
+				</div>
+
+				<div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 20 }}>
+					{TABS.map((t) => (
+						<button
+							key={t.id}
+							type="button"
+							onClick={() => setFilter(t.id)}
+							style={{
+								padding: "6px 14px",
+								borderRadius: 999,
+								border: "1px solid " + (filter === t.id ? "#8ab4f8" : "rgba(255,255,255,0.12)"),
+								background: filter === t.id ? "rgba(138,180,248,0.18)" : "#1e2028",
+								color: filter === t.id ? "#8ab4f8" : "#bdc1c6",
+								fontSize: 12,
+								fontWeight: 600,
+								cursor: "pointer",
+							}}
+						>
+							{t.label}
+						</button>
+					))}
 				</div>
 
 				{error && <div style={{ color: "#f28b82", marginBottom: 16 }}>{error}</div>}
+
+				{recentGames.length > 0 && (
+					<div style={{ marginBottom: 28 }}>
+						<h2 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 12px", color: "#bdc1c6" }}>Recently Played</h2>
+						<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 14 }}>
+							{recentGames.map((g) => (
+								<GameHubCard
+									key={g.id}
+									game={g}
+									isFav={favSet.has(g.id)}
+									onToggleFav={(id) => setFavIds(toggleFavGame(id))}
+									onOpen={onOpenGame}
+								/>
+							))}
+						</div>
+					</div>
+				)}
 
 				{featured.length > 0 && (
 					<div style={{ marginBottom: 28 }}>
 						<h2 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 12px", color: "#bdc1c6" }}>Featured</h2>
 						<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 14 }}>
-							{featured.map((g) => <GameHubCard key={g.id} game={g} onOpen={onOpenGame} />)}
+							{featured.map((g) => (
+								<GameHubCard
+									key={g.id}
+									game={g}
+									isFav={favSet.has(g.id)}
+									onToggleFav={(id) => setFavIds(toggleFavGame(id))}
+									onOpen={onOpenGame}
+								/>
+							))}
 						</div>
 					</div>
 				)}
@@ -2179,16 +2341,30 @@ function GamesHubPage({ onOpenGame }) {
 				{games && (
 					<div>
 						<h2 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 12px", color: "#bdc1c6" }}>
-							{q ? `Results (${filtered.length})` : "All Games"}
+							{q ? `Results (${ordered.length})` : (TABS.find((t) => t.id === filter)?.label || "All Games")}
 						</h2>
-						{filtered.length === 0 ? (
-							<div style={{ color: "#9aa0a6", fontSize: 14, padding: "24px 0" }}>No games match "{query}".</div>
+						{ordered.length === 0 ? (
+							<div style={{ color: "#9aa0a6", fontSize: 14, padding: "24px 0" }}>
+								{filter === "favorites"
+									? "No favorite games yet. Click ☆ on any game card to save it here."
+									: filter === "recent"
+									? "You haven't played any games yet."
+									: `No games match "${query}".`}
+							</div>
 						) : (
 							<>
 								<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 14 }}>
-									{visible.map((g) => <GameHubCard key={g.id} game={g} onOpen={onOpenGame} />)}
+									{visible.map((g) => (
+										<GameHubCard
+											key={g.id}
+											game={g}
+											isFav={favSet.has(g.id)}
+											onToggleFav={(id) => setFavIds(toggleFavGame(id))}
+											onOpen={onOpenGame}
+										/>
+									))}
 								</div>
-								{filtered.length > limit && (
+								{ordered.length > limit && (
 									<div style={{ display: "flex", justifyContent: "center", marginTop: 22 }}>
 										<button
 											type="button"
@@ -2204,7 +2380,7 @@ function GamesHubPage({ onOpenGame }) {
 												cursor: "pointer",
 											}}
 										>
-											Show more ({filtered.length - limit} remaining)
+											Show more ({ordered.length - limit} remaining)
 										</button>
 									</div>
 								)}
@@ -2217,10 +2393,17 @@ function GamesHubPage({ onOpenGame }) {
 	);
 }
 
-function StoreGameFrame({ gameId }) {
+function StoreGameFrame({ gameId, onBack }) {
+	const wrapRef = useRef(null);
 	const [srcDoc, setSrcDoc] = useState("");
 	const [error, setError] = useState("");
 	const [title, setTitle] = useState("Loading game…");
+	const [reloadNonce, setReloadNonce] = useState(0);
+	const [isFav, setIsFav] = useState(() => loadGameIdList(GAME_FAVS_KEY).includes(gameId));
+
+	useEffect(() => {
+		setIsFav(loadGameIdList(GAME_FAVS_KEY).includes(gameId));
+	}, [gameId]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -2231,7 +2414,10 @@ function StoreGameFrame({ gameId }) {
 			.then(async (res) => {
 				const app = res?.app;
 				if (!app) throw new Error("Game not found.");
-				if (!cancelled) setTitle(app.name || "Game");
+				if (!cancelled) {
+					setTitle(app.name || "Game");
+					recordRecentGame(app.id);
+				}
 				const pkgRes = await fetch(`/api/store/apps/${encodeURIComponent(app.id)}/package/${encodeURIComponent(app.version)}`, {
 					credentials: "same-origin",
 				});
@@ -2243,29 +2429,124 @@ function StoreGameFrame({ gameId }) {
 				if (!cancelled) setError(err?.message || "Failed to load game.");
 			});
 		return () => { cancelled = true; };
-	}, [gameId]);
+	}, [gameId, reloadNonce]);
 
-	if (error) {
-		return (
-			<div style={{ padding: 24, color: "#f28b82", fontSize: 14 }}>
-				Could not load game ({gameId}): {error}
-			</div>
-		);
-	}
-	if (!srcDoc) {
-		return (
-			<div style={{ display: "flex", alignItems: "center", justifyContent: "center", flex: 1, color: "#9aa0a6", fontSize: 14 }}>
-				Loading {title}…
-			</div>
-		);
-	}
+	const toggleFullscreen = () => {
+		const el = wrapRef.current;
+		if (!el) return;
+		if (document.fullscreenElement) {
+			document.exitFullscreen?.().catch(() => {});
+		} else {
+			el.requestFullscreen?.().catch(() => {});
+		}
+	};
+
 	return (
-		<iframe
-			title={title}
-			srcDoc={srcDoc}
-			sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-popups"
-			style={{ width: "100%", height: "100%", flex: 1, border: "none", display: "block", background: "#0b0d12" }}
-		/>
+		<div ref={wrapRef} style={{ display: "flex", flexDirection: "column", flex: 1, height: "100%", background: "#0b0d12" }}>
+			<div style={{
+				display: "flex",
+				alignItems: "center",
+				justifyContent: "space-between",
+				gap: 12,
+				padding: "8px 14px",
+				background: "#181a20",
+				borderBottom: "1px solid rgba(255,255,255,0.08)",
+				color: "#e8eaed",
+				fontSize: 13,
+			}}>
+				<div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+					{onBack && (
+						<button
+							type="button"
+							onClick={onBack}
+							style={{
+								background: "rgba(255,255,255,0.08)",
+								border: "none",
+								color: "#e8eaed",
+								borderRadius: 6,
+								padding: "5px 10px",
+								fontSize: 12,
+								fontWeight: 600,
+								cursor: "pointer",
+							}}
+						>
+							← All Games
+						</button>
+					)}
+					<strong style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</strong>
+				</div>
+				<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+					<button
+						type="button"
+						onClick={() => {
+							const next = toggleFavGame(gameId);
+							setIsFav(next.includes(gameId));
+						}}
+						style={{
+							background: "rgba(255,255,255,0.08)",
+							border: "none",
+							color: isFav ? "#fdd663" : "#e8eaed",
+							borderRadius: 6,
+							padding: "5px 10px",
+							fontSize: 12,
+							fontWeight: 600,
+							cursor: "pointer",
+						}}
+					>
+						{isFav ? "★ Favorited" : "☆ Favorite"}
+					</button>
+					<button
+						type="button"
+						onClick={() => setReloadNonce((n) => n + 1)}
+						style={{
+							background: "rgba(255,255,255,0.08)",
+							border: "none",
+							color: "#e8eaed",
+							borderRadius: 6,
+							padding: "5px 10px",
+							fontSize: 12,
+							fontWeight: 600,
+							cursor: "pointer",
+						}}
+					>
+						Reload
+					</button>
+					<button
+						type="button"
+						onClick={toggleFullscreen}
+						style={{
+							background: "#8ab4f8",
+							border: "none",
+							color: "#111",
+							borderRadius: 6,
+							padding: "5px 12px",
+							fontSize: 12,
+							fontWeight: 700,
+							cursor: "pointer",
+						}}
+					>
+						Fullscreen
+					</button>
+				</div>
+			</div>
+			{error ? (
+				<div style={{ padding: 24, color: "#f28b82", fontSize: 14 }}>
+					Could not load game ({gameId}): {error}
+				</div>
+			) : !srcDoc ? (
+				<div style={{ display: "flex", alignItems: "center", justifyContent: "center", flex: 1, color: "#9aa0a6", fontSize: 14 }}>
+					Loading {title}…
+				</div>
+			) : (
+				<iframe
+					key={reloadNonce}
+					title={title}
+					srcDoc={srcDoc}
+					sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-popups"
+					style={{ width: "100%", height: "100%", flex: 1, border: "none", display: "block", background: "#0b0d12" }}
+				/>
+			)}
+		</div>
 	);
 }
 
