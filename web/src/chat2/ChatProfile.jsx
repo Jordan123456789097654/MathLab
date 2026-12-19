@@ -33,7 +33,56 @@ function colorFor(name) {
 	return `hsl(${hash % 360} 65% 62%)`;
 }
 
-function AvatarCropModal({ src, fileName, onCancel, onApply, onUseOriginal, busy }) {
+export function ProfileBanner({ bannerColor = "#5865f2", bannerFileId = null, height = 92, className = "", children }) {
+	const [imgFailed, setImgFailed] = useState(false);
+	useEffect(() => { setImgFailed(false); }, [bannerFileId]);
+	const hasImg = Boolean(bannerFileId && !imgFailed);
+	const bg = `linear-gradient(135deg, ${bannerColor || "#5865f2"}dd 0%, #101626 100%)`;
+
+	return (
+		<div
+			className={className}
+			style={{
+				position: "relative",
+				height,
+				width: "100%",
+				overflow: "hidden",
+				background: bg,
+			}}
+		>
+			{hasImg ? (
+				<img
+					src={`${BASE}/files/${bannerFileId}`}
+					alt=""
+					onError={() => setImgFailed(true)}
+					style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+				/>
+			) : (
+				<div
+					aria-hidden="true"
+					style={{
+						position: "absolute",
+						inset: 0,
+						display: "flex",
+						alignItems: "center",
+						justifyContent: "center",
+						backgroundImage: "radial-gradient(circle at 80% 25%, rgba(255,255,255,0.16), transparent 48%), linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px)",
+						backgroundSize: "100% 100%, 24px 24px, 24px 24px",
+						pointerEvents: "none",
+					}}
+				>
+					<div style={{ display: "inline-flex", alignItems: "center", gap: 6, opacity: 0.28, fontFamily: "system-ui, sans-serif", fontWeight: 800, fontSize: 18, letterSpacing: "-0.3px", color: "#fff" }}>
+						<span>MathLab</span>
+						<span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 5, background: "rgba(255,255,255,0.22)", letterSpacing: "0.06em" }}>OS</span>
+					</div>
+				</div>
+			)}
+			{children}
+		</div>
+	);
+}
+
+function AvatarCropModal({ src, fileName, mode = "avatar", onCancel, onApply, onUseOriginal, busy }) {
 	const canvasRef = useRef(null);
 	const imgRef = useRef(null);
 	const dragRef = useRef(null);
@@ -42,7 +91,11 @@ function AvatarCropModal({ src, fileName, onCancel, onApply, onUseOriginal, busy
 	const [rotation, setRotation] = useState(0);
 	const [offset, setOffset] = useState({ x: 0, y: 0 });
 
-	const SIZE = 240;
+	const isBanner = mode === "banner";
+	const VIEW_W = isBanner ? 318 : 240;
+	const VIEW_H = isBanner ? 106 : 240;
+	const OUT_W = isBanner ? 600 : 256;
+	const OUT_H = isBanner ? 200 : 256;
 
 	useEffect(() => {
 		setLoaded(false);
@@ -58,23 +111,23 @@ function AvatarCropModal({ src, fileName, onCancel, onApply, onUseOriginal, busy
 		img.src = src;
 	}, [src]);
 
-	const drawToCanvas = (canvas, outSize) => {
+	const drawToCanvas = (canvas, outW, outH) => {
 		const img = imgRef.current;
 		if (!canvas || !img) return;
 		const ctx = canvas.getContext("2d");
-		ctx.clearRect(0, 0, outSize, outSize);
+		ctx.clearRect(0, 0, outW, outH);
 		ctx.fillStyle = "#1e1f22";
-		ctx.fillRect(0, 0, outSize, outSize);
+		ctx.fillRect(0, 0, outW, outH);
 
-		const scaleRatio = outSize / SIZE;
+		const scaleRatio = outW / VIEW_W;
 		const rotated = rotation % 180 !== 0;
 		const iw = rotated ? img.height : img.width;
 		const ih = rotated ? img.width : img.height;
-		const baseScale = Math.max(outSize / iw, outSize / ih);
+		const baseScale = Math.max(outW / iw, outH / ih);
 		const totalScale = baseScale * zoom;
 
 		ctx.save();
-		ctx.translate(outSize / 2 + offset.x * scaleRatio, outSize / 2 + offset.y * scaleRatio);
+		ctx.translate(outW / 2 + offset.x * scaleRatio, outH / 2 + offset.y * scaleRatio);
 		ctx.rotate((rotation * Math.PI) / 180);
 		ctx.scale(totalScale, totalScale);
 		ctx.drawImage(img, -img.width / 2, -img.height / 2);
@@ -83,17 +136,17 @@ function AvatarCropModal({ src, fileName, onCancel, onApply, onUseOriginal, busy
 
 	useEffect(() => {
 		if (!loaded) return;
-		drawToCanvas(canvasRef.current, SIZE);
-	}, [loaded, zoom, rotation, offset]);
+		drawToCanvas(canvasRef.current, VIEW_W, VIEW_H);
+	}, [loaded, zoom, rotation, offset, VIEW_W, VIEW_H]);
 
 	const handleApply = () => {
 		const out = document.createElement("canvas");
-		out.width = 256;
-		out.height = 256;
-		drawToCanvas(out, 256);
+		out.width = OUT_W;
+		out.height = OUT_H;
+		drawToCanvas(out, OUT_W, OUT_H);
 		out.toBlob((blob) => {
 			if (!blob) return;
-			const cleanName = (fileName || "avatar.png").replace(/\.[^.]+$/, "") + ".png";
+			const cleanName = (fileName || (isBanner ? "banner.png" : "avatar.png")).replace(/\.[^.]+$/, "") + ".png";
 			onApply(new File([blob], cleanName, { type: "image/png" }));
 		}, "image/png");
 	};
@@ -129,7 +182,7 @@ function AvatarCropModal({ src, fileName, onCancel, onApply, onUseOriginal, busy
 				}}
 			>
 				<div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-					<strong style={{ fontSize: 16 }}>Crop Avatar</strong>
+					<strong style={{ fontSize: 16 }}>{isBanner ? "Crop Banner" : "Crop Avatar"}</strong>
 					<button
 						type="button"
 						onClick={onCancel}
@@ -142,8 +195,8 @@ function AvatarCropModal({ src, fileName, onCancel, onApply, onUseOriginal, busy
 				<div
 					style={{
 						position: "relative",
-						width: SIZE,
-						height: SIZE,
+						width: VIEW_W,
+						height: VIEW_H,
 						margin: "0 auto",
 						borderRadius: 10,
 						overflow: "hidden",
@@ -158,8 +211,8 @@ function AvatarCropModal({ src, fileName, onCancel, onApply, onUseOriginal, busy
 					onPointerMove={(e) => {
 						if (!dragRef.current) return;
 						setOffset({
-							x: Math.max(-180, Math.min(180, e.clientX - dragRef.current.x)),
-							y: Math.max(-180, Math.min(180, e.clientY - dragRef.current.y)),
+							x: Math.max(-220, Math.min(220, e.clientX - dragRef.current.x)),
+							y: Math.max(-220, Math.min(220, e.clientY - dragRef.current.y)),
 						});
 					}}
 					onPointerUp={() => { dragRef.current = null; }}
@@ -169,17 +222,19 @@ function AvatarCropModal({ src, fileName, onCancel, onApply, onUseOriginal, busy
 						setZoom((z) => Math.max(1, Math.min(3.5, +(z + (e.deltaY < 0 ? 0.12 : -0.12)).toFixed(2))));
 					}}
 				>
-					<canvas ref={canvasRef} width={SIZE} height={SIZE} style={{ display: "block", width: SIZE, height: SIZE }} />
-					<div
-						style={{
-							position: "absolute",
-							inset: 0,
-							borderRadius: "50%",
-							boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.55)",
-							border: "2px solid rgba(255,255,255,0.65)",
-							pointerEvents: "none",
-						}}
-					/>
+					<canvas ref={canvasRef} width={VIEW_W} height={VIEW_H} style={{ display: "block", width: VIEW_W, height: VIEW_H }} />
+					{!isBanner && (
+						<div
+							style={{
+								position: "absolute",
+								inset: 0,
+								borderRadius: "50%",
+								boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.55)",
+								border: "2px solid rgba(255,255,255,0.65)",
+								pointerEvents: "none",
+							}}
+						/>
+					)}
 				</div>
 
 				<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -237,9 +292,11 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 	const [bannerColor, setBannerColor] = useState(me?.bannerColor || "#5865f2");
 	const [pronouns, setPronouns] = useState(me?.pronouns || "");
 	const [avatarFileId, setAvatarFileId] = useState(me?.avatarFileId || null);
+	const [bannerFileId, setBannerFileId] = useState(me?.bannerFileId || null);
 	const [avatarFailed, setAvatarFailed] = useState(false);
-	const [cropState, setCropState] = useState(null); // { src, file, isObjectUrl }
+	const [cropState, setCropState] = useState(null); // { src, file, isObjectUrl, mode }
 	const [uploadingAvatar, setUploadingAvatar] = useState(false);
+	const bannerInputRef = useRef(null);
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 	const [success, setSuccess] = useState(false);
@@ -288,7 +345,7 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 		}
 	};
 
-	const uploadAvatarBlob = async (file) => {
+	const uploadMediaBlob = async (file, mode = "avatar") => {
 		setUploadingAvatar(true);
 		setError("");
 		try {
@@ -299,7 +356,7 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 				credentials: "same-origin",
 				headers: {
 					"Content-Type": contentType,
-					"X-File-Name": encodeURIComponent(file.name || "avatar.png"),
+					"X-File-Name": encodeURIComponent(file.name || `${mode}.png`),
 				},
 				body: file,
 			});
@@ -308,14 +365,18 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 				throw new Error(data.error || "Upload failed");
 			}
 			const data = await res.json();
-			setAvatarFileId(data.file.id);
-			setAvatarFailed(false);
+			if (mode === "banner") {
+				setBannerFileId(data.file.id);
+			} else {
+				setAvatarFileId(data.file.id);
+				setAvatarFailed(false);
+			}
 			if (cropState?.isObjectUrl && cropState.src) {
 				try { URL.revokeObjectURL(cropState.src); } catch {}
 			}
 			setCropState(null);
 		} catch (err) {
-			setError("Avatar upload failed: " + err.message);
+			setError((mode === "banner" ? "Banner" : "Avatar") + " upload failed: " + err.message);
 		} finally {
 			setUploadingAvatar(false);
 		}
@@ -326,7 +387,15 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 		if (!file) return;
 		e.target.value = "";
 		const objUrl = URL.createObjectURL(file);
-		setCropState({ src: objUrl, file, isObjectUrl: true });
+		setCropState({ src: objUrl, file, isObjectUrl: true, mode: "avatar" });
+	};
+
+	const handleBannerChange = (e) => {
+		const file = e.target.files?.[0];
+		if (!file) return;
+		e.target.value = "";
+		const objUrl = URL.createObjectURL(file);
+		setCropState({ src: objUrl, file, isObjectUrl: true, mode: "banner" });
 	};
 
 	const handleSave = async () => {
@@ -340,6 +409,7 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 				statusPreset,
 				bio: bio.slice(0, 160).trim(),
 				bannerColor,
+				bannerFileId: bannerFileId ?? null,
 				pronouns: pronouns.trim(),
 				avatarFileId: avatarFileId ?? null,
 			});
@@ -378,8 +448,8 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 					marginBottom: 4,
 				}}
 			>
-				<div style={{ height: 56, background: bannerColor || color }} />
-				<div style={{ padding: "0 14px 12px", marginTop: -30 }}>
+				<ProfileBanner bannerColor={bannerColor || color} bannerFileId={bannerFileId} height={84} />
+				<div style={{ padding: "0 14px 12px", marginTop: -30, position: "relative", zIndex: 2 }}>
 					<div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
 						<div className="c2-profile-avatar-wrap" onClick={() => avatarInputRef.current?.click()} title="Change & crop avatar" style={{ border: "4px solid #111214", borderRadius: "50%" }}>
 							<div className="c2-profile-avatar">
@@ -495,7 +565,44 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 			</div>
 
 			<div>
-				<div className="c2-form-label">Profile Banner Color</div>
+				<div className="c2-form-label">Profile Banner (Custom Image or Color)</div>
+				<div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+					<input
+						ref={bannerInputRef}
+						type="file"
+						accept="image/png,image/jpeg,image/gif,image/webp"
+						style={{ display: "none" }}
+						onChange={handleBannerChange}
+					/>
+					<button
+						type="button"
+						className="c2-btn-secondary"
+						style={{ fontSize: 12, padding: "5px 10px" }}
+						onClick={() => bannerInputRef.current?.click()}
+					>
+						Upload Banner
+					</button>
+					{bannerFileId && (
+						<>
+							<button
+								type="button"
+								className="c2-btn-secondary"
+								style={{ fontSize: 12, padding: "5px 10px" }}
+								onClick={() => setCropState({ src: `${BASE}/files/${bannerFileId}`, file: null, isObjectUrl: false, mode: "banner" })}
+							>
+								Crop Banner
+							</button>
+							<button
+								type="button"
+								className="c2-btn-secondary"
+								style={{ fontSize: 12, padding: "5px 10px" }}
+								onClick={() => setBannerFileId(null)}
+							>
+								Use Default MathLabOS Banner
+							</button>
+						</>
+					)}
+				</div>
 				<div className="c2-banner-picker">
 					{BANNER_SWATCHES.map((c) => (
 						<button
@@ -626,6 +733,7 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 				<AvatarCropModal
 					src={cropState.src}
 					fileName={cropState.file?.name}
+					mode={cropState.mode || "avatar"}
 					busy={uploadingAvatar}
 					onCancel={() => {
 						if (cropState.isObjectUrl && cropState.src) {
@@ -633,8 +741,8 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 						}
 						setCropState(null);
 					}}
-					onUseOriginal={cropState.file ? () => uploadAvatarBlob(cropState.file) : null}
-					onApply={(croppedFile) => uploadAvatarBlob(croppedFile)}
+					onUseOriginal={cropState.file ? () => uploadMediaBlob(cropState.file, cropState.mode || "avatar") : null}
+					onApply={(croppedFile) => uploadMediaBlob(croppedFile, cropState.mode || "avatar")}
 				/>
 			)}
 		</div>

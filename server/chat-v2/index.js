@@ -205,7 +205,7 @@ export function createChatV2(ctx) {
 	}
 
 	function isAvatarFile(fid) {
-		return Object.values(db().users || {}).some((u) => u.chatV2AvatarFileId === fid);
+		return Object.values(db().users || {}).some((u) => u.chatV2AvatarFileId === fid || u.chatV2BannerFileId === fid);
 	}
 
 	function isEmojiFile(fid) {
@@ -1169,7 +1169,7 @@ export function createChatV2(ctx) {
 			// Access check: file must be attached to a message/DM the caller can see,
 			// OR be in use as a profile avatar (accessible to any authenticated user).
 			if (f.ownerId !== me && !mod) {
-				const isAvatar = Object.values(db().users || {}).some((u) => u.chatV2AvatarFileId === f.id);
+				const isAvatar = isAvatarFile(f.id);
 				if (!isAvatar && !isEmojiFile(f.id)) {
 					// Check channel message access (all authenticated users can see public channels).
 					const channelMsg = f.messageId ? store.messages.find((m) => m.id === f.messageId) : null;
@@ -1272,8 +1272,27 @@ export function createChatV2(ctx) {
 					}
 				}
 			}
+			if (body?.bannerFileId !== undefined) {
+				const fid = body.bannerFileId;
+				const prevBanner = user.chatV2BannerFileId;
+				if (fid === null) {
+					user.chatV2BannerFileId = null;
+				} else {
+					const f = store.files.find((x) => x.id === fid && x.ownerId === me && x.kind === "image");
+					if (!f) return sendJson(res, 404, { error: "Banner image file not found." });
+					user.chatV2BannerFileId = fid;
+				}
+				if (prevBanner && prevBanner !== user.chatV2BannerFileId) {
+					const oldFile = store.files.find((x) => x.id === prevBanner && !x.messageId);
+					if (oldFile && !isAvatarFile(prevBanner)) {
+						store.files.splice(store.files.indexOf(oldFile), 1);
+					}
+				}
+			}
 			saveDb();
-			return sendJson(res, 200, { user: userShape(me) });
+			const updated = userShape(me);
+			notifyChannel({ type: "member-updated", user: updated });
+			return sendJson(res, 200, { user: updated });
 		}
 
 		// ----- POST /messages/:id/report -----

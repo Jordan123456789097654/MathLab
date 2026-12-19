@@ -7,7 +7,7 @@ import ChatMessages from "./ChatMessages.jsx";
 import ChatComposer from "./ChatComposer.jsx";
 import ChatMembers from "./ChatMembers.jsx";
 import ChatSearch from "./ChatSearch.jsx";
-import ChatProfile, { statusColorOf } from "./ChatProfile.jsx";
+import ChatProfile, { statusColorOf, ProfileBanner } from "./ChatProfile.jsx";
 import ChatModerate from "./ChatModerate.jsx";
 import ChatWhiteboard from "./ChatWhiteboard.jsx";
 import { useChatVoice, VoiceMediaRenderer, DmCallBanner } from "./ChatVoice.jsx";
@@ -201,7 +201,7 @@ function ProfilePopoverCard({
 
 	return (
 		<div className="c2-profile-popover" ref={cardRef} style={style}>
-			<div className="c2-popover-banner" style={{ background: banner }}>
+			<ProfileBanner bannerColor={banner} bannerFileId={user.bannerFileId} height={92} className="c2-popover-banner">
 				{!isSelf && (
 					<div className="c2-popover-banner-actions">
 						<button
@@ -329,7 +329,7 @@ function ProfilePopoverCard({
 						)}
 					</div>
 				)}
-			</div>
+			</ProfileBanner>
 
 			<div className="c2-popover-avatar-row">
 				<div className="c2-popover-avatar">

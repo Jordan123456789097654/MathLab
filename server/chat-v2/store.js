@@ -139,6 +139,7 @@ export function publicUser(db, name, onlineSet) {
 		statusPreset: u.chatV2StatusPreset || "online",
 		bio: u.chatV2Bio ?? u.bio ?? "",
 		bannerColor: u.chatV2BannerColor || "#5865f2",
+		bannerFileId: u.chatV2BannerFileId || null,
 		badges,
 		pronouns: u.chatV2Pronouns || "",
 		avatarFileId: u.chatV2AvatarFileId || null,
