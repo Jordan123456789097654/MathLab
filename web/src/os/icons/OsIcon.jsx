@@ -1,6 +1,6 @@
-// MathLabOS icons: modern ChromeOS-style squircle app icons with custom gradients
-// when rendered as app icons (size >= 22), and crisp monochrome 24x24 vectors
-// for small tray/menu UI controls.
+// MathLabOS icons: crisp monochrome 24x24 vector icons drawn in currentColor so they follow the theme.
+// Names the desktop needs that the browser icon set lacks are defined here; everything else
+// falls back to the shared icon set in web/src/components/Icons.jsx.
 import { Icon as BaseIcon } from "../../components/Icons.jsx";
 
 const PATHS = {
@@ -32,55 +32,6 @@ const PATHS = {
 	book: "M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1z",
 	notes: "M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM8 7h8v2H8V7zm0 4h8v2H8v-2zm0 4h5v2H8v-2z",
 	sparkle: "M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z",
-};
-
-const APP_THEMES = {
-	globe:     ["#2563eb", "#06b6d4"],
-	gamepad:   ["#7c3aed", "#ec4899"],
-	folder:    ["#0284c7", "#38bdf8"],
-	chat:      ["#5865f2", "#8b5cf6"],
-	settings:  ["#475569", "#1e293b"],
-	book:      ["#d97706", "#f59e0b"],
-	code:      ["#0ea5e9", "#2563eb"],
-	camera:    ["#e11d48", "#fb7185"],
-	notes:     ["#ca8a04", "#facc15"],
-	calc:      ["#059669", "#10b981"],
-	clock:     ["#4f46e5", "#818cf8"],
-	activity:  ["#0891b2", "#2dd4bf"],
-	terminal:  ["#18181b", "#3f3f46"],
-	store:     ["#0d9488", "#0284c7"],
-	sparkle:   ["#ea580c", "#ec4899"],
-	shield:    ["#dc2626", "#991b1b"],
-	wallpaper: ["#9333ea", "#ec4899"],
-	people:    ["#0284c7", "#14b8a6"],
-	// Games
-	snake:       ["#16a34a", "#4ade80"],
-	game2048:    ["#d97706", "#fbbf24"],
-	minesweeper: ["#475569", "#64748b"],
-	tictactoe:   ["#2563eb", "#60a5fa"],
-	memory:      ["#9333ea", "#c084fc"],
-	typing:      ["#0d9488", "#2dd4bf"],
-	// Productivity
-	calendar:    ["#2563eb", "#38bdf8"],
-	todo:        ["#059669", "#34d399"],
-	stickies:    ["#eab308", "#fde047"],
-	pomodoro:    ["#dc2626", "#f87171"],
-	paint:       ["#db2777", "#f472b6"],
-	flashcards:  ["#7c3aed", "#a78bfa"],
-	// Fun
-	piano:       ["#1e293b", "#475569"],
-	drums:       ["#ea580c", "#fb923c"],
-	synth:       ["#6d28d9", "#ec4899"],
-	dice:        ["#0891b2", "#22d3ee"],
-	eightball:   ["#111827", "#374151"],
-	puzzle:      ["#0284c7", "#38bdf8"],
-	// Maths
-	graphing:    ["#4f46e5", "#6366f1"],
-	times:       ["#059669", "#10b981"],
-	fractions:   ["#d97706", "#fbbf24"],
-	mental:      ["#9333ea", "#ec4899"],
-	equations:   ["#0284c7", "#2563eb"],
-	periodic:    ["#0d9488", "#14b8a6"],
 };
 
 // Library apps. Each entry is a list of shapes: { d } is filled, { d, s: true } is a 2px rounded stroke.
@@ -121,52 +72,7 @@ const LIBRARY = {
 
 export function Icon({ name, size = 20, className, title }) {
 	const label = title ? { role: "img" } : {};
-	const theme = APP_THEMES[name];
-	const isAppBadge = Boolean(theme && size >= 22);
 	const shapes = LIBRARY[name];
-
-	if (isAppBadge) {
-		const [c1, c2] = theme;
-		const glyphColor = name === "terminal" ? "#4ade80" : "#ffffff";
-		const innerSize = Math.round(size * 0.58);
-		return (
-			<span
-				className={className}
-				title={title}
-				aria-hidden={title ? undefined : "true"}
-				{...label}
-				style={{
-					display: "inline-flex",
-					alignItems: "center",
-					justifyContent: "center",
-					width: size,
-					height: size,
-					borderRadius: Math.round(size * 0.28),
-					background: `linear-gradient(135deg, ${c1}, ${c2})`,
-					color: glyphColor,
-					boxShadow: "0 2px 6px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.22)",
-					flexShrink: 0,
-				}}
-			>
-				{shapes ? (
-					<svg width={innerSize} height={innerSize} viewBox="0 0 24 24" fill="none">
-						{shapes.map((shape, i) =>
-							shape.s ? (
-								<path key={i} d={shape.d} stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
-							) : (
-								<path key={i} d={shape.d} fill="currentColor" />
-							),
-						)}
-					</svg>
-				) : (
-					<svg width={innerSize} height={innerSize} viewBox="0 0 24 24" fill="currentColor">
-						<path d={PATHS[name]} />
-					</svg>
-				)}
-			</span>
-		);
-	}
-
 	if (shapes) {
 		return (
 			<svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden={title ? undefined : "true"} {...label}>
