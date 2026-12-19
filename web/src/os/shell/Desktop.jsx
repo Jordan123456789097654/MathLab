@@ -74,6 +74,9 @@ export const DYNAMIC_WALLPAPERS = [
 	{ id: "bokeh", name: "Floating Bokeh" },
 	{ id: "synthwave", name: "Synthwave Grid" },
 	{ id: "fireflies", name: "Midnight Fireflies" },
+	{ id: "snowfall", name: "Christmas Snowfall" },
+	{ id: "holiday_lights", name: "Christmas Lights" },
+	{ id: "new_year", name: "New Year Fireworks" },
 ];
 
 function getSkyBackground(hour) {
@@ -373,10 +376,183 @@ function DynamicWallpaper({ preset }) {
 			</div>
 		);
 	}
+function SnowfallCanvas() {
+	const canvasRef = useRef(null);
+	useEffect(() => {
+		const canvas = canvasRef.current;
+		if (!canvas) return undefined;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) return undefined;
+		let rafId = 0;
+		let w = (canvas.width = window.innerWidth);
+		let h = (canvas.height = window.innerHeight);
+		const flakes = Array.from({ length: 130 }, () => ({
+			x: Math.random() * w,
+			y: Math.random() * h,
+			r: 1.2 + Math.random() * 3.2,
+			vy: 0.45 + Math.random() * 1.15,
+			vx: (Math.random() - 0.5) * 0.4,
+			phase: Math.random() * Math.PI * 2,
+			alpha: 0.35 + Math.random() * 0.6,
+		}));
+		const reduceMotion = document.documentElement.classList.contains("os-reduce-motion")
+			|| document.querySelector(".os-root")?.classList.contains("os-low-perf");
+
+		function onResize() {
+			w = canvas.width = window.innerWidth;
+			h = canvas.height = window.innerHeight;
+		}
+		window.addEventListener("resize", onResize);
+
+		let t = 0;
+		function draw() {
+			t += 0.02;
+			ctx.clearRect(0, 0, w, h);
+			for (const f of flakes) {
+				if (!reduceMotion) {
+					f.y += f.vy;
+					f.x += f.vx + Math.sin(t + f.phase) * 0.35;
+					if (f.y > h + 6) { f.y = -6; f.x = Math.random() * w; }
+					if (f.x < -6) f.x = w + 6;
+					if (f.x > w + 6) f.x = -6;
+				}
+				ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha.toFixed(2)})`;
+				ctx.beginPath();
+				ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+				ctx.fill();
+			}
+			if (!reduceMotion) rafId = requestAnimationFrame(draw);
+		}
+		draw();
+		return () => {
+			cancelAnimationFrame(rafId);
+			window.removeEventListener("resize", onResize);
+		};
+	}, []);
+	return <canvas ref={canvasRef} className="os-wp-canvas" aria-hidden="true" />;
+}
+
+function FireworksCanvas() {
+	const canvasRef = useRef(null);
+	useEffect(() => {
+		const canvas = canvasRef.current;
+		if (!canvas) return undefined;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) return undefined;
+		let rafId = 0;
+		let w = (canvas.width = window.innerWidth);
+		let h = (canvas.height = window.innerHeight);
+		const palette = ["#fbbf24", "#f472b6", "#38bdf8", "#a78bfa", "#34d399", "#fb7185"];
+		const particles = [];
+		const reduceMotion = document.documentElement.classList.contains("os-reduce-motion")
+			|| document.querySelector(".os-root")?.classList.contains("os-low-perf");
+
+		function spawnBurst() {
+			const cx = w * (0.15 + Math.random() * 0.7);
+			const cy = h * (0.15 + Math.random() * 0.45);
+			const color = palette[Math.floor(Math.random() * palette.length)];
+			const count = 36;
+			for (let i = 0; i < count; i++) {
+				const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.12;
+				const speed = 1.2 + Math.random() * 2.8;
+				particles.push({
+					x: cx,
+					y: cy,
+					vx: Math.cos(angle) * speed,
+					vy: Math.sin(angle) * speed,
+					life: 1,
+					decay: 0.012 + Math.random() * 0.012,
+					color,
+				});
+			}
+		}
+
+		function onResize() {
+			w = canvas.width = window.innerWidth;
+			h = canvas.height = window.innerHeight;
+		}
+		window.addEventListener("resize", onResize);
+
+		spawnBurst();
+		let tick = 0;
+		function draw() {
+			tick++;
+			ctx.fillStyle = "rgba(4, 7, 20, 0.22)";
+			ctx.fillRect(0, 0, w, h);
+			if (!reduceMotion && tick % 75 === 0) spawnBurst();
+			for (let i = particles.length - 1; i >= 0; i--) {
+				const p = particles[i];
+				if (!reduceMotion) {
+					p.x += p.vx;
+					p.y += p.vy;
+					p.vy += 0.03;
+					p.vx *= 0.985;
+					p.life -= p.decay;
+				}
+				if (p.life <= 0) {
+					particles.splice(i, 1);
+					continue;
+				}
+				ctx.globalAlpha = Math.max(0, p.life);
+				ctx.fillStyle = p.color;
+				ctx.beginPath();
+				ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
+				ctx.fill();
+			}
+			ctx.globalAlpha = 1;
+			if (!reduceMotion) rafId = requestAnimationFrame(draw);
+		}
+		draw();
+		return () => {
+			cancelAnimationFrame(rafId);
+			window.removeEventListener("resize", onResize);
+		};
+	}, []);
+	return <canvas ref={canvasRef} className="os-wp-canvas" aria-hidden="true" />;
+}
+
 	if (preset === "fireflies") {
 		return (
 			<div className="os-wp-dynamic os-wp-fireflies" aria-hidden="true">
 				<FirefliesCanvas />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "snowfall") {
+		return (
+			<div className="os-wp-dynamic os-wp-snowfall" aria-hidden="true">
+				<SnowfallCanvas />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "holiday_lights") {
+		const colors = ["#ef4444", "#22c55e", "#eab308", "#3b82f6", "#ec4899"];
+		return (
+			<div className="os-wp-dynamic os-wp-holiday-lights" aria-hidden="true">
+				<div className="os-wp-lights-strand">
+					{Array.from({ length: 24 }, (_, i) => (
+						<span
+							key={i}
+							className="os-wp-light-bulb"
+							style={{
+								background: colors[i % colors.length],
+								color: colors[i % colors.length],
+								animationDelay: `${(i % 5) * 0.35}s`,
+							}}
+						/>
+					))}
+				</div>
+				<SnowfallCanvas />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "new_year") {
+		return (
+			<div className="os-wp-dynamic os-wp-newyear" aria-hidden="true">
+				<FireworksCanvas />
 				<div className="os-wp-logo-overlay" />
 			</div>
 		);

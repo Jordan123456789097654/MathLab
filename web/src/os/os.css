@@ -1683,6 +1683,41 @@
 	100% { background-position: 0 48px; }
 }
 
+.os-wp-snowfall {
+	background: linear-gradient(180deg, #071324 0%, #0f2744 55%, #0a1b2e 100%);
+}
+.os-wp-holiday-lights {
+	background: radial-gradient(circle at 50% 18%, rgba(185, 28, 28, 0.22), transparent 55%),
+		linear-gradient(180deg, #0b1914 0%, #061410 55%, #040b09 100%);
+}
+.os-wp-lights-strand {
+	position: absolute;
+	top: 10px;
+	left: 0;
+	right: 0;
+	display: flex;
+	justify-content: space-around;
+	align-items: flex-start;
+	padding: 0 18px;
+	border-top: 2px solid rgba(255, 255, 255, 0.16);
+	z-index: 1;
+}
+.os-wp-light-bulb {
+	width: 12px;
+	height: 18px;
+	border-radius: 50% 50% 60% 60%;
+	margin-top: -2px;
+	box-shadow: 0 0 18px 4px currentColor;
+	animation: os-bulb-twinkle 1.9s ease-in-out infinite alternate;
+}
+@keyframes os-bulb-twinkle {
+	0%   { opacity: 0.45; transform: scale(0.92); }
+	100% { opacity: 1; transform: scale(1.08); }
+}
+.os-wp-newyear {
+	background: linear-gradient(180deg, #030614 0%, #0b1029 65%, #160c2e 100%);
+}
+
 .os-wallpaper-dynamic-row {
 	margin-top: 10px;
 	display: flex;
