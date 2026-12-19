@@ -33,6 +33,202 @@ function colorFor(name) {
 	return `hsl(${hash % 360} 65% 62%)`;
 }
 
+function AvatarCropModal({ src, fileName, onCancel, onApply, onUseOriginal, busy }) {
+	const canvasRef = useRef(null);
+	const imgRef = useRef(null);
+	const dragRef = useRef(null);
+	const [loaded, setLoaded] = useState(false);
+	const [zoom, setZoom] = useState(1);
+	const [rotation, setRotation] = useState(0);
+	const [offset, setOffset] = useState({ x: 0, y: 0 });
+
+	const SIZE = 240;
+
+	useEffect(() => {
+		setLoaded(false);
+		setZoom(1);
+		setRotation(0);
+		setOffset({ x: 0, y: 0 });
+		const img = new Image();
+		img.crossOrigin = "anonymous";
+		img.onload = () => {
+			imgRef.current = img;
+			setLoaded(true);
+		};
+		img.src = src;
+	}, [src]);
+
+	const drawToCanvas = (canvas, outSize) => {
+		const img = imgRef.current;
+		if (!canvas || !img) return;
+		const ctx = canvas.getContext("2d");
+		ctx.clearRect(0, 0, outSize, outSize);
+		ctx.fillStyle = "#1e1f22";
+		ctx.fillRect(0, 0, outSize, outSize);
+
+		const scaleRatio = outSize / SIZE;
+		const rotated = rotation % 180 !== 0;
+		const iw = rotated ? img.height : img.width;
+		const ih = rotated ? img.width : img.height;
+		const baseScale = Math.max(outSize / iw, outSize / ih);
+		const totalScale = baseScale * zoom;
+
+		ctx.save();
+		ctx.translate(outSize / 2 + offset.x * scaleRatio, outSize / 2 + offset.y * scaleRatio);
+		ctx.rotate((rotation * Math.PI) / 180);
+		ctx.scale(totalScale, totalScale);
+		ctx.drawImage(img, -img.width / 2, -img.height / 2);
+		ctx.restore();
+	};
+
+	useEffect(() => {
+		if (!loaded) return;
+		drawToCanvas(canvasRef.current, SIZE);
+	}, [loaded, zoom, rotation, offset]);
+
+	const handleApply = () => {
+		const out = document.createElement("canvas");
+		out.width = 256;
+		out.height = 256;
+		drawToCanvas(out, 256);
+		out.toBlob((blob) => {
+			if (!blob) return;
+			const cleanName = (fileName || "avatar.png").replace(/\.[^.]+$/, "") + ".png";
+			onApply(new File([blob], cleanName, { type: "image/png" }));
+		}, "image/png");
+	};
+
+	return (
+		<div
+			onClick={onCancel}
+			style={{
+				position: "fixed",
+				inset: 0,
+				background: "rgba(0,0,0,0.72)",
+				zIndex: 1000,
+				display: "flex",
+				alignItems: "center",
+				justifyContent: "center",
+				padding: 16,
+			}}
+		>
+			<div
+				onClick={(e) => e.stopPropagation()}
+				style={{
+					width: 360,
+					maxWidth: "100%",
+					background: "#2b2d31",
+					border: "1px solid #3f4147",
+					borderRadius: 12,
+					padding: 18,
+					color: "#f2f3f5",
+					boxShadow: "0 18px 48px rgba(0,0,0,0.6)",
+					display: "flex",
+					flexDirection: "column",
+					gap: 14,
+				}}
+			>
+				<div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+					<strong style={{ fontSize: 16 }}>Crop Avatar</strong>
+					<button
+						type="button"
+						onClick={onCancel}
+						style={{ background: "none", border: "none", color: "#949ba4", cursor: "pointer" }}
+					>
+						<Icon name="close" size={18} />
+					</button>
+				</div>
+
+				<div
+					style={{
+						position: "relative",
+						width: SIZE,
+						height: SIZE,
+						margin: "0 auto",
+						borderRadius: 10,
+						overflow: "hidden",
+						background: "#1e1f22",
+						cursor: "grab",
+						touchAction: "none",
+					}}
+					onPointerDown={(e) => {
+						e.currentTarget.setPointerCapture(e.pointerId);
+						dragRef.current = { x: e.clientX - offset.x, y: e.clientY - offset.y };
+					}}
+					onPointerMove={(e) => {
+						if (!dragRef.current) return;
+						setOffset({
+							x: Math.max(-180, Math.min(180, e.clientX - dragRef.current.x)),
+							y: Math.max(-180, Math.min(180, e.clientY - dragRef.current.y)),
+						});
+					}}
+					onPointerUp={() => { dragRef.current = null; }}
+					onPointerCancel={() => { dragRef.current = null; }}
+					onWheel={(e) => {
+						e.preventDefault();
+						setZoom((z) => Math.max(1, Math.min(3.5, +(z + (e.deltaY < 0 ? 0.12 : -0.12)).toFixed(2))));
+					}}
+				>
+					<canvas ref={canvasRef} width={SIZE} height={SIZE} style={{ display: "block", width: SIZE, height: SIZE }} />
+					<div
+						style={{
+							position: "absolute",
+							inset: 0,
+							borderRadius: "50%",
+							boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.55)",
+							border: "2px solid rgba(255,255,255,0.65)",
+							pointerEvents: "none",
+						}}
+					/>
+				</div>
+
+				<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+					<span style={{ fontSize: 12, color: "#949ba4" }}>Zoom</span>
+					<input
+						type="range"
+						min={1}
+						max={3.5}
+						step={0.05}
+						value={zoom}
+						onChange={(e) => setZoom(Number(e.target.value))}
+						style={{ flex: 1 }}
+					/>
+					<button
+						type="button"
+						className="c2-btn-secondary"
+						style={{ padding: "4px 9px", fontSize: 12 }}
+						onClick={() => setRotation((r) => (r + 90) % 360)}
+					>
+						Rotate
+					</button>
+					<button
+						type="button"
+						className="c2-btn-secondary"
+						style={{ padding: "4px 9px", fontSize: 12 }}
+						onClick={() => { setZoom(1); setRotation(0); setOffset({ x: 0, y: 0 }); }}
+					>
+						Reset
+					</button>
+				</div>
+
+				<div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
+					{onUseOriginal && (
+						<button type="button" className="c2-btn-secondary" onClick={onUseOriginal} disabled={busy}>
+							Use Original
+						</button>
+					)}
+					<button type="button" className="c2-btn-secondary" onClick={onCancel} disabled={busy}>
+						Cancel
+					</button>
+					<button type="button" className="c2-btn-primary" onClick={handleApply} disabled={!loaded || busy}>
+						{busy ? "Uploading…" : "Apply & Upload"}
+					</button>
+				</div>
+			</div>
+		</div>
+	);
+}
+
 export default function ChatProfile({ me, onClose, onSaved }) {
 	const [displayName, setDisplayName] = useState(me?.displayName || "");
 	const [statusPreset, setStatusPreset] = useState(me?.statusPreset || "Online");
@@ -41,6 +237,9 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 	const [bannerColor, setBannerColor] = useState(me?.bannerColor || "#5865f2");
 	const [pronouns, setPronouns] = useState(me?.pronouns || "");
 	const [avatarFileId, setAvatarFileId] = useState(me?.avatarFileId || null);
+	const [avatarFailed, setAvatarFailed] = useState(false);
+	const [cropState, setCropState] = useState(null); // { src, file, isObjectUrl }
+	const [uploadingAvatar, setUploadingAvatar] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 	const [success, setSuccess] = useState(false);
@@ -89,19 +288,18 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 		}
 	};
 
-	const handleAvatarChange = async (e) => {
-		const file = e.target.files?.[0];
-		if (!file) return;
-		e.target.value = "";
+	const uploadAvatarBlob = async (file) => {
+		setUploadingAvatar(true);
+		setError("");
 		try {
-			let contentType = file.type || "image/jpeg";
+			let contentType = file.type || "image/png";
 			if (contentType.includes(";")) contentType = contentType.split(";")[0].trim();
 			const res = await fetch(`${BASE}/files`, {
 				method: "POST",
 				credentials: "same-origin",
 				headers: {
 					"Content-Type": contentType,
-					"X-File-Name": encodeURIComponent(file.name),
+					"X-File-Name": encodeURIComponent(file.name || "avatar.png"),
 				},
 				body: file,
 			});
@@ -111,9 +309,24 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 			}
 			const data = await res.json();
 			setAvatarFileId(data.file.id);
+			setAvatarFailed(false);
+			if (cropState?.isObjectUrl && cropState.src) {
+				try { URL.revokeObjectURL(cropState.src); } catch {}
+			}
+			setCropState(null);
 		} catch (err) {
 			setError("Avatar upload failed: " + err.message);
+		} finally {
+			setUploadingAvatar(false);
 		}
+	};
+
+	const handleAvatarChange = (e) => {
+		const file = e.target.files?.[0];
+		if (!file) return;
+		e.target.value = "";
+		const objUrl = URL.createObjectURL(file);
+		setCropState({ src: objUrl, file, isObjectUrl: true });
 	};
 
 	const handleSave = async () => {
@@ -156,43 +369,73 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 				</button>
 			</div>
 
-			<div className="c2-profile-avatar-row">
-				<div className="c2-profile-avatar-wrap" onClick={() => avatarInputRef.current?.click()} title="Change avatar">
-					<div className="c2-profile-avatar">
-						{avatarUrl
-							? <img src={avatarUrl} alt="" />
-							: <span style={{ color }}>{initials}</span>
-						}
-					</div>
-					<div className="c2-profile-avatar-change"><Icon name="pencil" size={16} /></div>
-				</div>
-				<input
-					ref={avatarInputRef}
-					type="file"
-					accept="image/png,image/jpeg,image/gif,image/webp"
-					style={{ display: "none" }}
-					onChange={handleAvatarChange}
-				/>
-				<div style={{ flex: 1, minWidth: 0 }}>
-					<div style={{ color: "#fff", fontWeight: 700, fontSize: 20, overflow: "hidden", textOverflow: "ellipsis" }}>
-						{me?.displayName || me?.name}
-					</div>
-					<div style={{ color: "#8e9297", fontSize: 13 }}>{me?.name}</div>
-					{me?.role && me.role !== "member" && (
-						<div style={{
-							display: "inline-block",
-							marginTop: 4,
-							fontSize: 11,
-							borderRadius: 3,
-							padding: "2px 6px",
-							textTransform: "uppercase",
-							fontWeight: 700,
-							color: me.role === "owner" ? "#faa61a" : me.role === "admin" ? "#ed4245" : "#3ba55d",
-							background: me.role === "owner" ? "#faa61a22" : me.role === "admin" ? "#ed424522" : "#3ba55d22",
-						}}>
-							{me.role}
+			<div
+				style={{
+					background: "#111214",
+					border: "1px solid #2b2d31",
+					borderRadius: 10,
+					overflow: "hidden",
+					marginBottom: 4,
+				}}
+			>
+				<div style={{ height: 56, background: bannerColor || color }} />
+				<div style={{ padding: "0 14px 12px", marginTop: -30 }}>
+					<div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
+						<div className="c2-profile-avatar-wrap" onClick={() => avatarInputRef.current?.click()} title="Change & crop avatar" style={{ border: "4px solid #111214", borderRadius: "50%" }}>
+							<div className="c2-profile-avatar">
+								{avatarUrl && !avatarFailed
+									? <img src={avatarUrl} alt="" onError={() => setAvatarFailed(true)} />
+									: <span style={{ color }}>{initials}</span>
+								}
+							</div>
+							<div className="c2-profile-avatar-change"><Icon name="pencil" size={16} /></div>
 						</div>
-					)}
+						<div style={{ display: "flex", gap: 6, paddingBottom: 4 }}>
+							<button
+								type="button"
+								className="c2-btn-secondary"
+								style={{ fontSize: 11, padding: "4px 9px" }}
+								onClick={() => avatarInputRef.current?.click()}
+							>
+								Upload Avatar
+							</button>
+							{avatarUrl && !avatarFailed && (
+								<button
+									type="button"
+									className="c2-btn-secondary"
+									style={{ fontSize: 11, padding: "4px 9px" }}
+									onClick={() => setCropState({ src: avatarUrl, file: null, isObjectUrl: false })}
+								>
+									Crop
+								</button>
+							)}
+						</div>
+					</div>
+					<input
+						ref={avatarInputRef}
+						type="file"
+						accept="image/png,image/jpeg,image/gif,image/webp"
+						style={{ display: "none" }}
+						onChange={handleAvatarChange}
+					/>
+					<div style={{ marginTop: 8 }}>
+						<div style={{ color: "#f2f3f5", fontWeight: 700, fontSize: 17 }}>
+							{displayName.trim() || me?.displayName || me?.name}
+						</div>
+						<div style={{ color: "#949ba4", fontSize: 12 }}>
+							{me?.name}{pronouns.trim() ? ` • ${pronouns.trim()}` : ""}
+						</div>
+						<div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 6, background: "#1e1f22", padding: "3px 8px", borderRadius: 6, fontSize: 11, color: "#dbdee1" }}>
+							<span style={{ width: 8, height: 8, borderRadius: "50%", background: statusColorOf(statusPreset) }} />
+							<span>{statusPreset}</span>
+							{status.trim() && <span style={{ color: "#949ba4" }}>— {status.trim()}</span>}
+						</div>
+						{bio.trim() && (
+							<div style={{ marginTop: 8, fontSize: 12, color: "#dbdee1", whiteSpace: "pre-wrap" }}>
+								{bio.trim()}
+							</div>
+						)}
+					</div>
 				</div>
 			</div>
 
@@ -378,6 +621,22 @@ export default function ChatProfile({ me, onClose, onSaved }) {
 					)}
 				</div>
 			</div>
+
+			{cropState && (
+				<AvatarCropModal
+					src={cropState.src}
+					fileName={cropState.file?.name}
+					busy={uploadingAvatar}
+					onCancel={() => {
+						if (cropState.isObjectUrl && cropState.src) {
+							try { URL.revokeObjectURL(cropState.src); } catch {}
+						}
+						setCropState(null);
+					}}
+					onUseOriginal={cropState.file ? () => uploadAvatarBlob(cropState.file) : null}
+					onApply={(croppedFile) => uploadAvatarBlob(croppedFile)}
+				/>
+			)}
 		</div>
 	);
 }
