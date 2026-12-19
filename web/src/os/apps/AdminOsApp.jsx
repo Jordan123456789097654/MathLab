@@ -1656,6 +1656,65 @@ function AccessLogTab() {
 
 // ── Root component ────────────────────────────────────────────────────────────
 
+const BELL_PRESETS = [
+	{
+		name: "Standard 7-Period",
+		periods: [
+			{ id: "p1", label: "Period 1", start: "09:00", end: "09:54" },
+			{ id: "p2", label: "Period 2", start: "09:55", end: "10:47" },
+			{ id: "p3", label: "Period 3", start: "10:48", end: "12:45" },
+			{ id: "p4", label: "Period 4", start: "12:46", end: "13:38" },
+			{ id: "p5", label: "Period 5", start: "13:39", end: "14:31" },
+			{ id: "p6", label: "Period 6", start: "14:32", end: "15:24" },
+			{ id: "p7", label: "Period 7", start: "15:25", end: "16:15" },
+		],
+	},
+	{
+		name: "Early Release",
+		periods: [
+			{ id: "p1", label: "Period 1", start: "09:00", end: "09:35" },
+			{ id: "p2", label: "Period 2", start: "09:38", end: "10:13" },
+			{ id: "p3", label: "Period 3", start: "10:16", end: "10:51" },
+			{ id: "p4", label: "Period 4", start: "10:54", end: "11:29" },
+			{ id: "p5", label: "Period 5", start: "11:32", end: "12:07" },
+			{ id: "p6", label: "Period 6", start: "12:10", end: "12:45" },
+			{ id: "p7", label: "Period 7", start: "12:48", end: "13:25" },
+		],
+	},
+	{
+		name: "2-Hour Delay",
+		periods: [
+			{ id: "p1", label: "Period 1", start: "11:00", end: "11:40" },
+			{ id: "p2", label: "Period 2", start: "11:43", end: "12:23" },
+			{ id: "p3", label: "Period 3", start: "12:26", end: "13:26" },
+			{ id: "p4", label: "Period 4", start: "13:29", end: "14:09" },
+			{ id: "p5", label: "Period 5", start: "14:12", end: "14:52" },
+			{ id: "p6", label: "Period 6", start: "14:55", end: "15:35" },
+			{ id: "p7", label: "Period 7", start: "15:38", end: "16:15" },
+		],
+	},
+	{
+		name: "Block Schedule (4 Periods)",
+		periods: [
+			{ id: "b1", label: "Block 1", start: "09:00", end: "10:35" },
+			{ id: "b2", label: "Block 2", start: "10:42", end: "12:17" },
+			{ id: "b3", label: "Block 3 (Lunch)", start: "12:24", end: "14:30" },
+			{ id: "b4", label: "Block 4", start: "14:37", end: "16:15" },
+		],
+	},
+	{
+		name: "Half Day",
+		periods: [
+			{ id: "p1", label: "Period 1", start: "09:00", end: "09:30" },
+			{ id: "p2", label: "Period 2", start: "09:33", end: "10:03" },
+			{ id: "p3", label: "Period 3", start: "10:06", end: "10:36" },
+			{ id: "p4", label: "Period 4", start: "10:39", end: "11:09" },
+			{ id: "p5", label: "Period 5", start: "11:12", end: "11:42" },
+			{ id: "p6", label: "Period 6", start: "11:45", end: "12:15" },
+		],
+	},
+];
+
 function BellScheduleTab() {
 	const [enabled, setEnabled] = useState(true);
 	const [name, setName] = useState("Standard Schedule");
@@ -1733,6 +1792,24 @@ function BellScheduleTab() {
 					</label>
 				</div>
 				<form onSubmit={handleSave} className="os-adminOs-stack">
+					<div className="os-adminOs-row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+						<span style={{ fontSize: 12, color: "var(--os-muted)", fontWeight: 600 }}>Presets:</span>
+						{BELL_PRESETS.map((preset) => (
+							<button
+								key={preset.name}
+								type="button"
+								className="os-adminOs-btn"
+								style={{ fontSize: 12, padding: "4px 10px" }}
+								onClick={() => {
+									setName(preset.name);
+									setPeriods(preset.periods.map((p) => ({ ...p })));
+									setNotice(`Loaded "${preset.name}" preset — click Save Bell Schedule to apply.`);
+								}}
+							>
+								{preset.name}
+							</button>
+						))}
+					</div>
 					<label className="os-adminOs-field">
 						<span>Schedule Name</span>
 						<input

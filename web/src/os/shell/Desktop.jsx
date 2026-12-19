@@ -1,6 +1,6 @@
 // Desktop surface: wallpaper, icons for pinned launcher apps, and right-click menu.
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { visibleApps } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
 import { workArea } from "../windows/workArea.js";
@@ -325,57 +325,6 @@ function FirefliesCanvas() {
 	return <canvas ref={canvasRef} className="os-wp-canvas" aria-hidden="true" />;
 }
 
-function DynamicWallpaper({ preset }) {
-	const [hour, setHour] = useState(() => new Date().getHours());
-
-	useEffect(() => {
-		if (preset !== "sky") return undefined;
-		const id = setInterval(() => setHour(new Date().getHours()), 60000);
-		return () => clearInterval(id);
-	}, [preset]);
-
-	if (preset === "starfield") {
-		return (
-			<div className="os-wp-dynamic os-wp-starfield" aria-hidden="true">
-				<StarfieldCanvas />
-				<div className="os-wp-logo-overlay" />
-			</div>
-		);
-	}
-	if (preset === "aurora") {
-		return (
-			<div className="os-wp-dynamic os-wp-aurora" aria-hidden="true">
-				<div className="os-wp-aurora-band os-wp-aurora-band--1" />
-				<div className="os-wp-aurora-band os-wp-aurora-band--2" />
-				<div className="os-wp-logo-overlay" />
-			</div>
-		);
-	}
-	if (preset === "matrix") {
-		return (
-			<div className="os-wp-dynamic os-wp-matrix" aria-hidden="true">
-				<MatrixCanvas />
-				<div className="os-wp-logo-overlay" />
-			</div>
-		);
-	}
-	if (preset === "bokeh") {
-		return (
-			<div className="os-wp-dynamic os-wp-bokeh" aria-hidden="true">
-				<BokehCanvas />
-				<div className="os-wp-logo-overlay" />
-			</div>
-		);
-	}
-	if (preset === "synthwave") {
-		return (
-			<div className="os-wp-dynamic os-wp-synthwave" aria-hidden="true">
-				<div className="os-wp-synth-sun" />
-				<div className="os-wp-synth-grid" />
-				<div className="os-wp-logo-overlay" />
-			</div>
-		);
-	}
 function SnowfallCanvas() {
 	const canvasRef = useRef(null);
 	useEffect(() => {
@@ -511,6 +460,57 @@ function FireworksCanvas() {
 	return <canvas ref={canvasRef} className="os-wp-canvas" aria-hidden="true" />;
 }
 
+const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
+	const [hour, setHour] = useState(() => new Date().getHours());
+
+	useEffect(() => {
+		if (preset !== "sky") return undefined;
+		const id = setInterval(() => setHour(new Date().getHours()), 60000);
+		return () => clearInterval(id);
+	}, [preset]);
+
+	if (preset === "starfield") {
+		return (
+			<div className="os-wp-dynamic os-wp-starfield" aria-hidden="true">
+				<StarfieldCanvas />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "aurora") {
+		return (
+			<div className="os-wp-dynamic os-wp-aurora" aria-hidden="true">
+				<div className="os-wp-aurora-band os-wp-aurora-band--1" />
+				<div className="os-wp-aurora-band os-wp-aurora-band--2" />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "matrix") {
+		return (
+			<div className="os-wp-dynamic os-wp-matrix" aria-hidden="true">
+				<MatrixCanvas />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "bokeh") {
+		return (
+			<div className="os-wp-dynamic os-wp-bokeh" aria-hidden="true">
+				<BokehCanvas />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
+	if (preset === "synthwave") {
+		return (
+			<div className="os-wp-dynamic os-wp-synthwave" aria-hidden="true">
+				<div className="os-wp-synth-sun" />
+				<div className="os-wp-synth-grid" />
+				<div className="os-wp-logo-overlay" />
+			</div>
+		);
+	}
 	if (preset === "fireflies") {
 		return (
 			<div className="os-wp-dynamic os-wp-fireflies" aria-hidden="true">
@@ -577,7 +577,7 @@ function FireworksCanvas() {
 			<div className="os-wp-logo-overlay" />
 		</div>
 	);
-}
+});
 
 function loadShellPref(key, fallback) {
 	try {
