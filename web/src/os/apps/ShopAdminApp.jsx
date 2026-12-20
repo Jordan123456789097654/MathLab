@@ -55,7 +55,7 @@ export default function ShopAdminApp() {
 	const loadAll = useCallback(async () => {
 		setLoading(true);
 		try {
-			const data = await api("GET", "/api/shop/admin/overview");
+			const data = await api("GET", "/api/admin/shop");
 			setOrders(Array.isArray(data.orders) ? data.orders : []);
 			setItems(Array.isArray(data.items) ? data.items : []);
 			setRaffles(Array.isArray(data.raffles) ? data.raffles : []);
@@ -85,7 +85,7 @@ export default function ShopAdminApp() {
 	async function handleOrderAction(orderId, action) {
 		setBanner(null);
 		try {
-			await api("POST", `/api/shop/admin/orders/${encodeURIComponent(orderId)}/${action}`);
+			await api("POST", `/api/admin/shop/orders/${encodeURIComponent(orderId)}`, { action });
 			setBanner({
 				type: "ok",
 				text: action === "deliver" ? "Order marked as delivered." : "Order refunded (MP & stock returned).",
@@ -112,10 +112,10 @@ export default function ShopAdminApp() {
 		};
 		try {
 			if (itemForm.id) {
-				await api("PUT", `/api/shop/admin/items/${encodeURIComponent(itemForm.id)}`, payload);
+				await api("POST", "/api/admin/shop/items", { id: itemForm.id, ...payload });
 				setBanner({ type: "ok", text: `Updated "${payload.name}".` });
 			} else {
-				await api("POST", "/api/shop/admin/items", payload);
+				await api("POST", "/api/admin/shop/items", payload);
 				setBanner({ type: "ok", text: `Added "${payload.name}" to catalog.` });
 			}
 			setItemForm(null);
@@ -128,7 +128,7 @@ export default function ShopAdminApp() {
 	async function handleToggleItemActive(item) {
 		setBanner(null);
 		try {
-			await api("PUT", `/api/shop/admin/items/${encodeURIComponent(item.id)}`, {
+			await api("POST", "/api/admin/shop/items", {
 				...item,
 				active: item.active === false,
 			});
@@ -141,7 +141,7 @@ export default function ShopAdminApp() {
 	async function handleDeleteItem(item) {
 		setBanner(null);
 		try {
-			await api("DELETE", `/api/shop/admin/items/${encodeURIComponent(item.id)}`);
+			await api("DELETE", `/api/admin/shop/items/${encodeURIComponent(item.id)}`);
 			setBanner({ type: "ok", text: `Deleted "${item.name}".` });
 			await loadAll();
 		} catch (err) {
@@ -153,17 +153,18 @@ export default function ShopAdminApp() {
 		e.preventDefault();
 		if (!raffleForm) return;
 		setBanner(null);
+		const prizeType = String(raffleForm.prizeType || "mp").toLowerCase();
 		const payload = {
 			title: raffleForm.title.trim(),
 			description: raffleForm.description.trim(),
-			prizeType: raffleForm.prizeType,
-			prizeValue: raffleForm.prizeType === "MP" ? Number(raffleForm.prizeValue) || 0 : raffleForm.prizeValue.trim(),
+			prizeType,
+			prizeValue: prizeType === "mp" ? Number(raffleForm.prizeValue) || 0 : raffleForm.prizeValue.trim(),
 			ticketPrice: Math.max(1, Number(raffleForm.ticketPrice) || 1),
 			maxTicketsPerUser: raffleForm.maxTicketsPerUser === "" ? null : Math.max(1, Number(raffleForm.maxTicketsPerUser) || 1),
 			endsAt: raffleForm.endsAt ? new Date(raffleForm.endsAt).getTime() : null,
 		};
 		try {
-			await api("POST", "/api/shop/admin/raffles", payload);
+			await api("POST", "/api/admin/shop/raffles", payload);
 			setBanner({ type: "ok", text: `Created raffle "${payload.title}".` });
 			setRaffleForm(null);
 			await loadAll();
@@ -175,7 +176,7 @@ export default function ShopAdminApp() {
 	async function handleDrawRaffle(raffle) {
 		setBanner(null);
 		try {
-			const res = await api("POST", `/api/shop/admin/raffles/${encodeURIComponent(raffle.id)}/draw`);
+			const res = await api("POST", `/api/admin/shop/raffles/${encodeURIComponent(raffle.id)}/draw`);
 			setBanner({
 				type: "ok",
 				text: res.winner ? `Winner drawn for "${raffle.title}": ${res.winner}!` : "Raffle drawn.",
@@ -189,7 +190,7 @@ export default function ShopAdminApp() {
 	async function handleDeleteRaffle(raffle) {
 		setBanner(null);
 		try {
-			await api("DELETE", `/api/shop/admin/raffles/${encodeURIComponent(raffle.id)}`);
+			await api("DELETE", `/api/admin/shop/raffles/${encodeURIComponent(raffle.id)}`);
 			setBanner({ type: "ok", text: `Deleted raffle "${raffle.title}".` });
 			await loadAll();
 		} catch (err) {
@@ -207,9 +208,9 @@ export default function ShopAdminApp() {
 		}
 		setBanner(null);
 		try {
-			await api("POST", "/api/shop/admin/points", {
+			await api("POST", "/api/admin/shop/points", {
 				username: pointsTarget.username,
-				amount: delta,
+				delta,
 				reason: pointsReason.trim() || "Admin adjustment",
 			});
 			setBanner({
@@ -619,7 +620,7 @@ export default function ShopAdminApp() {
 												<div className="sa-row-title">
 													{r.title} &middot;{" "}
 													<span style={{ color: "#c58af9" }}>
-														{r.prizeType === "MP" ? `${r.prizeValue} MP` : `IRL: ${r.prizeValue}`}
+														{String(r.prizeType || "").toLowerCase() === "mp" ? `${r.prizeValue} MP` : `IRL: ${r.prizeValue}`}
 													</span>
 												</div>
 												<div className="sa-row-sub">

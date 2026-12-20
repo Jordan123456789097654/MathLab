@@ -137,7 +137,7 @@ export default function ShopApp() {
 		setBanner(null);
 		try {
 			const deliveryNote = (notes[item.id] || "").trim();
-			const res = await api("POST", "/api/shop/buy", { itemId: item.id, deliveryNote });
+			const res = await api("POST", "/api/shop/buy", { itemId: item.id, note: deliveryNote });
 			setBanner({
 				type: "ok",
 				text: res.message || `Purchased ${item.name}! Your order is pending delivery.`,
@@ -196,7 +196,7 @@ export default function ShopApp() {
 		setEnteringRaffleId(raffle.id);
 		setBanner(null);
 		try {
-			const res = await api("POST", "/api/shop/raffles/enter", { raffleId: raffle.id, count });
+			const res = await api("POST", "/api/shop/raffles/enter", { raffleId: raffle.id, tickets: count });
 			setBanner({
 				type: "ok",
 				text: res.message || `Entered "${raffle.title}" with ${count} ticket${count === 1 ? "" : "s"}!`,
