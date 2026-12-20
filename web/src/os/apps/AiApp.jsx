@@ -3,21 +3,50 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { api } from "../../lib/api.js";
 import "./aiApp.css";
 
+const MODEL_LABELS = {
+	"llama-3.3-70b-versatile": "MathLabOS Pro",
+	"llama-3.1-8b-instant": "MathLabOS Fast",
+	"meta-llama/llama-4-scout-17b-16e-instruct": "MathLabOS Vision",
+	"llama-3.2-90b-vision-preview": "MathLabOS Vision HD",
+	"deepseek-r1-distill-llama-70b": "MathLabOS Think",
+	"qwen-qwq-32b": "MathLabOS Solver",
+	"gemma2-9b-it": "MathLabOS Mini",
+};
+
 const FALLBACK_MODELS = [
-	{ id: "llama-3.3-70b-versatile", label: "llama-3.3-70b-versatile" },
-	{ id: "llama-3.1-8b-instant", label: "llama-3.1-8b-instant" },
+	{ id: "llama-3.3-70b-versatile", label: "MathLabOS Pro" },
+	{ id: "llama-3.1-8b-instant", label: "MathLabOS Fast" },
+	{ id: "meta-llama/llama-4-scout-17b-16e-instruct", label: "MathLabOS Vision" },
+	{ id: "deepseek-r1-distill-llama-70b", label: "MathLabOS Think" },
 ];
 
-function normalizeModelList(raw) {
+function normalizeModelList(raw, metaList = []) {
 	if (!Array.isArray(raw)) return [];
+	const metaMap = new Map(
+		(Array.isArray(metaList) ? metaList : [])
+			.filter((m) => m && m.id)
+			.map((m) => [m.id, m.label || MODEL_LABELS[m.id] || m.id]),
+	);
 	return raw
-		.map((m) => (typeof m === "string" ? { id: m, label: m } : { id: m.id || m.name, label: m.label || m.name || m.id }))
+		.map((m) => {
+			if (typeof m === "string") {
+				return { id: m, label: metaMap.get(m) || MODEL_LABELS[m] || m };
+			}
+			const id = m.id || m.name;
+			return { id, label: m.label || metaMap.get(id) || MODEL_LABELS[id] || m.name || id };
+		})
 		.filter((m) => m.id);
 }
 
 function normalizeConfig(data) {
 	const cfg = data?.config || data || {};
-	const models = normalizeModelList(cfg.allowedModels || cfg.models || data?.models || []);
+	const metaList = data?.models || cfg.models || [];
+	const models = normalizeModelList(
+		(Array.isArray(metaList) && metaList.length > 0 && typeof metaList[0] === "object")
+			? metaList
+			: (cfg.allowedModels || cfg.models || data?.models || []),
+		metaList,
+	);
 	const list = models.length > 0 ? models : FALLBACK_MODELS;
 	const defaultModel = cfg.defaultModel && list.some((m) => m.id === cfg.defaultModel)
 		? cfg.defaultModel

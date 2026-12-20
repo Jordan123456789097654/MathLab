@@ -3,6 +3,20 @@ import { useState, useEffect, useCallback } from "react";
 import { api } from "../../lib/api.js";
 import "./adminOs.css";
 
+const MODEL_NAMES = {
+	"llama-3.3-70b-versatile": "MathLabOS Pro",
+	"llama-3.1-8b-instant": "MathLabOS Fast",
+	"meta-llama/llama-4-scout-17b-16e-instruct": "MathLabOS Vision",
+	"llama-3.2-90b-vision-preview": "MathLabOS Vision HD",
+	"deepseek-r1-distill-llama-70b": "MathLabOS Think",
+	"qwen-qwq-32b": "MathLabOS Solver",
+	"gemma2-9b-it": "MathLabOS Mini",
+};
+
+function modelDisplayLabel(id) {
+	return MODEL_NAMES[id] ? `${MODEL_NAMES[id]} (${id})` : id;
+}
+
 const DEFAULT_MODELS = [
 	"llama-3.3-70b-versatile",
 	"llama-3.1-8b-instant",
@@ -258,7 +272,7 @@ export function AdminAiTab() {
 							onChange={(e) => setConfig((p) => ({ ...p, defaultModel: e.target.value }))}
 						>
 							{(config.allowedModels.length > 0 ? config.allowedModels : availableModels).map((m) => (
-								<option key={m} value={m}>{m}</option>
+								<option key={m} value={m}>{modelDisplayLabel(m)}</option>
 							))}
 						</select>
 					</label>
