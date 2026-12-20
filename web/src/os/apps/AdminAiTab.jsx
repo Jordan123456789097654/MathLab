@@ -60,6 +60,11 @@ function normalizeAdminData(data) {
 		},
 		availableModels,
 		keys: Array.isArray(data?.keys) ? data.keys : [],
+		defaultSystemPrompt: typeof data?.defaultSystemPrompt === "string" ? data.defaultSystemPrompt : "",
+		flags: Array.isArray(data?.flags) ? data.flags : [],
+		logs: Array.isArray(data?.logs) ? data.logs : [],
+		blockedTopics: Array.isArray(data?.blockedTopics) ? data.blockedTopics : [],
+		resources: data?.resources && typeof data.resources === "object" ? data.resources : {},
 	};
 }
 
@@ -90,6 +95,15 @@ export function AdminAiTab() {
 	const [testingKeys, setTestingKeys] = useState(false);
 	const [testResults, setTestResults] = useState(null);
 
+	const [defaultSystemPrompt, setDefaultSystemPrompt] = useState("");
+	const [flags, setFlags] = useState([]);
+	const [logs, setLogs] = useState([]);
+	const [blockedTopics, setBlockedTopics] = useState([]);
+	const [resourceText, setResourceText] = useState("");
+	const [newTopic, setNewTopic] = useState("");
+	const [logFilter, setLogFilter] = useState("all");
+	const [safetyBusy, setSafetyBusy] = useState(false);
+
 	const load = useCallback(async () => {
 		setLoading(true);
 		setErr("");
@@ -99,6 +113,11 @@ export function AdminAiTab() {
 			setConfig(norm.config);
 			setAvailableModels(norm.availableModels);
 			setKeys(norm.keys);
+			setDefaultSystemPrompt(norm.defaultSystemPrompt);
+			setFlags(norm.flags);
+			setLogs(norm.logs);
+			setBlockedTopics(norm.blockedTopics);
+			setResourceText(norm.resources?.default || "");
 		} catch (e) {
 			setErr(e.message || "Failed to load AI configuration");
 		} finally {
@@ -229,6 +248,79 @@ export function AdminAiTab() {
 		}
 	}
 
+	async function handleResolveFlag(flagId) {
+		setSafetyBusy(true);
+		setErr("");
+		try {
+			const res = await api("POST", `/api/admin/ai/flags/${flagId}/resolve`, {});
+			if (res?.flag) {
+				setFlags((prev) => prev.map((f) => (f.id === flagId ? res.flag : f)));
+			}
+		} catch (e) {
+			setErr(e.message || "Failed to mark flag as reviewed");
+		} finally {
+			setSafetyBusy(false);
+		}
+	}
+
+	async function handleAddTopic(e) {
+		e.preventDefault();
+		const clean = newTopic.trim();
+		if (!clean) return;
+		setSafetyBusy(true);
+		setErr("");
+		try {
+			const res = await api("POST", "/api/ai/blocked", { add: clean });
+			setBlockedTopics(Array.isArray(res?.blockedTopics) ? res.blockedTopics : []);
+			setNewTopic("");
+			setNotice(`Added "${clean}" to blocked topics.`);
+		} catch (e) {
+			setErr(e.message || "Failed to add blocked topic");
+		} finally {
+			setSafetyBusy(false);
+		}
+	}
+
+	async function handleRemoveTopic(topic) {
+		setSafetyBusy(true);
+		setErr("");
+		try {
+			const res = await api("POST", "/api/ai/blocked", { remove: topic });
+			setBlockedTopics(Array.isArray(res?.blockedTopics) ? res.blockedTopics : []);
+		} catch (e) {
+			setErr(e.message || "Failed to remove blocked topic");
+		} finally {
+			setSafetyBusy(false);
+		}
+	}
+
+	async function handleSaveResource() {
+		setSafetyBusy(true);
+		setErr("");
+		try {
+			await api("PUT", "/api/ai/resources", { country: "default", text: resourceText });
+			setNotice("Crisis resource message saved.");
+		} catch (e) {
+			setErr(e.message || "Failed to save crisis resource");
+		} finally {
+			setSafetyBusy(false);
+		}
+	}
+
+	async function handleClearLogs() {
+		setSafetyBusy(true);
+		setErr("");
+		try {
+			await api("DELETE", "/api/admin/ai/logs");
+			setLogs([]);
+			setNotice("AI logs cleared.");
+		} catch (e) {
+			setErr(e.message || "Failed to clear AI logs");
+		} finally {
+			setSafetyBusy(false);
+		}
+	}
+
 	if (loading) {
 		return <div className="os-adminOs-loading">Loading AI &amp; Groq settings…</div>;
 	}
@@ -315,11 +407,22 @@ export function AdminAiTab() {
 					</label>
 
 					<div className="os-adminOs-field os-adminOs-field-wide">
-						<span>System Prompt</span>
+						<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+							<span>System Prompt (Strict Policy)</span>
+							{defaultSystemPrompt && config.systemPrompt !== defaultSystemPrompt && (
+								<button
+									type="button"
+									className="os-adminOs-btn os-adminOs-btn-sm"
+									onClick={() => setConfig((p) => ({ ...p, systemPrompt: defaultSystemPrompt }))}
+								>
+									Reset to Strict Default
+								</button>
+							)}
+						</div>
 						<textarea
-							rows={3}
+							rows={6}
 							className="os-adminOs-textarea"
-							placeholder="Optional system instructions prepended to every conversation…"
+							placeholder="Strict system instructions prepended to every conversation…"
 							value={config.systemPrompt}
 							onChange={(e) => setConfig((p) => ({ ...p, systemPrompt: e.target.value }))}
 							style={{ width: "100%", resize: "vertical" }}
@@ -475,6 +578,230 @@ export function AdminAiTab() {
 						</tbody>
 					</table>
 				)}
+			</section>
+
+			{/* Safety Flags, Crisis Protection & Blocked Topics */}
+			<section className="os-adminOs-card">
+				<div className="os-adminOs-card-head">
+					<div>
+						<h3 className="os-adminOs-card-title">Safety &amp; Crisis Protection</h3>
+						<p className="os-adminOs-card-desc">
+							Built-in suicide/self-harm &amp; severe safety filters are always active. Review flagged prompts and manage custom blocked topics.
+						</p>
+					</div>
+					<span style={{ fontSize: "0.8rem", fontWeight: 600, color: flags.some((f) => !f.resolved) ? "#f43f5e" : "#10b981" }}>
+						{flags.filter((f) => !f.resolved).length} open flag(s)
+					</span>
+				</div>
+
+				<div className="os-adminOs-field" style={{ marginBottom: 12 }}>
+					<span>Crisis Helpline Banner Message (shown when self-harm/crisis is detected)</span>
+					<div className="os-adminOs-row" style={{ marginBottom: 0 }}>
+						<input
+							type="text"
+							className="os-adminOs-input"
+							value={resourceText}
+							onChange={(e) => setResourceText(e.target.value)}
+							style={{ flex: "1 1 320px" }}
+						/>
+						<button
+							type="button"
+							className="os-adminOs-btn"
+							disabled={safetyBusy || !resourceText.trim()}
+							onClick={handleSaveResource}
+						>
+							Save Message
+						</button>
+					</div>
+				</div>
+
+				<form className="os-adminOs-row" onSubmit={handleAddTopic}>
+					<input
+						type="text"
+						className="os-adminOs-input"
+						placeholder="Add custom blocked word or phrase…"
+						value={newTopic}
+						onChange={(e) => setNewTopic(e.target.value)}
+						style={{ flex: "1 1 240px" }}
+					/>
+					<button
+						type="submit"
+						className="os-adminOs-btn"
+						disabled={safetyBusy || !newTopic.trim()}
+					>
+						Block Topic
+					</button>
+				</form>
+
+				{blockedTopics.length > 0 && (
+					<div className="os-adminOs-row" style={{ flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+						{blockedTopics.map((topic) => (
+							<button
+								key={topic}
+								type="button"
+								className="os-adminOs-btn os-adminOs-btn-sm"
+								onClick={() => handleRemoveTopic(topic)}
+								title="Click to remove"
+							>
+								{topic} ×
+							</button>
+						))}
+					</div>
+				)}
+
+				{flags.length === 0 ? (
+					<p className="os-adminOs-empty">No safety flags recorded.</p>
+				) : (
+					<div style={{ maxHeight: 260, overflowY: "auto" }}>
+						<table className="os-adminOs-table">
+							<thead>
+								<tr>
+									<th>Severity</th>
+									<th>User</th>
+									<th>Category</th>
+									<th>Excerpt</th>
+									<th>Time</th>
+									<th>Action</th>
+								</tr>
+							</thead>
+							<tbody>
+								{flags.slice(0, 50).map((f) => {
+									const sevColor = f.severity === "critical" ? "#ef4444" : f.severity === "high" ? "#f97316" : "#f59e0b";
+									return (
+										<tr key={f.id}>
+											<td>
+												<span style={{ color: sevColor, fontWeight: 700, textTransform: "uppercase", fontSize: "0.75rem" }}>
+													{f.severity || "medium"}
+												</span>
+											</td>
+											<td>{f.user || "unknown"}</td>
+											<td>{f.category}{f.topic ? ` (${f.topic})` : ""}</td>
+											<td style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={f.excerpt}>
+												{f.excerpt}
+											</td>
+											<td style={{ whiteSpace: "nowrap" }}>{f.at ? new Date(f.at).toLocaleString() : "-"}</td>
+											<td>
+												{f.resolved ? (
+													<span style={{ color: "#10b981", fontSize: "0.78rem" }}>Reviewed</span>
+												) : (
+													<button
+														type="button"
+														className="os-adminOs-btn os-adminOs-btn-sm"
+														disabled={safetyBusy}
+														onClick={() => handleResolveFlag(f.id)}
+													>
+														Mark Reviewed
+													</button>
+												)}
+											</td>
+										</tr>
+									);
+								})}
+							</tbody>
+						</table>
+					</div>
+				)}
+			</section>
+
+			{/* AI Logs */}
+			<section className="os-adminOs-card">
+				<div className="os-adminOs-card-head">
+					<div>
+						<h3 className="os-adminOs-card-title">AI Logs</h3>
+						<p className="os-adminOs-card-desc">
+							Live history of AI prompts, responses, errors, and safety blocks (also streamed to the <code>ai-logs</code> Discord webhook if configured).
+						</p>
+					</div>
+					<div className="os-adminOs-row" style={{ marginBottom: 0 }}>
+						<button type="button" className="os-adminOs-btn os-adminOs-btn-sm" onClick={load}>
+							Refresh
+						</button>
+						<button
+							type="button"
+							className="os-adminOs-btn os-adminOs-btn-danger os-adminOs-btn-sm"
+							disabled={safetyBusy || logs.length === 0}
+							onClick={handleClearLogs}
+						>
+							Clear Logs
+						</button>
+					</div>
+				</div>
+
+				<div className="os-adminOs-row" style={{ gap: 6, marginBottom: 10 }}>
+					{[
+						{ id: "all", label: `All (${logs.length})` },
+						{ id: "safety", label: "Crisis & Safety" },
+						{ id: "error", label: "Errors" },
+						{ id: "ok", label: "Normal Chats" },
+					].map((tab) => (
+						<button
+							key={tab.id}
+							type="button"
+							className={`os-adminOs-btn os-adminOs-btn-sm ${logFilter === tab.id ? "os-adminOs-btn-primary" : ""}`}
+							onClick={() => setLogFilter(tab.id)}
+						>
+							{tab.label}
+						</button>
+					))}
+				</div>
+
+				{(() => {
+					const filtered = logs.filter((l) => {
+						if (logFilter === "safety") return l.status === "crisis" || l.status === "blocked";
+						if (logFilter === "error") return l.status === "error";
+						if (logFilter === "ok") return l.status === "ok";
+						return true;
+					});
+					if (filtered.length === 0) {
+						return <p className="os-adminOs-empty">No AI logs match this filter.</p>;
+					}
+					return (
+						<div style={{ maxHeight: 340, overflowY: "auto" }}>
+							<table className="os-adminOs-table">
+								<thead>
+									<tr>
+										<th>Time</th>
+										<th>User</th>
+										<th>Model</th>
+										<th>Status</th>
+										<th>Prompt</th>
+										<th>Response / Action</th>
+									</tr>
+								</thead>
+								<tbody>
+									{filtered.slice(0, 100).map((entry) => {
+										const badgeColor =
+											entry.status === "crisis"
+												? "#ef4444"
+												: entry.status === "blocked"
+													? "#f59e0b"
+													: entry.status === "error"
+														? "#f97316"
+														: "#10b981";
+										return (
+											<tr key={entry.id}>
+												<td style={{ whiteSpace: "nowrap" }}>{entry.at ? new Date(entry.at).toLocaleString() : "-"}</td>
+												<td>{entry.user || "unknown"}</td>
+												<td style={{ whiteSpace: "nowrap" }}>{entry.modelLabel || modelDisplayLabel(entry.model) || "-"}</td>
+												<td>
+													<span style={{ color: badgeColor, fontWeight: 700, textTransform: "uppercase", fontSize: "0.74rem" }}>
+														{entry.status}
+													</span>
+												</td>
+												<td style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={entry.promptExcerpt}>
+													{entry.promptExcerpt || "-"}
+												</td>
+												<td style={{ maxWidth: 240, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={entry.replyExcerpt}>
+													{entry.replyExcerpt || "-"}
+												</td>
+											</tr>
+										);
+									})}
+								</tbody>
+							</table>
+						</div>
+					);
+				})()}
 			</section>
 		</div>
 	);

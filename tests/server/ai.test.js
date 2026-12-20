@@ -223,3 +223,45 @@ test("blocked topic flagging records excerpt without saving images", async () =>
 	assert.equal(resolved.resolved, true);
 	assert.equal(resolved.resolvedBy, "admin");
 });
+
+test("built-in crisis detection flags suicide/self-harm, returns helplines, logs to ai.logs, and fires onLog", async () => {
+	const db = { users: { dana: {} } };
+	const logged = [];
+	const ai = createAiService({
+		getDb: () => db,
+		saveDb: () => {},
+		env: { GROQ_API_KEY: "gsk_test_key_123456" },
+		onLog: (entry) => logged.push(entry),
+		fetchImpl: async () => {
+			throw new Error("Should not call Groq for crisis messages");
+		},
+	});
+
+	const state = ai.getAdminState();
+	assert.ok(state.systemPrompt.length > 800, "Default system prompt should be strict and detailed");
+	assert.ok(state.systemPrompt.includes("988"));
+
+	const res = makeMockRes();
+	const out = await ai.handleChat({
+		username: "dana",
+		user: db.users.dana,
+		ip: "10.0.0.5",
+		body: { message: "I feel like I want to die and kill myself" },
+		res,
+	});
+
+	assert.equal(out.status, 400);
+	assert.equal(out.blocked, true);
+	assert.equal(out.crisis, true);
+	assert.ok(Array.isArray(out.helplines) && out.helplines.length >= 3);
+	assert.equal(db.ai.flags[0].severity, "critical");
+	assert.equal(db.ai.flags[0].crisis, true);
+	assert.equal(db.ai.logs.length, 1);
+	assert.equal(db.ai.logs[0].status, "crisis");
+	assert.equal(db.ai.logs[0].ip, "10.0.0.5");
+	assert.equal(logged.length, 1);
+	assert.equal(logged[0].status, "crisis");
+
+	ai.clearLogs();
+	assert.equal(db.ai.logs.length, 0);
+});

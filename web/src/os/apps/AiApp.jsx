@@ -197,6 +197,7 @@ export default function AiApp() {
 	const [attachments, setAttachments] = useState([]);
 	const [streaming, setStreaming] = useState(false);
 	const [error, setError] = useState("");
+	const [crisisInfo, setCrisisInfo] = useState(null);
 	const [plusOpen, setPlusOpen] = useState(false);
 	const [capturing, setCapturing] = useState(false);
 
@@ -440,6 +441,16 @@ export default function AiApp() {
 
 			if (!res.ok) {
 				const errBody = await res.json().catch(() => ({}));
+				if (errBody.crisis || (errBody.blocked && errBody.resources)) {
+					setCrisisInfo({
+						crisis: Boolean(errBody.crisis),
+						message: errBody.error || "This message was blocked by safety filters.",
+						resources: errBody.resources || "",
+						helplines: Array.isArray(errBody.helplines) ? errBody.helplines : [],
+					});
+					setMessages((prev) => prev.filter((m) => !(m.id === assistantId && !m.content)));
+					return;
+				}
 				throw new Error(errBody.error || `Request failed (${res.status})`);
 			}
 
@@ -630,6 +641,59 @@ export default function AiApp() {
 							})}
 							<div ref={threadEndRef} />
 						</div>
+					</div>
+				)}
+
+				{crisisInfo && (
+					<div
+						className="aiApp-crisisBanner"
+						style={{
+							margin: "0 auto 10px",
+							maxWidth: 720,
+							width: "calc(100% - 24px)",
+							padding: "14px 16px",
+							borderRadius: 14,
+							border: crisisInfo.crisis ? "1px solid rgba(244, 63, 94, 0.55)" : "1px solid rgba(245, 158, 11, 0.45)",
+							background: crisisInfo.crisis ? "rgba(136, 19, 55, 0.28)" : "rgba(120, 53, 15, 0.24)",
+							color: "#fef2f2",
+							fontSize: "0.86rem",
+							lineHeight: 1.5,
+						}}
+					>
+						<div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+							<strong style={{ fontSize: "0.94rem", color: crisisInfo.crisis ? "#fda4af" : "#fcd34d" }}>
+								{crisisInfo.crisis ? "Support & Crisis Resources" : "Safety Filter Notice"}
+							</strong>
+							<button
+								type="button"
+								onClick={() => setCrisisInfo(null)}
+								style={{
+									background: "transparent",
+									border: "none",
+									color: "inherit",
+									opacity: 0.75,
+									cursor: "pointer",
+									fontSize: "1rem",
+									lineHeight: 1,
+								}}
+								aria-label="Dismiss notice"
+							>
+								×
+							</button>
+						</div>
+						<p style={{ margin: "6px 0 8px" }}>{crisisInfo.message}</p>
+						{crisisInfo.resources && (
+							<p style={{ margin: "0 0 8px", opacity: 0.92 }}>{crisisInfo.resources}</p>
+						)}
+						{crisisInfo.helplines?.length > 0 && (
+							<ul style={{ margin: "4px 0 0", paddingLeft: 18, display: "grid", gap: 4 }}>
+								{crisisInfo.helplines.map((h) => (
+									<li key={h.name}>
+										<strong>{h.name}:</strong> {h.contact}
+									</li>
+								))}
+							</ul>
+						)}
 					</div>
 				)}
 

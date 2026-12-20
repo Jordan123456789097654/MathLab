@@ -791,11 +791,40 @@ const chat = createChat({
 	dmMember: () => false,
 });
 
+const webhooks = createWebhooks({ getDb: () => db, saveDb });
+
 // The AI friend: chat, photos, customization, safety checks and admin flags.
 const ai = createAi({ getDb: () => db, saveDb, sessionFor, isAdminAccount, rateLimited, sendJson, audit });
-const aiService = createAiService({ getDb: () => db, saveDb });
-
-const webhooks = createWebhooks({ getDb: () => db, saveDb });
+const aiService = createAiService({
+	getDb: () => db,
+	saveDb,
+	onLog: (entry) => {
+		const isCrisis = entry.status === "crisis";
+		const isBlocked = entry.status === "blocked" || isCrisis;
+		const color = isCrisis ? 0xdc2626 : isBlocked ? 0xf59e0b : entry.status === "error" ? 0xef4444 : 0xec4899;
+		const title = isCrisis
+			? "CRISIS / Self-Harm Alert"
+			: isBlocked
+				? "AI Safety Block"
+				: entry.status === "error"
+					? "AI Upstream Error"
+					: "AI Chat";
+		webhooks.dispatch("ai-logs", {
+			title,
+			color,
+			timestamp: entry.at,
+			fields: [
+				{ name: "User", value: entry.user || "unknown", inline: true },
+				{ name: "Model", value: entry.modelLabel || entry.model || "n/a", inline: true },
+				{ name: "Category", value: entry.category || entry.status, inline: true },
+				{ name: "IP", value: entry.ip || "n/a", inline: true },
+				{ name: "Time", value: discordTimestamp(entry.at), inline: true },
+				{ name: "Prompt", value: entry.promptExcerpt || "(empty)", inline: false },
+				{ name: "Response / Action", value: entry.replyExcerpt || "-", inline: false },
+			],
+		});
+	},
+});
 const shop = createShop({ getDb: () => db, saveDb });
 
 // Shared context for the OS services (files, store, forum, admin tools and terminal).
@@ -2476,7 +2505,7 @@ async function handleApi(req, res, pathname) {
 			if (rateLimited("ai:" + me.email, 25, 60 * 1000)) {
 				return sendJson(res, 429, { error: "You are sending messages too quickly. Wait a moment and try again." });
 			}
-			const result = await aiService.handleChat({ username: me.email, user, body, res });
+			const result = await aiService.handleChat({ username: me.email, user, body, res, ip });
 			if (!result?.streamed) {
 				return sendJson(res, result?.status || 400, result || { error: "AI request failed." });
 			}
@@ -4557,6 +4586,18 @@ function getServerBuildId() {
 
 		if (req.method === "GET" && pathname === "/api/admin/ai") {
 			return sendJson(res, 200, aiService.getAdminState());
+		}
+		if (req.method === "DELETE" && pathname === "/api/admin/ai/logs") {
+			const cleared = aiService.clearLogs();
+			audit(actor, "admin:ai-logs-clear", "");
+			return sendJson(res, 200, cleared);
+		}
+		const adminResolveMatch = pathname.match(/^\/api\/admin\/ai\/flags\/([a-f0-9]+)\/resolve$/);
+		if (req.method === "POST" && adminResolveMatch) {
+			const flag = aiService.resolveFlag(adminResolveMatch[1], actor);
+			if (!flag) return sendJson(res, 404, { error: "Flag not found." });
+			audit(actor, "admin:ai-flag-resolve", flag.id);
+			return sendJson(res, 200, { ok: true, flag });
 		}
 		if (req.method === "POST" && pathname === "/api/admin/ai/config") {
 			const updated = aiService.updateConfig(body || {});
