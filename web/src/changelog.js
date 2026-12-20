@@ -4,6 +4,7 @@ export const CHANGELOG = [
 		version: "2.2",
 		date: "2026-12-20",
 		changes: [
+			"Tab Cloak Presets: Upgraded the Browser New Tab `Cloak` button into a preset picker with official favicons and titles for Canvas (`Dashboard`), ClassLink (`FCS`), Infinite Campus (`Student Profile | Home | Infinite Campus`), Google Classroom, Google Docs, Google Drive, and Clever.",
 			"Browser & Quick Apps: Replaced GeForce NOW with Now.gg on the New Tab page and added crisp built-in vector brand icons for all 12 quick apps (YouTube, TikTok, Now.gg, Kick, Twitch, Snapchat, Instagram, Discord, Spotify, GitHub, Chat, and Games).",
 			"Browser & Proxy: Embedded New Incognito Tab and Copy/Share URL buttons directly into the Chrome address bar, removed the extra top utility bar from BrowserApp, and added an Open Direct fallback in the address bar site panel.",
 			"Browser & Proxy: Enabled fullscreen, gamepad, pointer-lock, autoplay, clipboard, and mic/camera permissions on browser iframes and raised Wisp stream limits (512 per host / 2048 total).",
