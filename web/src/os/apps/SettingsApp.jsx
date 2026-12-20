@@ -1297,7 +1297,7 @@ function AppsSection() {
 function AccessibilitySection() {
 	const [reduceMotion, setReduceMotion] = useState(() => !!(readJson("mathlabos-a11y-v1") ?? {}).reduceMotion);
 	const [highContrast, setHighContrast] = useState(() => !!readShell().highContrast);
-	const [fontScale,    setFontScale]    = useState(() => readShell().fontScale ?? 100);
+	const [fontScale,    setFontScale]    = useState(() => readShell().fontScale ?? 90);
 	const [cursorLarge,  setCursorLarge]  = useState(() => readShell().cursorSize === "large");
 	const [stickyShelf,  setStickyShelf]  = useState(() => !!readShell().stickyShelf);
 	const [srHints,      setSrHints]      = useState(() => !!readShell().screenReaderHints);
@@ -1518,7 +1518,7 @@ export default function SettingsApp({ windowId, props }) {
 		const shell = readShell();
 
 		// Font scale
-		const scale = shell.fontScale ?? 100;
+		const scale = shell.fontScale ?? 90;
 		document.documentElement.style.setProperty("--os-font-scale", String(scale / 100));
 
 		// High contrast

@@ -121,8 +121,9 @@ function applyAllShellPrefs() {
 
 	root.classList.toggle("os-magnifier", Boolean(shell.magnifier));
 
-	if (shell.fontScale) root.style.setProperty("--os-font-scale", String(shell.fontScale));
-	else root.style.removeProperty("--os-font-scale");
+	const scalePct = Math.max(75, Math.min(150, Number(shell.fontScale ?? 90)));
+	root.style.setProperty("--os-font-scale", String(scalePct));
+	root.style.zoom = (scalePct / 100).toFixed(2);
 
 	if (shell.showSeconds) root.setAttribute("data-show-seconds", "1");
 	else root.removeAttribute("data-show-seconds");

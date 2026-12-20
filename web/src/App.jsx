@@ -1771,6 +1771,32 @@ export default function App() {
 							<button id="reader-btn" type="button" className={"icon-btn" + (readerMode !== null ? " on" : "")} title="Reader mode" disabled={activeKind !== "web"} onClick={(e) => { e.preventDefault(); toggleReaderMode(); }}>
 								<Icon name="reader" size={18} />
 							</button>
+							<button
+								id="incognito-btn"
+								type="button"
+								className={"icon-btn" + (activeTab?.incognito ? " on" : "")}
+								title="New Incognito Tab"
+								onClick={() => dispatch({ type: "open", url: "", incognito: true })}
+							>
+								<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+									<path d="M12 4C9.5 4 7.5 5.5 6.8 7.6L4 11h16l-2.8-3.4C16.5 5.5 14.5 4 12 4zM3 12v2h18v-2H3zm4.5 3a3.5 3.5 0 1 0 3.3 4.6h2.4a3.5 3.5 0 1 0 3.3-4.6 3.49 3.49 0 0 0-3.2 2.1h-2.6A3.49 3.49 0 0 0 7.5 15z"/>
+								</svg>
+							</button>
+							{activeKind === "web" && activeTab?.url && (
+								<button
+									id="share-url-btn"
+									type="button"
+									className="icon-btn"
+									title="Copy page URL"
+									onClick={() => {
+										navigator.clipboard?.writeText(activeTab.url).catch(() => {});
+									}}
+								>
+									<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+										<path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/>
+									</svg>
+								</button>
+							)}
 						</div>
 					</form>
 
@@ -1791,6 +1817,7 @@ export default function App() {
 									</div>
 								))}
 								<div className="row-actions">
+									<button type="button" className="button" onClick={() => { window.open(activeTab.url, "_blank", "noopener,noreferrer"); setSiteOpen(false); }}>Open Direct</button>
 									<button type="button" className="button" onClick={() => { setSiteOpen(false); openInternal("extensions"); }}>Manage extensions</button>
 									<button type="button" className="button" onClick={() => { change((draft) => { draft.history = draft.history.filter((h) => hostOf(h.url) !== host); }); setSiteOpen(false); }}>Remove from history</button>
 								</div>
@@ -2349,6 +2376,7 @@ function TabPage({
 const OPIUM_QUICK_APPS = [
 	{ title: "YouTube", url: "https://www.youtube.com", host: "youtube.com" },
 	{ title: "TikTok", url: "https://www.tiktok.com", host: "tiktok.com" },
+	{ title: "Now.gg", url: "https://now.gg", host: "now.gg" },
 	{ title: "GeForce NOW", url: "https://play.geforcenow.com", host: "nvidia.com" },
 	{ title: "Kick", url: "https://kick.com", host: "kick.com" },
 	{ title: "Twitch", url: "https://www.twitch.tv", host: "twitch.tv" },

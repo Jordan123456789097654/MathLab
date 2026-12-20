@@ -3655,12 +3655,30 @@ function getServerBuildId() {
 
 			if (scope === "channels" || scope === "all") {
 				if (db.chatV2) {
-					const kept = keepPinned ? (db.chatV2.messages || []).filter((m) => m.pinned) : [];
-					const drop = keepPinned ? (db.chatV2.messages || []).filter((m) => !m.pinned) : (db.chatV2.messages || []);
+					const annIds = new Set(
+						(db.chatV2.channels || [])
+							.filter((c) => /announcement/i.test(c.name || "") || /announcement/i.test(c.id || ""))
+							.map((c) => c.id)
+					);
+					const shouldKeep = (m) => annIds.has(m.channelId) || (keepPinned && m.pinned);
+					const kept = (db.chatV2.messages || []).filter(shouldKeep);
+					const drop = (db.chatV2.messages || []).filter((m) => !shouldKeep(m));
 					removed += drop.length;
 					const dropIds = new Set(drop.map((m) => m.id));
 					db.chatV2.messages = kept;
 					db.chatV2.files = (db.chatV2.files || []).filter((f) => !(f.messageId && dropIds.has(f.messageId)));
+					for (const ch of db.chatV2.channels || []) {
+						if (annIds.has(ch.id)) continue;
+						db.chatV2.messages.push({
+							id: crypto.randomUUID(),
+							channelId: ch.id,
+							authorId: "system",
+							authorName: "System",
+							text: `Chat was purged by an administrator.${keepPinned ? " Pinned messages were kept." : ""}`,
+							createdAt: Date.now(),
+							system: true,
+						});
+					}
 				}
 				chat.purge(actor, "manual admin purge");
 			}

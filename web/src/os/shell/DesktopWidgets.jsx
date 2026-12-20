@@ -37,6 +37,16 @@ function parseHHMM(str) {
 }
 
 export function computeBellStatus(schedule, now = new Date()) {
+	const day = now.getDay();
+	if (day === 0 || day === 6) {
+		return {
+			status: "weekend",
+			current: null,
+			next: null,
+			progressPct: 0,
+			pillText: "Weekend · No School",
+		};
+	}
 	const list = Array.isArray(schedule) && schedule.length ? schedule : DEFAULT_BELL_SCHEDULE;
 	const nowMins = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
 
@@ -437,7 +447,9 @@ function BellCountdownWidget({ onClose }) {
 				</div>
 			)}
 			<div className="os-widget-bell-sub">
-				{bell.current
+				{bell.status === "weekend"
+					? "No bell schedule on Saturday & Sunday"
+					: bell.current
 					? `${bell.current.start} – ${bell.current.end}`
 					: bell.next
 						? `Starts at ${bell.next.start}`
