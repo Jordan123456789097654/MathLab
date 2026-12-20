@@ -120,6 +120,7 @@ function saveToStorage(windows) {
 }
 
 function defaultSizeFor(appId, wa) {
+	const app = appById(appId);
 	const map = {
 		browser: { w: Math.min(1160, wa.w - 36), h: Math.min(760, wa.h - 24) },
 		chat: { w: Math.min(980, wa.w - 40), h: Math.min(680, wa.h - 28) },
@@ -130,7 +131,7 @@ function defaultSizeFor(appId, wa) {
 		clock: { w: 460, h: 520 },
 		terminal: { w: 740, h: 480 },
 	};
-	const pref = map[appId] || { w: 860, h: 600 };
+	const pref = app?.defaultSize || map[appId] || { w: 860, h: 600 };
 	return {
 		w: Math.max(320, Math.min(pref.w, wa.w - 20)),
 		h: Math.max(220, Math.min(pref.h, wa.h - 20)),

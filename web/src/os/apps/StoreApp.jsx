@@ -675,9 +675,457 @@ function LeaderboardsView({ installedCount }) {
 	);
 }
 
+const SHELL_KEY = "mathlabos-shell-v1";
+
+function ThemesView() {
+	const [themes, setThemes] = useState([]);
+	const [loading, setLoading] = useState(true);
+	const [err, setErr] = useState("");
+	const [status, setStatus] = useState("");
+	const [showPublish, setShowPublish] = useState(false);
+	const [busyId, setBusyId] = useState(null);
+	const [activeThemeId, setActiveThemeId] = useState(() => readJson(SHELL_KEY, {}).customTheme?.id || null);
+
+	// Publish form state
+	const [name, setName] = useState("");
+	const [description, setDescription] = useState("");
+	const [accentColor, setAccentColor] = useState("#8ab4f8");
+	const [bgColor, setBgColor] = useState("#202124");
+	const [surfaceColor, setSurfaceColor] = useState("#2d2f34");
+	const [textColor, setTextColor] = useState("#e8eaed");
+	const [glassBlur, setGlassBlur] = useState(12);
+	const [cornerRadius, setCornerRadius] = useState("rounded");
+	const [iconPack, setIconPack] = useState("default");
+	const [wallpaperName, setWallpaperName] = useState("");
+	const [wallpaperCss, setWallpaperCss] = useState("linear-gradient(145deg, #0b1e3d 0%, #0d4c7a 50%, #06b6c8 100%)");
+	const [publishing, setPublishing] = useState(false);
+
+	const meEmail = readJson(ACCOUNT_KEY, {}).email || "";
+	const isAdmin = viewerIsAdmin();
+
+	async function loadThemes() {
+		setLoading(true);
+		setErr("");
+		try {
+			const res = await api("GET", "/api/themes");
+			setThemes(Array.isArray(res?.themes) ? res.themes : []);
+		} catch (e) {
+			setErr(e.message || "Could not load community themes.");
+		} finally {
+			setLoading(false);
+		}
+	}
+
+	useEffect(() => {
+		loadThemes();
+	}, []);
+
+	async function handleInstall(t) {
+		setBusyId(t.id);
+		setErr("");
+		setStatus("");
+		try {
+			const res = await api("POST", `/api/themes/${encodeURIComponent(t.id)}/install`);
+			const updated = res?.theme || { ...t, installs: (t.installs || 0) + 1 };
+			setThemes((prev) => prev.map((x) => (x.id === t.id ? updated : x)));
+
+			const shell = readJson(SHELL_KEY, {});
+			shell.customTheme = {
+				id: t.id,
+				name: t.name,
+				accentColor: t.accentColor,
+				bgColor: t.bgColor,
+				surfaceColor: t.surfaceColor,
+				textColor: t.textColor,
+				wallpaperCss: t.wallpaperCss || "",
+			};
+			shell.glassBlur = Number(t.glassBlur ?? 12);
+			shell.cornerRadius = t.cornerRadius || "rounded";
+			shell.iconPack = t.iconPack || "default";
+			if (t.wallpaperCss) {
+				shell.wallpaperType = "custom";
+				shell.customWallpaperCss = t.wallpaperCss;
+			}
+			localStorage.setItem(SHELL_KEY, JSON.stringify(shell));
+			setActiveThemeId(t.id);
+			window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: shell }));
+			if (t.wallpaperCss) {
+				window.dispatchEvent(new CustomEvent("mathlabos-wallpaper", { detail: { type: "custom", css: t.wallpaperCss } }));
+			}
+			setStatus(`Applied "${t.name}".`);
+		} catch (e) {
+			setErr(e.message || "Failed to apply theme.");
+		} finally {
+			setBusyId(null);
+		}
+	}
+
+	function handleResetTheme() {
+		const shell = readJson(SHELL_KEY, {});
+		delete shell.customTheme;
+		if (shell.wallpaperType === "custom") {
+			shell.wallpaperType = "gradient";
+			shell.wallpaperIndex = Number(shell.wallpaperIndex ?? 0);
+			delete shell.customWallpaperCss;
+		}
+		localStorage.setItem(SHELL_KEY, JSON.stringify(shell));
+		setActiveThemeId(null);
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: shell }));
+		window.dispatchEvent(new CustomEvent("mathlabos-wallpaper", { detail: shell.wallpaperIndex ?? 0 }));
+		setStatus("Reset to default OS theme.");
+	}
+
+	async function handlePublish(e) {
+		e.preventDefault();
+		setPublishing(true);
+		setErr("");
+		setStatus("");
+		try {
+			const res = await api("POST", "/api/themes", {
+				name,
+				description,
+				accentColor,
+				bgColor,
+				surfaceColor,
+				textColor,
+				glassBlur: Number(glassBlur),
+				cornerRadius,
+				iconPack,
+				wallpaperName,
+				wallpaperCss,
+			});
+			if (res?.theme) {
+				setThemes((prev) => [res.theme, ...prev]);
+			} else {
+				await loadThemes();
+			}
+			setName("");
+			setDescription("");
+			setWallpaperName("");
+			setShowPublish(false);
+			setStatus("Theme published to the community store.");
+		} catch (e) {
+			setErr(e.message || "Could not publish theme.");
+		} finally {
+			setPublishing(false);
+		}
+	}
+
+	async function handleDelete(t) {
+		setBusyId(t.id);
+		setErr("");
+		setStatus("");
+		try {
+			await api("DELETE", `/api/themes/${encodeURIComponent(t.id)}`);
+			setThemes((prev) => prev.filter((x) => x.id !== t.id));
+			if (activeThemeId === t.id) {
+				handleResetTheme();
+			}
+			setStatus(`Deleted "${t.name}".`);
+		} catch (e) {
+			setErr(e.message || "Could not delete theme.");
+		} finally {
+			setBusyId(null);
+		}
+	}
+
+	return (
+		<section className="st-section">
+			<div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+				<div>
+					<h2 style={{ margin: 0 }}>Themes &amp; Icon Packs</h2>
+					<p className="st-muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
+						Community OS color themes, gradient wallpapers, and icon packs.
+					</p>
+				</div>
+				<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+					<button type="button" className="st-btn" onClick={handleResetTheme}>
+						Reset to Default Theme
+					</button>
+					<button
+						type="button"
+						className="st-btn st-btn--primary"
+						onClick={() => setShowPublish((v) => !v)}
+					>
+						{showPublish ? "Close Form" : "Publish Theme"}
+					</button>
+				</div>
+			</div>
+
+			{err && <p className="st-error" style={{ marginBottom: 12 }}>{err}</p>}
+			{status && <p className="st-muted" role="status" style={{ marginBottom: 12 }}>{status}</p>}
+
+			{showPublish && (
+				<form
+					onSubmit={handlePublish}
+					style={{
+						background: "var(--os-surface, rgba(255,255,255,0.04))",
+						border: "1px solid var(--os-border, rgba(128,128,128,0.2))",
+						borderRadius: 12,
+						padding: 16,
+						marginBottom: 18,
+						display: "grid",
+						gap: 12,
+					}}
+				>
+					<h3 style={{ margin: 0, fontSize: 15 }}>Publish Community Theme</h3>
+					<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
+						<label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+							<span>Theme Name *</span>
+							<input
+								type="text"
+								required
+								maxLength={60}
+								value={name}
+								onChange={(e) => setName(e.target.value)}
+								placeholder="Midnight Cyan"
+								style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid var(--os-border, rgba(128,128,128,0.3))", background: "var(--os-bg, #111)", color: "var(--os-text, #eee)" }}
+							/>
+						</label>
+						<label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+							<span>Wallpaper Name</span>
+							<input
+								type="text"
+								maxLength={60}
+								value={wallpaperName}
+								onChange={(e) => setWallpaperName(e.target.value)}
+								placeholder="Oceanic Glow"
+								style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid var(--os-border, rgba(128,128,128,0.3))", background: "var(--os-bg, #111)", color: "var(--os-text, #eee)" }}
+							/>
+						</label>
+					</div>
+
+					<label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+						<span>Description</span>
+						<input
+							type="text"
+							maxLength={240}
+							value={description}
+							onChange={(e) => setDescription(e.target.value)}
+							placeholder="Crisp dark surfaces with vibrant cyan accents."
+							style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid var(--os-border, rgba(128,128,128,0.3))", background: "var(--os-bg, #111)", color: "var(--os-text, #eee)" }}
+						/>
+					</label>
+
+					<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10 }}>
+						{[
+							["Accent", accentColor, setAccentColor],
+							["Background", bgColor, setBgColor],
+							["Surface", surfaceColor, setSurfaceColor],
+							["Text", textColor, setTextColor],
+						].map(([label, val, setter]) => (
+							<label key={label} style={{ display: "grid", gap: 4, fontSize: 12 }}>
+								<span>{label}</span>
+								<div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+									<input type="color" value={val} onChange={(e) => setter(e.target.value)} style={{ width: 32, height: 28, padding: 0, border: "none", background: "none" }} />
+									<input
+										type="text"
+										value={val}
+										onChange={(e) => setter(e.target.value)}
+										pattern="^#[0-9a-fA-F]{6}$"
+										style={{ width: "100%", padding: "5px 8px", borderRadius: 6, border: "1px solid var(--os-border, rgba(128,128,128,0.3))", background: "var(--os-bg, #111)", color: "var(--os-text, #eee)", fontFamily: "monospace", fontSize: 12 }}
+									/>
+								</div>
+							</label>
+						))}
+					</div>
+
+					<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
+						<label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+							<span>Glass Blur: {glassBlur}px</span>
+							<input type="range" min={0} max={24} value={glassBlur} onChange={(e) => setGlassBlur(Number(e.target.value))} />
+						</label>
+						<label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+							<span>Corner Radius</span>
+							<select value={cornerRadius} onChange={(e) => setCornerRadius(e.target.value)} style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid var(--os-border, rgba(128,128,128,0.3))", background: "var(--os-bg, #111)", color: "var(--os-text, #eee)" }}>
+								<option value="sharp">Sharp</option>
+								<option value="rounded">Rounded</option>
+								<option value="pill">Pill</option>
+							</select>
+						</label>
+						<label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+							<span>Icon Pack</span>
+							<select value={iconPack} onChange={(e) => setIconPack(e.target.value)} style={{ padding: "6px 8px", borderRadius: 6, border: "1px solid var(--os-border, rgba(128,128,128,0.3))", background: "var(--os-bg, #111)", color: "var(--os-text, #eee)" }}>
+								<option value="default">Default</option>
+								<option value="monochrome">Monochrome</option>
+								<option value="vibrant">Vibrant</option>
+							</select>
+						</label>
+					</div>
+
+					<label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+						<span>Wallpaper Gradient CSS (linear-gradient / radial-gradient / hex)</span>
+						<input
+							type="text"
+							maxLength={500}
+							value={wallpaperCss}
+							onChange={(e) => setWallpaperCss(e.target.value)}
+							placeholder="linear-gradient(145deg, #0b1e3d 0%, #06b6c8 100%)"
+							style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid var(--os-border, rgba(128,128,128,0.3))", background: "var(--os-bg, #111)", color: "var(--os-text, #eee)", fontFamily: "monospace", fontSize: 12 }}
+						/>
+					</label>
+
+					<div
+						style={{
+							height: 54,
+							borderRadius: 8,
+							background: wallpaperCss || bgColor,
+							border: "1px solid rgba(128,128,128,0.25)",
+							display: "flex",
+							alignItems: "center",
+							justifyContent: "space-between",
+							padding: "0 14px",
+						}}
+					>
+						<span style={{ background: surfaceColor, color: textColor, padding: "4px 10px", borderRadius: 6, fontSize: 12, fontWeight: 600 }}>
+							{name || "Preview"}
+						</span>
+						<span style={{ background: accentColor, color: "#111", padding: "4px 10px", borderRadius: 6, fontSize: 12, fontWeight: 600 }}>
+							Accent
+						</span>
+					</div>
+
+					<div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+						<button type="button" className="st-btn" onClick={() => setShowPublish(false)}>Cancel</button>
+						<button type="submit" className="st-btn st-btn--primary" disabled={publishing}>
+							{publishing ? "Publishing…" : "Publish"}
+						</button>
+					</div>
+				</form>
+			)}
+
+			{loading ? (
+				<p className="st-muted">Loading community themes…</p>
+			) : themes.length === 0 ? (
+				<p className="st-empty">No community themes yet. Be the first to publish one!</p>
+			) : (
+				<div className="st-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 14 }}>
+					{themes.map((t) => {
+						const isActive = activeThemeId === t.id;
+						const canDelete = isAdmin || (meEmail && t.author === meEmail);
+						return (
+							<div
+								key={t.id}
+								className="st-card"
+								style={{
+									display: "flex",
+									flexDirection: "column",
+									overflow: "hidden",
+									padding: 0,
+									cursor: "default",
+									borderColor: isActive ? "var(--os-accent)" : undefined,
+								}}
+							>
+								<div
+									style={{
+										height: 76,
+										background: t.wallpaperCss || t.bgColor,
+										position: "relative",
+										display: "flex",
+										alignItems: "flex-end",
+										justifyContent: "space-between",
+										padding: 10,
+									}}
+								>
+									<div style={{ display: "flex", gap: 5 }}>
+										{[t.bgColor, t.surfaceColor, t.accentColor, t.textColor].map((c, idx) => (
+											<span
+												key={idx}
+												title={c}
+												style={{
+													width: 16,
+													height: 16,
+													borderRadius: "50%",
+													background: c,
+													border: "1.5px solid rgba(255,255,255,0.65)",
+													boxShadow: "0 1px 3px rgba(0,0,0,0.4)",
+												}}
+											/>
+										))}
+									</div>
+									{t.wallpaperName && (
+										<span style={{ fontSize: 10, background: "rgba(0,0,0,0.55)", color: "#fff", padding: "2px 6px", borderRadius: 4 }}>
+											{t.wallpaperName}
+										</span>
+									)}
+								</div>
+
+								<div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 6, flex: 1 }}>
+									<div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+										<strong style={{ fontSize: 14 }}>{t.name}</strong>
+										<span className="st-muted" style={{ fontSize: 11 }}>{t.installs || 0} installs</span>
+									</div>
+									<div className="st-muted" style={{ fontSize: 11 }}>
+										by {t.authorName || t.author || "Community"}
+									</div>
+									{t.description && (
+										<p className="st-muted" style={{ margin: 0, fontSize: 12, lineHeight: 1.35 }}>
+											{t.description}
+										</p>
+									)}
+									<div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 11, marginTop: 2 }}>
+										<span style={{ padding: "2px 6px", borderRadius: 4, background: "rgba(128,128,128,0.14)" }}>
+											Icons: {t.iconPack || "default"}
+										</span>
+										<span style={{ padding: "2px 6px", borderRadius: 4, background: "rgba(128,128,128,0.14)" }}>
+											{t.cornerRadius || "rounded"}
+										</span>
+										<span style={{ padding: "2px 6px", borderRadius: 4, background: "rgba(128,128,128,0.14)" }}>
+											Blur: {t.glassBlur ?? 12}px
+										</span>
+									</div>
+
+									<div style={{ display: "flex", gap: 8, marginTop: "auto", paddingTop: 8 }}>
+										<button
+											type="button"
+											className="st-btn st-btn--primary"
+											style={{ flex: 1 }}
+											disabled={busyId === t.id}
+											onClick={() => handleInstall(t)}
+										>
+											{busyId === t.id ? "Applying…" : isActive ? "Re-apply" : "Install & Apply"}
+										</button>
+										{canDelete && (
+											<button
+												type="button"
+												className="st-btn st-btn--danger"
+												disabled={busyId === t.id}
+												onClick={() => handleDelete(t)}
+											>
+												Delete
+											</button>
+										)}
+									</div>
+								</div>
+							</div>
+						);
+					})}
+				</div>
+			)}
+		</section>
+	);
+}
+
 export default function StoreApp() {
 	const { openApp } = useWindows();
 	const [copied, setCopied] = useState(false);
+	const [betaUnlocked, setBetaUnlocked] = useState(() => window.__mathlabBetaUnlocked === true);
+
+	useEffect(() => {
+		if (window.__mathlabBetaUnlocked === true) {
+			setBetaUnlocked(true);
+			return;
+		}
+		api("GET", "/api/config")
+			.then((cfg) => {
+				if (cfg?.betaUnlocked === true) setBetaUnlocked(true);
+			})
+			.catch(() => {});
+	}, []);
+
+	if (betaUnlocked || window.__mathlabBetaUnlocked === true) {
+		return <DisabledStoreAppLegacy betaUnlocked />;
+	}
 
 	return (
 		<div
@@ -721,7 +1169,7 @@ export default function StoreApp() {
 	);
 }
 
-function DisabledStoreAppLegacy() {
+function DisabledStoreAppLegacy({ betaUnlocked = false }) {
 	const { openApp } = useWindows();
 	const [apps, setApps] = useState(null);
 	const [error, setError] = useState("");
@@ -829,6 +1277,11 @@ function DisabledStoreAppLegacy() {
 				<button className={"st-nav-item" + (view.name === "leaderboards" ? " is-active" : "")} onClick={() => setView({ name: "leaderboards" })}>
 					Leaderboards
 				</button>
+				{betaUnlocked && (
+					<button className={"st-nav-item" + (view.name === "themes" ? " is-active" : "")} onClick={() => setView({ name: "themes" })}>
+						Themes &amp; Packs
+					</button>
+				)}
 				<div className="st-nav-label">Categories</div>
 				{CATEGORIES.map((c) => (
 					<button
@@ -917,6 +1370,10 @@ function DisabledStoreAppLegacy() {
 
 				{view.name === "leaderboards" && (
 					<LeaderboardsView installedCount={installedApps.length} />
+				)}
+
+				{view.name === "themes" && betaUnlocked && (
+					<ThemesView />
 				)}
 
 				{view.name === "detail" && (

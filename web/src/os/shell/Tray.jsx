@@ -664,6 +664,7 @@ export default function Tray({
 	wallpaper, onChangeWallpaper,
 	autoHide, onAutoHideChange,
 	account, onLock,
+	betaUnlocked, onExitBeta,
 }) {
 	const now = useClock();
 	const battery = useBattery();
@@ -701,7 +702,7 @@ export default function Tray({
 	useEffect(() => {
 		if (!notifOpen && !qsOpen && !calOpen) return;
 		function onDown(e) {
-			if (!trayRef.current?.contains(e.target)) {
+			if (e.target instanceof Node && !trayRef.current?.contains(e.target)) {
 				setNotifOpen(false);
 				setQsOpen(false);
 				setCalOpen(false);
@@ -729,6 +730,21 @@ export default function Tray({
 
 	return (
 		<div className="os-tray" ref={trayRef}>
+
+			{/* Subtle Beta badge + 1-click Exit Beta */}
+			{betaUnlocked && (
+				<div className="os-tray-beta-pill" title="MathLabOS Beta unlocked">
+					<span className="os-tray-beta-badge">BETA</span>
+					<button
+						type="button"
+						className="os-tray-beta-exit"
+						onClick={() => onExitBeta?.()}
+						title="Exit Beta"
+					>
+						Exit Beta
+					</button>
+				</div>
+			)}
 
 			{/* Subtle Focus Mode indicator */}
 			{focusState.focus.active && (

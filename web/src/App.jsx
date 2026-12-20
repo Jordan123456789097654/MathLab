@@ -3346,6 +3346,269 @@ function GameHubCard({ game, isFav, onToggleFav, onOpen }) {
 	);
 }
 
+function GameReportModal({ open, onClose, initialType = "request", initialTitle = "", initialGameId = "" }) {
+	const [type, setType] = useState(initialType);
+	const [title, setTitle] = useState(initialTitle);
+	const [gameId, setGameId] = useState(initialGameId);
+	const [details, setDetails] = useState("");
+	const [submitting, setSubmitting] = useState(false);
+	const [error, setError] = useState("");
+	const [submitted, setSubmitted] = useState(false);
+
+	useEffect(() => {
+		if (!open) return;
+		setType(initialType || "request");
+		setTitle(initialTitle || "");
+		setGameId(initialGameId || "");
+		setDetails("");
+		setError("");
+		setSubmitted(false);
+	}, [open, initialType, initialTitle, initialGameId]);
+
+	useEffect(() => {
+		if (!open) return;
+		const onKey = (e) => {
+			if (e.key === "Escape") onClose?.();
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [open, onClose]);
+
+	if (!open) return null;
+
+	const handleSubmit = async (e) => {
+		e.preventDefault();
+		if (submitting) return;
+		const trimmedTitle = title.trim();
+		if (!trimmedTitle) {
+			setError("Please enter a game title.");
+			return;
+		}
+		setSubmitting(true);
+		setError("");
+		try {
+			await api("POST", "/api/games/report", {
+				type,
+				title: trimmedTitle,
+				gameId: gameId.trim() || undefined,
+				details: details.trim(),
+			});
+			setSubmitted(true);
+		} catch (err) {
+			setError(err?.message || "Failed to submit report.");
+		} finally {
+			setSubmitting(false);
+		}
+	};
+
+	return (
+		<div
+			onClick={onClose}
+			style={{
+				position: "fixed",
+				inset: 0,
+				zIndex: 9999,
+				background: "rgba(0,0,0,0.65)",
+				backdropFilter: "blur(4px)",
+				display: "flex",
+				alignItems: "center",
+				justifyContent: "center",
+				padding: 16,
+			}}
+		>
+			<div
+				onClick={(e) => e.stopPropagation()}
+				style={{
+					width: "100%",
+					maxWidth: 440,
+					background: "#1e2028",
+					border: "1px solid rgba(255,255,255,0.12)",
+					borderRadius: 14,
+					padding: 20,
+					color: "#e8eaed",
+					boxShadow: "0 20px 50px rgba(0,0,0,0.5)",
+				}}
+			>
+				<div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+					<h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
+						{type === "broken" ? "Report Broken Game" : "Request a Game"}
+					</h3>
+					<button
+						type="button"
+						onClick={onClose}
+						aria-label="Close"
+						style={{
+							background: "transparent",
+							border: "none",
+							color: "#9aa0a6",
+							fontSize: 18,
+							cursor: "pointer",
+							padding: "2px 6px",
+						}}
+					>
+						×
+					</button>
+				</div>
+
+				{submitted ? (
+					<div>
+						<div style={{ padding: "12px 14px", borderRadius: 10, background: "rgba(129,201,149,0.14)", border: "1px solid rgba(129,201,149,0.35)", color: "#81c995", fontSize: 13, marginBottom: 16 }}>
+							{type === "broken"
+								? "Thanks! Your broken-game report has been sent to the admins."
+								: "Thanks! Your game request has been added to the admin queue."}
+						</div>
+						<div style={{ display: "flex", justifyContent: "flex-end" }}>
+							<button
+								type="button"
+								onClick={onClose}
+								style={{
+									padding: "8px 16px",
+									borderRadius: 8,
+									border: "none",
+									background: "#8ab4f8",
+									color: "#111",
+									fontSize: 13,
+									fontWeight: 700,
+									cursor: "pointer",
+								}}
+							>
+								Done
+							</button>
+						</div>
+					</div>
+				) : (
+					<form onSubmit={handleSubmit}>
+						<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
+							<button
+								type="button"
+								onClick={() => setType("request")}
+								style={{
+									padding: "8px 10px",
+									borderRadius: 8,
+									border: "1px solid " + (type === "request" ? "#8ab4f8" : "rgba(255,255,255,0.12)"),
+									background: type === "request" ? "rgba(138,180,248,0.16)" : "#14161c",
+									color: type === "request" ? "#8ab4f8" : "#bdc1c6",
+									fontSize: 12,
+									fontWeight: 600,
+									cursor: "pointer",
+								}}
+							>
+								Request a New Game
+							</button>
+							<button
+								type="button"
+								onClick={() => setType("broken")}
+								style={{
+									padding: "8px 10px",
+									borderRadius: 8,
+									border: "1px solid " + (type === "broken" ? "#f28b82" : "rgba(255,255,255,0.12)"),
+									background: type === "broken" ? "rgba(242,139,130,0.16)" : "#14161c",
+									color: type === "broken" ? "#f28b82" : "#bdc1c6",
+									fontSize: 12,
+									fontWeight: 600,
+									cursor: "pointer",
+								}}
+							>
+								Report Broken Game
+							</button>
+						</div>
+
+						<label style={{ display: "block", fontSize: 12, color: "#bdc1c6", marginBottom: 6 }}>
+							Game Title
+						</label>
+						<input
+							type="text"
+							value={title}
+							onChange={(e) => setTitle(e.target.value)}
+							placeholder={type === "request" ? "e.g., Slope, Retro Bowl, Geometry Dash…" : "Name of the broken game"}
+							required
+							style={{
+								width: "100%",
+								boxSizing: "border-box",
+								padding: "9px 12px",
+								borderRadius: 8,
+								border: "1px solid rgba(255,255,255,0.14)",
+								background: "#14161c",
+								color: "#e8eaed",
+								fontSize: 13,
+								outline: "none",
+								marginBottom: 12,
+							}}
+						/>
+
+						{gameId && (
+							<div style={{ fontSize: 11, color: "#9aa0a6", marginBottom: 12 }}>
+								Game ID: <code style={{ color: "#e8eaed" }}>{gameId}</code>
+							</div>
+						)}
+
+						<label style={{ display: "block", fontSize: 12, color: "#bdc1c6", marginBottom: 6 }}>
+							Details {type === "broken" ? "(what went wrong?)" : "(optional link or notes)"}
+						</label>
+						<textarea
+							value={details}
+							onChange={(e) => setDetails(e.target.value)}
+							rows={3}
+							placeholder={type === "broken" ? "Blank screen, infinite loading, broken controls…" : "Any helpful link or version notes…"}
+							style={{
+								width: "100%",
+								boxSizing: "border-box",
+								padding: "9px 12px",
+								borderRadius: 8,
+								border: "1px solid rgba(255,255,255,0.14)",
+								background: "#14161c",
+								color: "#e8eaed",
+								fontSize: 13,
+								outline: "none",
+								resize: "vertical",
+								marginBottom: 12,
+							}}
+						/>
+
+						{error && <div style={{ color: "#f28b82", fontSize: 12, marginBottom: 10 }}>{error}</div>}
+
+						<div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+							<button
+								type="button"
+								onClick={onClose}
+								style={{
+									padding: "8px 14px",
+									borderRadius: 8,
+									border: "1px solid rgba(255,255,255,0.14)",
+									background: "transparent",
+									color: "#bdc1c6",
+									fontSize: 13,
+									fontWeight: 600,
+									cursor: "pointer",
+								}}
+							>
+								Cancel
+							</button>
+							<button
+								type="submit"
+								disabled={submitting}
+								style={{
+									padding: "8px 16px",
+									borderRadius: 8,
+									border: "none",
+									background: type === "broken" ? "#f28b82" : "#8ab4f8",
+									color: "#111",
+									fontSize: 13,
+									fontWeight: 700,
+									cursor: submitting ? "wait" : "pointer",
+									opacity: submitting ? 0.7 : 1,
+								}}
+							>
+								{submitting ? "Submitting…" : "Submit"}
+							</button>
+						</div>
+					</form>
+				)}
+			</div>
+		</div>
+	);
+}
+
 function GamesHubPage({ onOpenGame }) {
 	const [games, setGames] = useState(null);
 	const [error, setError] = useState("");
@@ -3354,6 +3617,7 @@ function GamesHubPage({ onOpenGame }) {
 	const [favIds, setFavIds] = useState(() => loadGameIdList(GAME_FAVS_KEY));
 	const [recentIds] = useState(() => loadGameIdList(GAME_RECENT_KEY));
 	const [limit, setLimit] = useState(60);
+	const [reportOpen, setReportOpen] = useState(false);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -3414,6 +3678,22 @@ function GamesHubPage({ onOpenGame }) {
 						</div>
 					</div>
 					<div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+						<button
+							type="button"
+							onClick={() => setReportOpen(true)}
+							style={{
+								padding: "9px 14px",
+								borderRadius: 999,
+								border: "1px solid rgba(255,255,255,0.16)",
+								background: "#1e2028",
+								color: "#e8eaed",
+								fontSize: 13,
+								fontWeight: 600,
+								cursor: "pointer",
+							}}
+						>
+							Request Game / Report Broken
+						</button>
 						<button
 							type="button"
 							onClick={handleSurprise}
@@ -3560,17 +3840,298 @@ function GamesHubPage({ onOpenGame }) {
 					</div>
 				)}
 			</div>
+			<GameReportModal open={reportOpen} onClose={() => setReportOpen(false)} initialType="request" />
 		</div>
 	);
 }
 
+function isInternalGameStorageKey(key) {
+	return (
+		typeof key === "string" &&
+		(key.startsWith("mathlabos-") || key.startsWith("sj_") || key.startsWith("scramjet"))
+	);
+}
+
+function isInternalGameDbName(name) {
+	return (
+		!name ||
+		name.startsWith("mathlabos") ||
+		name.startsWith("scramjet") ||
+		name.startsWith("workbox")
+	);
+}
+
+function serializeSaveValue(val) {
+	if (val instanceof Uint8Array) {
+		return { __mlBin: "u8", data: Array.from(val) };
+	}
+	if (val instanceof ArrayBuffer) {
+		return { __mlBin: "ab", data: Array.from(new Uint8Array(val)) };
+	}
+	if (Array.isArray(val)) {
+		return val.map(serializeSaveValue);
+	}
+	if (val && typeof val === "object" && Object.getPrototypeOf(val) === Object.prototype) {
+		const out = {};
+		for (const [k, v] of Object.entries(val)) {
+			out[k] = serializeSaveValue(v);
+		}
+		return out;
+	}
+	return val;
+}
+
+function deserializeSaveValue(val) {
+	if (val && typeof val === "object" && !Array.isArray(val)) {
+		if (val.__mlBin === "u8" && Array.isArray(val.data)) {
+			return new Uint8Array(val.data);
+		}
+		if (val.__mlBin === "ab" && Array.isArray(val.data)) {
+			return new Uint8Array(val.data).buffer;
+		}
+		const out = {};
+		for (const [k, v] of Object.entries(val)) {
+			out[k] = deserializeSaveValue(v);
+		}
+		return out;
+	}
+	if (Array.isArray(val)) {
+		return val.map(deserializeSaveValue);
+	}
+	return val;
+}
+
+function snapshotLocalStorageSync(win) {
+	try {
+		if (!win) return null;
+		const ls = win.localStorage;
+		const out = {};
+		for (let i = 0; i < ls.length; i++) {
+			const k = ls.key(i);
+			if (k && !isInternalGameStorageKey(k)) {
+				out[k] = ls.getItem(k);
+			}
+		}
+		return out;
+	} catch {
+		return null;
+	}
+}
+
+async function snapshotGameStorage(win) {
+	try {
+		if (!win) return null;
+		const localStorageData = snapshotLocalStorageSync(win);
+		if (localStorageData === null) return null;
+
+		const indexedDBData = {};
+		const idb = win.indexedDB;
+		if (idb && typeof idb.databases === "function") {
+			const dbs = await idb.databases().catch(() => []);
+			for (const info of dbs || []) {
+				if (!info?.name || isInternalGameDbName(info.name)) continue;
+				try {
+					const dbDump = await new Promise((resolve) => {
+						const req = idb.open(info.name);
+						req.onerror = () => resolve(null);
+						req.onblocked = () => resolve(null);
+						req.onsuccess = () => {
+							const db = req.result;
+							const storeNames = Array.from(db.objectStoreNames || []);
+							if (storeNames.length === 0) {
+								db.close();
+								resolve(null);
+								return;
+							}
+							const stores = {};
+							try {
+								const tx = db.transaction(storeNames, "readonly");
+								let pending = storeNames.length;
+								for (const storeName of storeNames) {
+									const store = tx.objectStore(storeName);
+									const entries = [];
+									const cursorReq = store.openCursor();
+									cursorReq.onsuccess = (ev) => {
+										const cursor = ev.target.result;
+										if (cursor) {
+											entries.push({
+												key: serializeSaveValue(cursor.key),
+												value: serializeSaveValue(cursor.value),
+											});
+											cursor.continue();
+										} else {
+											stores[storeName] = {
+												keyPath: store.keyPath ?? null,
+												autoIncrement: !!store.autoIncrement,
+												entries,
+											};
+											pending -= 1;
+											if (pending === 0) {
+												db.close();
+												resolve({ version: db.version, stores });
+											}
+										}
+									};
+									cursorReq.onerror = () => {
+										pending -= 1;
+										if (pending === 0) {
+											db.close();
+											resolve({ version: db.version, stores });
+										}
+									};
+								}
+							} catch {
+								db.close();
+								resolve(null);
+							}
+						};
+					});
+					if (dbDump && Object.keys(dbDump.stores || {}).length > 0) {
+						indexedDBData[info.name] = dbDump;
+					}
+				} catch {
+					// Ignore individual DB snapshot errors
+				}
+			}
+		}
+
+		return {
+			localStorage: localStorageData,
+			indexedDB: indexedDBData,
+			savedAt: Date.now(),
+		};
+	} catch {
+		return null;
+	}
+}
+
+async function restoreGameStorage(win, rawSave) {
+	try {
+		if (!win || !rawSave) return false;
+		const saveData = rawSave?.save || rawSave?.data || rawSave;
+		if (!saveData || typeof saveData !== "object") return false;
+
+		let restoredAny = false;
+		const lsData = saveData.localStorage;
+		if (lsData && typeof lsData === "object") {
+			const ls = win.localStorage;
+			for (const [k, v] of Object.entries(lsData)) {
+				if (!isInternalGameStorageKey(k) && v !== undefined && v !== null) {
+					ls.setItem(k, String(v));
+					restoredAny = true;
+				}
+			}
+		}
+
+		const idbData = saveData.indexedDB;
+		const idb = win.indexedDB;
+		if (idb && idbData && typeof idbData === "object") {
+			for (const [dbName, dbDump] of Object.entries(idbData)) {
+				if (!dbDump?.stores || isInternalGameDbName(dbName)) continue;
+				const storeEntries = Object.entries(dbDump.stores);
+				if (storeEntries.length === 0) continue;
+
+				try {
+					await new Promise((resolve) => {
+						const probeReq = idb.open(dbName);
+						probeReq.onerror = () => resolve();
+						probeReq.onblocked = () => resolve();
+						probeReq.onupgradeneeded = () => {
+							const db = probeReq.result;
+							for (const [storeName, storeDump] of storeEntries) {
+								if (!db.objectStoreNames.contains(storeName)) {
+									const opts = { autoIncrement: !!storeDump.autoIncrement };
+									if (storeDump.keyPath !== null && storeDump.keyPath !== undefined) {
+										opts.keyPath = storeDump.keyPath;
+									}
+									db.createObjectStore(storeName, opts);
+								}
+							}
+						};
+						probeReq.onsuccess = () => {
+							const db = probeReq.result;
+							const missing = storeEntries.filter(([name]) => !db.objectStoreNames.contains(name));
+							if (missing.length > 0) {
+								const nextVer = (db.version || 1) + 1;
+								db.close();
+								const upgReq = idb.open(dbName, nextVer);
+								upgReq.onerror = () => resolve();
+								upgReq.onblocked = () => resolve();
+								upgReq.onupgradeneeded = () => {
+									const udb = upgReq.result;
+									for (const [storeName, storeDump] of missing) {
+										const opts = { autoIncrement: !!storeDump.autoIncrement };
+										if (storeDump.keyPath !== null && storeDump.keyPath !== undefined) {
+											opts.keyPath = storeDump.keyPath;
+										}
+										udb.createObjectStore(storeName, opts);
+									}
+								};
+								upgReq.onsuccess = () => writeStores(upgReq.result, storeEntries, resolve);
+							} else {
+								writeStores(db, storeEntries, resolve);
+							}
+						};
+					});
+					restoredAny = true;
+				} catch {
+					// Ignore individual DB restore errors
+				}
+			}
+		}
+
+		return restoredAny;
+	} catch {
+		return false;
+	}
+}
+
+function writeStores(db, storeEntries, done) {
+	try {
+		const names = storeEntries.map(([n]) => n).filter((n) => db.objectStoreNames.contains(n));
+		if (names.length === 0) {
+			db.close();
+			done();
+			return;
+		}
+		const tx = db.transaction(names, "readwrite");
+		tx.oncomplete = () => {
+			db.close();
+			done();
+		};
+		tx.onerror = () => {
+			db.close();
+			done();
+		};
+		for (const [storeName, storeDump] of storeEntries) {
+			if (!db.objectStoreNames.contains(storeName)) continue;
+			const store = tx.objectStore(storeName);
+			store.clear();
+			for (const entry of storeDump.entries || []) {
+				const val = deserializeSaveValue(entry.value);
+				if (storeDump.keyPath !== null && storeDump.keyPath !== undefined) {
+					store.put(val);
+				} else {
+					store.put(val, deserializeSaveValue(entry.key));
+				}
+			}
+		}
+	} catch {
+		try { db.close(); } catch {}
+		done();
+	}
+}
+
 function StoreGameFrame({ gameId, onBack }) {
 	const wrapRef = useRef(null);
+	const iframeRef = useRef(null);
 	const [srcDoc, setSrcDoc] = useState("");
 	const [error, setError] = useState("");
 	const [title, setTitle] = useState("Loading game…");
 	const [reloadNonce, setReloadNonce] = useState(0);
 	const [isFav, setIsFav] = useState(() => loadGameIdList(GAME_FAVS_KEY).includes(gameId));
+	const [syncStatus, setSyncStatus] = useState("Synced"); // Synced | Syncing... | Restored
+	const [reportOpen, setReportOpen] = useState(false);
 
 	useEffect(() => {
 		setIsFav(loadGameIdList(GAME_FAVS_KEY).includes(gameId));
@@ -3581,6 +4142,7 @@ function StoreGameFrame({ gameId, onBack }) {
 		setSrcDoc("");
 		setError("");
 		setTitle("Loading game…");
+		setSyncStatus("Syncing...");
 		api("GET", `/api/store/apps/${encodeURIComponent(gameId)}`)
 			.then(async (res) => {
 				const app = res?.app;
@@ -3589,18 +4151,95 @@ function StoreGameFrame({ gameId, onBack }) {
 					setTitle(app.name || "Game");
 					recordRecentGame(app.id);
 				}
-				const pkgRes = await fetch(`/api/store/apps/${encodeURIComponent(app.id)}/package/${encodeURIComponent(app.version)}`, {
-					credentials: "same-origin",
-				});
+				const [pkgRes, saveRes] = await Promise.all([
+					fetch(`/api/store/apps/${encodeURIComponent(app.id)}/package/${encodeURIComponent(app.version)}`, {
+						credentials: "same-origin",
+					}),
+					api("GET", `/api/games/${encodeURIComponent(gameId)}/save`).catch(() => null),
+				]);
 				if (!pkgRes.ok) throw new Error(`HTTP ${pkgRes.status}`);
 				const pkg = await pkgRes.json();
-				if (!cancelled) setSrcDoc(pkg.html || "");
+				if (cancelled) return;
+				const restored = await restoreGameStorage(window, saveRes);
+				if (!cancelled) {
+					setSyncStatus(restored ? "Restored" : "Synced");
+					setSrcDoc(pkg.html || "");
+				}
 			})
 			.catch((err) => {
-				if (!cancelled) setError(err?.message || "Failed to load game.");
+				if (!cancelled) {
+					setError(err?.message || "Failed to load game.");
+					setSyncStatus("Synced");
+				}
 			});
 		return () => { cancelled = true; };
 	}, [gameId, reloadNonce]);
+
+	useEffect(() => {
+		if (!srcDoc) return;
+		let unmounted = false;
+
+		const syncSave = async (useKeepalive = false) => {
+			const win = iframeRef.current?.contentWindow || window;
+			if (useKeepalive) {
+				const lsOnly = snapshotLocalStorageSync(win);
+				if (lsOnly) {
+					fetch(`/api/games/${encodeURIComponent(gameId)}/save`, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						credentials: "same-origin",
+						keepalive: true,
+						body: JSON.stringify({
+							localStorage: lsOnly,
+							savedAt: Date.now(),
+						}),
+					}).catch(() => {});
+				}
+				return;
+			}
+
+			if (!unmounted) setSyncStatus("Syncing...");
+			const payload = await snapshotGameStorage(win);
+			if (!payload) {
+				if (!unmounted) setSyncStatus("Synced");
+				return;
+			}
+			try {
+				await api("POST", `/api/games/${encodeURIComponent(gameId)}/save`, payload);
+			} catch {
+				// Ignore transient sync failures
+			} finally {
+				if (!unmounted) setSyncStatus("Synced");
+			}
+		};
+
+		const interval = setInterval(() => {
+			syncSave(false);
+		}, 30000);
+
+		const handleBeforeUnload = () => {
+			syncSave(true);
+		};
+		window.addEventListener("beforeunload", handleBeforeUnload);
+
+		return () => {
+			unmounted = true;
+			clearInterval(interval);
+			window.removeEventListener("beforeunload", handleBeforeUnload);
+			// Snapshot full storage (including IndexedDB) on unmount with keepalive fallback
+			const win = iframeRef.current?.contentWindow || window;
+			snapshotGameStorage(win).then((payload) => {
+				if (!payload) return;
+				fetch(`/api/games/${encodeURIComponent(gameId)}/save`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					credentials: "same-origin",
+					keepalive: true,
+					body: JSON.stringify(payload),
+				}).catch(() => {});
+			});
+		};
+	}, [gameId, srcDoc]);
 
 	const toggleFullscreen = () => {
 		const el = wrapRef.current;
@@ -3611,6 +4250,9 @@ function StoreGameFrame({ gameId, onBack }) {
 			el.requestFullscreen?.().catch(() => {});
 		}
 	};
+
+	const syncDotColor =
+		syncStatus === "Syncing..." ? "#fdd663" : syncStatus === "Restored" ? "#8ab4f8" : "#81c995";
 
 	return (
 		<div ref={wrapRef} style={{ display: "flex", flexDirection: "column", flex: 1, height: "100%", background: "#0b0d12" }}>
@@ -3645,8 +4287,42 @@ function StoreGameFrame({ gameId, onBack }) {
 						</button>
 					)}
 					<strong style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</strong>
+					<span
+						title="Per-game account Cloud Save Sync (auto-syncs every 30s and on exit)"
+						style={{
+							display: "inline-flex",
+							alignItems: "center",
+							gap: 5,
+							padding: "3px 8px",
+							borderRadius: 999,
+							background: "rgba(255,255,255,0.07)",
+							color: "#bdc1c6",
+							fontSize: 11,
+							fontWeight: 600,
+							whiteSpace: "nowrap",
+						}}
+					>
+						<span style={{ width: 6, height: 6, borderRadius: "50%", background: syncDotColor }} />
+						Cloud: {syncStatus}
+					</span>
 				</div>
 				<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+					<button
+						type="button"
+						onClick={() => setReportOpen(true)}
+						style={{
+							background: "rgba(242,139,130,0.14)",
+							border: "1px solid rgba(242,139,130,0.28)",
+							color: "#f28b82",
+							borderRadius: 6,
+							padding: "5px 10px",
+							fontSize: 12,
+							fontWeight: 600,
+							cursor: "pointer",
+						}}
+					>
+						Report Broken
+					</button>
 					<button
 						type="button"
 						onClick={() => {
@@ -3710,6 +4386,7 @@ function StoreGameFrame({ gameId, onBack }) {
 				</div>
 			) : (
 				<iframe
+					ref={iframeRef}
 					key={reloadNonce}
 					title={title}
 					srcDoc={srcDoc}
@@ -3717,6 +4394,13 @@ function StoreGameFrame({ gameId, onBack }) {
 					style={{ width: "100%", height: "100%", flex: 1, border: "none", display: "block", background: "#0b0d12" }}
 				/>
 			)}
+			<GameReportModal
+				open={reportOpen}
+				onClose={() => setReportOpen(false)}
+				initialType="broken"
+				initialTitle={title === "Loading game…" ? "" : title}
+				initialGameId={gameId}
+			/>
 		</div>
 	);
 }

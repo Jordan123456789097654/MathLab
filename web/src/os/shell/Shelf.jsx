@@ -147,6 +147,8 @@ export default function Shelf({
 	onChangeWallpaper,
 	account,
 	onLock,
+	betaUnlocked,
+	onExitBeta,
 }) {
 	const {
 		windows,
@@ -531,6 +533,8 @@ export default function Shelf({
 				onAutoHideChange={handleAutoHideChange}
 				account={account}
 				onLock={onLock}
+				betaUnlocked={betaUnlocked}
+				onExitBeta={onExitBeta}
 			/>
 
 			{/* Context menu (portal) */}

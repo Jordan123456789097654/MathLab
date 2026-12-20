@@ -1,6 +1,22 @@
 // What changed in each version of MathLab, newest first. Add a new entry at the top for every release.
 export const CHANGELOG = [
 	{
+		version: "2.3",
+		date: "2026-12-20",
+		changes: [
+			"Shop & MathPoints Economy: Added the new Shop App and Shop Admin App with MathPoints currency, purchasable profile flair, cosmetics, and admin catalog management.",
+			"Daily Sign-In Streaks: Added daily sign-in streak tracking with escalating MathPoints rewards for consecutive days.",
+			"8-Hour Lucky Wheel: Added an interactive Lucky Wheel spin every 8 hours for bonus MathPoints and prizes.",
+			"Raffles: Added community Raffles in the Shop where students can spend MathPoints on raffle tickets for featured rewards.",
+			"Games Cloud Save Sync: Added per-game account Cloud Save Sync in `mathlab://games` that automatically backs up and restores `localStorage` and `IndexedDB` game progress every 30 seconds and on exit.",
+			"Game Requests & Broken-Game Reporter: Added a Request Game / Report Broken dialog in `mathlab://games` and a quick Report Broken button inside the game player, backed by an Admin Game Reports queue.",
+			"Interactive Settings Changelog: Upgraded the Changelog view in Settings with interactive version filtering and search.",
+			"Account-Synced Onboarding Tutorial: Added a full account-synced Onboarding Tutorial walkthrough for new and returning students.",
+			"Legal & Navigation: Added a scrollable Table of Contents to the Legal pages for faster section jumping.",
+			"ChromeOS Desktop & Settings: Upgraded OS fullscreen handling and Settings controls for smoother window and display management.",
+		],
+	},
+	{
 		version: "2.2",
 		date: "2026-12-20",
 		changes: [

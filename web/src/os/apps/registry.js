@@ -17,6 +17,8 @@ import ReaderApp from "./ReaderApp.jsx";
 import ScreenshotApp from "./ScreenshotApp.jsx";
 import NotesApp from "./NotesApp.jsx";
 import SettingsApp from "./SettingsApp.jsx";
+import ShopApp from "./ShopApp.jsx";
+import ShopAdminApp from "./ShopAdminApp.jsx";
 import StoreApp from "./StoreApp.jsx";
 import ArcadeApp from "./ArcadeApp.jsx";
 import ModeratorApp from "./ModeratorApp.jsx";
@@ -55,6 +57,7 @@ import MentalApp from "./library/math/mental.jsx";
 import EquationsApp from "./library/math/equations.jsx";
 import PeriodicApp from "./library/math/periodic.jsx";
 import AppBuilderApp from "./AppBuilderApp.jsx";
+import MusicPlayerApp from "./MusicPlayerApp.jsx";
 import "./library/library-polish.css";
 import "./comingSoon.css";
 
@@ -81,6 +84,8 @@ export const APPS = [
 	{ id: "terminal", title: "Terminal", icon: "terminal", component: TerminalApp, pinned: false, launcher: true },
 	{ id: "vsstudio", title: "VS Studio", icon: "code", component: VsStudioApp, pinned: false, launcher: true },
 	{ id: "store", title: "Store", icon: "store", component: StoreApp, pinned: false, launcher: true },
+	{ id: "shop", title: "Shop", icon: "shop", component: ShopApp, pinned: true, launcher: true },
+	{ id: "shopAdmin", title: "Shop Admin", icon: "shopAdmin", component: ShopAdminApp, pinned: false, launcher: true, adminOnly: true },
 	{ id: "arcade", title: "Arcade & Leaderboards", icon: "sparkle", component: ArcadeApp, pinned: false, launcher: true },
 	{ id: "devdocs", title: "Developer Docs", icon: "book", component: DevDocsApp, pinned: false, launcher: true },
 	{ id: "screenshot", title: "Screenshot", icon: "camera", component: ScreenshotApp, pinned: false, launcher: true },
@@ -121,6 +126,7 @@ export const APPS = [
 	{ id: "mental", title: "Mental Maths", icon: "mental", component: MentalApp, pinned: false, launcher: true },
 	{ id: "equations", title: "Equations", icon: "equations", component: EquationsApp, pinned: false, launcher: true },
 	{ id: "periodic", title: "Periodic Table", icon: "periodic", component: PeriodicApp, pinned: false, launcher: true },
+	{ id: "musicplayer", title: "Music Player", icon: "music", component: MusicPlayerApp, pinned: false, launcher: true, betaOnly: true, defaultSize: { w: 420, h: 620 } },
 ];
 
 // Viewer state set by OSRoot. The server enforces admin and safe-mode rules on every request;
@@ -128,6 +134,7 @@ export const APPS = [
 let viewerIsAdmin = false;
 let viewerIsModerator = false;
 let safeMode = false;
+let betaUnlocked = false;
 
 export function setViewerIsAdmin(value) {
 	viewerIsAdmin = value === true;
@@ -139,6 +146,10 @@ export function setViewerIsModerator(value) {
 
 export function setSafeMode(value) {
 	safeMode = value === true;
+}
+
+export function setBetaUnlocked(value) {
+	betaUnlocked = value === true;
 }
 
 // ---------------------------------------------------------------------------
@@ -227,7 +238,7 @@ export function sideloadedAppDescriptors() {
 // Apps the current viewer may see and open. Safe mode leaves out the store
 // and all installed third-party apps.
 export function visibleApps() {
-	const builtin = APPS.filter((a) => (!a.adminOnly || viewerIsAdmin) && (!a.modOnly || viewerIsAdmin || viewerIsModerator) && !(safeMode && a.id === "store"));
+	const builtin = APPS.filter((a) => (!a.adminOnly || viewerIsAdmin) && (!a.modOnly || viewerIsAdmin || viewerIsModerator) && (!a.betaOnly || betaUnlocked) && !(safeMode && a.id === "store"));
 	return [...builtin, ...installedAppDescriptors(), ...sideloadedAppDescriptors()];
 }
 
@@ -236,7 +247,7 @@ export function appById(id) {
 	// Built-in apps
 	const app = APPS.find((a) => a.id === id) ?? null;
 	if (app) {
-		if ((app.adminOnly && !viewerIsAdmin) || (app.modOnly && !viewerIsAdmin && !viewerIsModerator) || (safeMode && app.id === "store")) return null;
+		if ((app.adminOnly && !viewerIsAdmin) || (app.modOnly && !viewerIsAdmin && !viewerIsModerator) || (app.betaOnly && !betaUnlocked) || (safeMode && app.id === "store")) return null;
 		return app;
 	}
 	// Installed store apps (id prefix "store:")

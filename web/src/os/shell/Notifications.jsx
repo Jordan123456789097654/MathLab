@@ -67,7 +67,7 @@ function groupByApp(items) {
 	// items are newest-first; we want groups ordered by their most recent notification
 	const map = new Map();
 	for (const item of items) {
-		const key = item.appId ?? "System";
+		const key = item.appId || "System";
 		if (!map.has(key)) map.set(key, []);
 		map.get(key).push(item);
 	}
@@ -83,14 +83,22 @@ function reducer(state, action) {
 				items: [action.item, ...state.items].slice(0, MAX_FEED),
 				unread: state.unread + 1,
 			};
-		case "dismiss":
-			return { ...state, items: state.items.filter(x => x.id !== action.id) };
-		case "clearGroup":
-			return { ...state, items: state.items.filter(x => (x.appId ?? "System") !== action.appId) };
+		case "dismiss": {
+			const items = state.items.filter(x => x.id !== action.id);
+			return { items, unread: items.filter(x => !x.read).length };
+		}
+		case "clearGroup": {
+			const targetGroup = action.appId || "System";
+			const items = state.items.filter(x => (x.appId || "System") !== targetGroup);
+			return { items, unread: items.filter(x => !x.read).length };
+		}
 		case "clearAll":
 			return { items: [], unread: 0 };
 		case "markRead":
-			return { ...state, unread: 0 };
+			return {
+				items: state.items.map(x => (x.read ? x : { ...x, read: true })),
+				unread: 0,
+			};
 		case "markOneRead": {
 			let decremented = 0;
 			const items = state.items.map((x) => {
@@ -233,7 +241,13 @@ export function NotificationsProvider({ children }) {
 
 	const dismissOne = useCallback((id) => dispatch({ type: "dismiss", id }), []);
 	const clearGroup = useCallback((appId) => dispatch({ type: "clearGroup", appId }), []);
-	const clearAll = useCallback(() => dispatch({ type: "clearAll" }), []);
+	const clearAll = useCallback(() => {
+		for (const t of toastTimersRef.current.values()) clearTimeout(t);
+		toastTimersRef.current.clear();
+		setToasts([]);
+		saveFeed([]);
+		dispatch({ type: "clearAll" });
+	}, []);
 	const markRead = useCallback(() => dispatch({ type: "markRead" }), []);
 	const markOneRead = useCallback((id) => dispatch({ type: "markOneRead", id }), []);
 
@@ -266,6 +280,7 @@ export function NotificationsProvider({ children }) {
 								{t.body && <div className="os-toast-body">{t.body}</div>}
 							</div>
 							<button
+								type="button"
 								className="os-toast-dismiss"
 								onClick={() => dismissToast(t.id)}
 								aria-label="Dismiss notification"
@@ -328,8 +343,9 @@ function NotificationItem({ n, onDismiss, onAction }) {
 				</div>
 			</div>
 			<button
+				type="button"
 				className="os-notification-dismiss"
-				onClick={() => onDismiss(n.id)}
+				onClick={(e) => { e.stopPropagation(); onDismiss(n.id); }}
 				aria-label="Dismiss"
 			><Icon name="close" size={14} /></button>
 		</li>
@@ -374,6 +390,7 @@ export function NotificationsPanel({ onClose, onOpenApp }) {
 					<div className="os-dnd-switch">
 						<span className="os-dnd-label">DND</span>
 						<button
+							type="button"
 							role="switch"
 							aria-checked={dnd}
 							className={"os-dnd-toggle" + (dnd ? " on" : "")}
@@ -384,12 +401,16 @@ export function NotificationsPanel({ onClose, onOpenApp }) {
 						</button>
 					</div>
 					{items.length > 0 && (
-						<button className="os-notifications-clear" onClick={clearAll}>
+						<button
+							type="button"
+							className="os-notifications-clear"
+							onClick={(e) => { e.stopPropagation(); clearAll(); }}
+						>
 							Clear all
 						</button>
 					)}
 				</div>
-				<button className="os-notifications-close" onClick={onClose} aria-label="Close notifications"><Icon name="close" size={16} /></button>
+				<button type="button" className="os-notifications-close" onClick={onClose} aria-label="Close notifications"><Icon name="close" size={16} /></button>
 			</div>
 
 			{items.length === 0 ? (
@@ -404,8 +425,9 @@ export function NotificationsPanel({ onClose, onOpenApp }) {
 									<span className="os-notif-group-title">{appTitle}</span>
 									<span className="os-notif-group-count">{notifications.length}</span>
 									<button
+										type="button"
 										className="os-notif-group-clear"
-										onClick={() => clearGroup(appId)}
+										onClick={(e) => { e.stopPropagation(); clearGroup(appId); }}
 										aria-label={"Clear " + appTitle + " notifications"}
 									>
 										Clear

@@ -26,6 +26,7 @@ const TABS = [
 	"Blocked sites",
 	"Built-in pages",
 	"Bell Schedule",
+	"Game Reports",
 ];
 
 function isUserV2(u) {
@@ -1866,6 +1867,194 @@ function BellScheduleTab() {
 	);
 }
 
+// ── Game Reports tab ──────────────────────────────────────────────────────────
+
+function GameReportsTab() {
+	const [reports, setReports] = useState([]);
+	const [loading, setLoading] = useState(true);
+	const [err, setErr] = useState("");
+	const [notice, setNotice] = useState("");
+	const [filter, setFilter] = useState("all"); // all | open | resolved | dismissed
+	const [busyId, setBusyId] = useState(null);
+
+	const loadReports = useCallback(async () => {
+		setLoading(true);
+		setErr("");
+		try {
+			const res = await api("GET", "/api/admin/game-reports");
+			const list = Array.isArray(res) ? res : (res?.reports || res?.items || []);
+			setReports(list);
+		} catch (e) {
+			setErr(e.message || "Failed to load game reports.");
+		} finally {
+			setLoading(false);
+		}
+	}, []);
+
+	useEffect(() => {
+		loadReports();
+	}, [loadReports]);
+
+	async function handleAction(report, status) {
+		if (!report?.id || busyId) return;
+		setBusyId(report.id);
+		setErr("");
+		setNotice("");
+		try {
+			await api("POST", `/api/admin/game-reports/${encodeURIComponent(report.id)}`, {
+				status,
+				action: status === "resolved" ? "resolve" : "dismiss",
+			});
+			setReports((prev) => prev.map((r) => (r.id === report.id ? { ...r, status } : r)));
+			setNotice(`Report marked as ${status}.`);
+		} catch (e) {
+			setErr(e.message || `Failed to mark report as ${status}.`);
+		} finally {
+			setBusyId(null);
+		}
+	}
+
+	const filtered = reports.filter((r) => {
+		const st = (r.status || "open").toLowerCase();
+		if (filter === "open") return st === "open" || st === "pending";
+		if (filter === "resolved") return st === "resolved";
+		if (filter === "dismissed") return st === "dismissed";
+		return true;
+	});
+
+	if (loading && reports.length === 0) {
+		return <div className="os-adminOs-loading">Loading game reports…</div>;
+	}
+
+	return (
+		<div className="os-adminOs-stack">
+			{err && <div className="os-adminOs-alert os-adminOs-alert-err">{err}</div>}
+			{notice && <div className="os-adminOs-alert os-adminOs-alert-ok">{notice}</div>}
+			<section className="os-adminOs-card">
+				<div className="os-adminOs-card-head">
+					<div>
+						<h3 className="os-adminOs-card-title">Student Game Requests &amp; Broken-Game Reports</h3>
+						<p className="os-adminOs-card-desc">Review game requests and broken-game reports submitted from MathLab Games.</p>
+					</div>
+					<div className="os-adminOs-row" style={{ gap: 8 }}>
+						<select
+							className="os-adminOs-input"
+							style={{ width: "auto" }}
+							value={filter}
+							onChange={(e) => setFilter(e.target.value)}
+						>
+							<option value="all">All ({reports.length})</option>
+							<option value="open">Open</option>
+							<option value="resolved">Resolved</option>
+							<option value="dismissed">Dismissed</option>
+						</select>
+						<button type="button" className="os-adminOs-btn" onClick={loadReports} disabled={loading}>
+							{loading ? "Refreshing…" : "Refresh"}
+						</button>
+					</div>
+				</div>
+
+				{filtered.length === 0 ? (
+					<p className="os-adminOs-muted">No game reports in this view.</p>
+				) : (
+					<table className="os-adminOs-table">
+						<thead>
+							<tr>
+								<th>Type</th>
+								<th>Game</th>
+								<th>Details</th>
+								<th>Reporter</th>
+								<th>Status</th>
+								<th>Submitted</th>
+								<th>Actions</th>
+							</tr>
+						</thead>
+						<tbody>
+							{filtered.map((r) => {
+								const st = (r.status || "open").toLowerCase();
+								const isOpen = st === "open" || st === "pending";
+								const isBroken = r.type === "broken";
+								return (
+									<tr key={r.id}>
+										<td>
+											<span style={{
+												display: "inline-block",
+												padding: "2px 8px",
+												borderRadius: 999,
+												fontSize: 11,
+												fontWeight: 600,
+												background: isBroken ? "rgba(242,139,130,0.18)" : "rgba(138,180,248,0.18)",
+												color: isBroken ? "#f28b82" : "#8ab4f8",
+											}}>
+												{isBroken ? "Broken Game" : "Game Request"}
+											</span>
+										</td>
+										<td>
+											<strong>{r.title || r.gameTitle || "Untitled"}</strong>
+											{r.gameId && (
+												<div style={{ fontSize: 11, color: "var(--os-muted)" }}>ID: {r.gameId}</div>
+											)}
+										</td>
+										<td style={{ maxWidth: 280, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+											{r.details || "—"}
+										</td>
+										<td>{r.username || r.reporter || r.userId || "Student"}</td>
+										<td>
+											<span style={{
+												display: "inline-block",
+												padding: "2px 8px",
+												borderRadius: 999,
+												fontSize: 11,
+												fontWeight: 600,
+												textTransform: "capitalize",
+												background: st === "resolved"
+													? "rgba(129,201,149,0.18)"
+													: st === "dismissed"
+													? "rgba(154,160,166,0.18)"
+													: "rgba(253,214,99,0.18)",
+												color: st === "resolved"
+													? "#81c995"
+													: st === "dismissed"
+													? "#9aa0a6"
+													: "#fdd663",
+											}}>
+												{st}
+											</span>
+										</td>
+										<td>{r.createdAt ? timeAgo(r.createdAt) : "—"}</td>
+										<td>
+											<div className="os-adminOs-row" style={{ gap: 6 }}>
+												<button
+													type="button"
+													className="os-adminOs-btn os-adminOs-btn-primary"
+													style={{ fontSize: 11, padding: "4px 8px" }}
+													disabled={!isOpen || busyId === r.id}
+													onClick={() => handleAction(r, "resolved")}
+												>
+													Resolve
+												</button>
+												<button
+													type="button"
+													className="os-adminOs-btn"
+													style={{ fontSize: 11, padding: "4px 8px" }}
+													disabled={!isOpen || busyId === r.id}
+													onClick={() => handleAction(r, "dismissed")}
+												>
+													Dismiss
+												</button>
+											</div>
+										</td>
+									</tr>
+								);
+							})}
+						</tbody>
+					</table>
+				)}
+			</section>
+		</div>
+	);
+}
+
 export default function AdminOsApp({ windowId, props }) {
 	const [tab, setTab] = useState("Migration & Security");
 	// isAdmin is checked on the client for display; the server enforces it on every request.
@@ -1913,6 +2102,7 @@ export default function AdminOsApp({ windowId, props }) {
 				{tab === "Blocked sites"        && <BlockedSitesTab />}
 				{tab === "Built-in pages"       && <PagesTab />}
 				{tab === "Bell Schedule"        && <BellScheduleTab />}
+				{tab === "Game Reports"         && <GameReportsTab />}
 			</div>
 		</div>
 	);

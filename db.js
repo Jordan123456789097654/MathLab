@@ -73,6 +73,12 @@ export const SHAPE = {
 	blocklist: "list",
 	bypassCode: "single",
 	customPages: "list",
+	"shop.items": "list",
+	"shop.orders": "list",
+	"shop.raffles": "list",
+	"shop.ledger": "list",
+	gameReports: "list",
+	themes: "list",
 };
 
 const SEP = "\u0000";

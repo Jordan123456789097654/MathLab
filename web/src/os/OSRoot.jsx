@@ -8,7 +8,7 @@ import { NotificationsProvider, useNotifications } from "./shell/Notifications.j
 import { setKilled } from "./apps/killed.js";
 import { toggleDictation } from "./dictation.js";
 import { usePerfMode } from "./perf.js";
-import { setViewerIsAdmin, setViewerIsModerator, setSafeMode, appById } from "./apps/registry.js";
+import { setViewerIsAdmin, setViewerIsModerator, setSafeMode, setBetaUnlocked, appById, APPS } from "./apps/registry.js";
 import Boot from "./shell/Boot.jsx";
 import Lock from "./shell/Lock.jsx";
 import Desktop from "./shell/Desktop.jsx";
@@ -100,6 +100,22 @@ function applyAllShellPrefs() {
 	const accentId = shell.accent || "blue";
 	const pair = ACCENT_HEX[accentId] || ACCENT_HEX.blue;
 	root.style.setProperty("--os-accent", theme === "light" ? pair.light : pair.dark);
+
+	const osRoot = document.querySelector(".os-root");
+	if (osRoot) {
+		const ct = shell.customTheme;
+		if (ct && typeof ct === "object") {
+			if (ct.accentColor) osRoot.style.setProperty("--os-accent", ct.accentColor);
+			if (ct.bgColor) osRoot.style.setProperty("--os-bg", ct.bgColor);
+			if (ct.surfaceColor) osRoot.style.setProperty("--os-surface", ct.surfaceColor);
+			if (ct.textColor) osRoot.style.setProperty("--os-text", ct.textColor);
+		} else {
+			osRoot.style.removeProperty("--os-accent");
+			osRoot.style.removeProperty("--os-bg");
+			osRoot.style.removeProperty("--os-surface");
+			osRoot.style.removeProperty("--os-text");
+		}
+	}
 
 	const vol = Number(shell.volume ?? 80);
 	window.mathlabosVolume = Math.max(0, Math.min(1, vol / 100));
@@ -210,6 +226,9 @@ function crashCount() {
 function loadWallpaper() {
 	try {
 		const p = JSON.parse(localStorage.getItem("mathlabos-shell-v1") ?? "{}");
+		if (p.wallpaperType === "custom" && p.customWallpaperCss) {
+			return { type: "custom", css: p.customWallpaperCss };
+		}
 		if (p.wallpaperType === "dynamic" && p.dynamicWallpaper) {
 			return { type: "dynamic", preset: p.dynamicWallpaper };
 		}
@@ -220,7 +239,10 @@ function loadWallpaper() {
 function saveWallpaperPref(wp) {
 	try {
 		const all = JSON.parse(localStorage.getItem("mathlabos-shell-v1") ?? "{}");
-		if (wp.type === "dynamic") {
+		if (wp.type === "custom" && wp.css) {
+			all.wallpaperType = "custom";
+			all.customWallpaperCss = wp.css;
+		} else if (wp.type === "dynamic") {
 			all.wallpaperType = "dynamic";
 			all.dynamicWallpaper = wp.preset || "waves";
 		} else if (wp.type === "gradient") {
@@ -235,13 +257,34 @@ function saveWallpaperPref(wp) {
 // Desktop layer — must live inside WindowManagerProvider to use useWindows()
 // ---------------------------------------------------------------------------
 
-function DesktopLayer({ account, onLock, onExit, hidden }) {
+function DesktopLayer({ account, onLock, onExit, hidden, betaUnlocked, onExitBeta }) {
 	const { windows, openApp, closeWindow, switcher = null } = useWindows();
 	const { notify } = useNotifications();
 	const [airdropOffer, setAirdropOffer] = useState(null);
 	const [liveAlert, setLiveAlert] = useState(null);
 	const [kickedReason, setKickedReason] = useState(null);
 	useWindowShortcuts(); // wires Alt+Tab → cycleFocus / switcher
+
+	// Auto-claim daily MathPoints streak on desktop mount/sign-in
+	const dailyClaimedRef = useRef(false);
+	useEffect(() => {
+		if (hidden || dailyClaimedRef.current) return;
+		dailyClaimedRef.current = true;
+		api("POST", "/api/shop/daily-claim")
+			.then((res) => {
+				if (res && res.claimed === true) {
+					const day = res.streak ?? res.day ?? 1;
+					const reward = res.reward ?? res.points ?? res.amount ?? 0;
+					notify({
+						title: `Daily Streak: Day ${day}!`,
+						body: `+${reward} MathPoints`,
+						appId: "shop",
+						action: { appId: "shop", label: "Open Shop" },
+					});
+				}
+			})
+			.catch(() => {});
+	}, [hidden, notify]);
 
 	// Notify user when Focus Mode blocks a distracting app
 	useEffect(() => {
@@ -488,6 +531,15 @@ function DesktopLayer({ account, onLock, onExit, hidden }) {
 		}
 	}, [windows, killedIds, closeWindow, notify]);
 
+	// Close any open betaOnly windows when beta is locked.
+	useEffect(() => {
+		if (betaUnlocked) return;
+		for (const w of windows) {
+			const desc = APPS.find((a) => a.id === w.appId);
+			if (desc?.betaOnly) closeWindow(w.id);
+		}
+	}, [betaUnlocked, windows, closeWindow]);
+
 	const [launcherOpen, setLauncherOpen] = useState(false);
 	const [tourOpen, setTourOpen] = useState(false);
 	useEffect(() => {
@@ -534,10 +586,14 @@ function DesktopLayer({ account, onLock, onExit, hidden }) {
 			}
 			return wp;
 		});
-		if (wp.type === "gradient" || wp.type === "dynamic") {
+		if (wp.type === "gradient" || wp.type === "dynamic" || wp.type === "custom") {
 			saveWallpaperPref(wp);
 			window.dispatchEvent(new CustomEvent("mathlabos-shell", {
-				detail: wp.type === "dynamic" ? { wallpaperType: "dynamic", dynamicWallpaper: wp.preset } : { wallpaperType: "gradient", wallpaperIndex: wp.index },
+				detail: wp.type === "custom"
+					? { wallpaperType: "custom", customWallpaperCss: wp.css }
+					: wp.type === "dynamic"
+						? { wallpaperType: "dynamic", dynamicWallpaper: wp.preset }
+						: { wallpaperType: "gradient", wallpaperIndex: wp.index },
 			}));
 		}
 	}
@@ -546,7 +602,11 @@ function DesktopLayer({ account, onLock, onExit, hidden }) {
 	useEffect(() => {
 		function onShellSync() {
 			const next = loadWallpaper();
-			setWallpaper(prev => (prev.type === "gradient" && prev.index === next.index ? prev : next));
+			setWallpaper(prev => (
+				prev.type === next.type && prev.index === next.index && prev.preset === next.preset && prev.css === next.css
+					? prev
+					: next
+			));
 		}
 		window.addEventListener("mathlabos-shell", onShellSync);
 		window.addEventListener("storage", onShellSync);
@@ -601,12 +661,15 @@ function DesktopLayer({ account, onLock, onExit, hidden }) {
 				onChangeWallpaper={changeWallpaper}
 				account={account}
 				onLock={onLock}
+				betaUnlocked={betaUnlocked}
+				onExitBeta={onExitBeta}
 			/>
 
 			{launcherOpen && (
 				<Launcher
 					openApp={handleOpenApp}
 					onClose={() => setLauncherOpen(false)}
+					betaUnlocked={betaUnlocked}
 				/>
 			)}
 
@@ -685,6 +748,31 @@ function OSRootInner({ account, isAdmin, onExit }) {
 	const [safeNeeded] = useState(() => new URLSearchParams(window.location.search).get("safe") === "1" || crashCount() >= CRASH_LIMIT);
 	const [phase, setPhase] = useState(() => (safeNeeded ? "safe" : "boot")); // "safe" | "boot" | "lock" | "desktop"
 	const [effectiveTheme, setEffectiveTheme] = useState(() => applyAllShellPrefs());
+	const [betaUnlocked, setBetaState] = useState(false);
+
+	useEffect(() => {
+		let cancelled = false;
+		fetch("/api/config", { credentials: "same-origin" })
+			.then((r) => (r.ok ? r.json() : null))
+			.then((cfg) => {
+				if (cancelled || !cfg) return;
+				const unlocked = Boolean(cfg.betaUnlocked);
+				setBetaState(unlocked);
+				window.__mathlabBetaUnlocked = unlocked;
+				setBetaUnlocked(unlocked);
+			})
+			.catch(() => {});
+		return () => { cancelled = true; };
+	}, []);
+
+	async function handleExitBeta() {
+		try {
+			await fetch("/api/beta/lock", { method: "POST", credentials: "same-origin" });
+		} catch {}
+		setBetaState(false);
+		window.__mathlabBetaUnlocked = false;
+		setBetaUnlocked(false);
+	}
 
 	// Automatic OS Cloud Sync: hydrate on mount if remote is newer, and push changes debounced 2s.
 	const lastSyncSnapshotRef = useRef("");
@@ -883,6 +971,8 @@ function OSRootInner({ account, isAdmin, onExit }) {
 						onLock={() => setPhase("lock")}
 						onExit={onExit}
 						hidden={phase === "lock"}
+						betaUnlocked={betaUnlocked}
+						onExitBeta={handleExitBeta}
 					/>
 				)}
 				{phase === "lock" && (

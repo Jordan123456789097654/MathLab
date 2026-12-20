@@ -79,7 +79,7 @@ function AppButton({ app, onOpen, small = false, selected = false }) {
 	);
 }
 
-export default function Launcher({ openApp, onClose }) {
+export default function Launcher({ openApp, onClose, betaUnlocked }) {
 	const [query, setQuery] = useState("");
 	const [recent, setRecent] = useState(() => loadRecent());
 	const [hiddenIds, setHiddenIds] = useState(() => getHiddenAppIds());
@@ -110,7 +110,8 @@ export default function Launcher({ openApp, onClose }) {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onClose]);
 
-	const allVisible = visibleApps().filter(a => !hiddenIds.has(a.id));
+	const isBeta = betaUnlocked ?? (window.__mathlabBetaUnlocked === true);
+	const allVisible = visibleApps().filter(a => !hiddenIds.has(a.id) && (!a.betaOnly || isBeta));
 	const launcherApps = allVisible.filter(a => a.launcher);
 	const q = query.trim().toLowerCase();
 	const calcResult = evalQuickCalc(query);

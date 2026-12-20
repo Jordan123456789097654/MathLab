@@ -53,6 +53,7 @@ import { createForum } from "./forum.js";
 import { createAdminTerminal, addLog as addTerminalLog } from "./adminTerminal.js";
 import { createAdminTools } from "./adminTools.js";
 import { createWebhooks, discordTimestamp } from "./lib/webhooks.js";
+import { createShop } from "./lib/shop.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "public");
@@ -156,6 +157,14 @@ function normalize(parsed = {}) {
 		autoBackups: Array.isArray(parsed.autoBackups) ? parsed.autoBackups : [],
 		proxyThrottles: { users: {}, domains: [], ...(parsed.proxyThrottles || {}) },
 		webhooks: parsed.webhooks || {},
+		shop: {
+			items: Array.isArray(parsed.shop?.items) ? parsed.shop.items : [],
+			orders: Array.isArray(parsed.shop?.orders) ? parsed.shop.orders : [],
+			raffles: Array.isArray(parsed.shop?.raffles) ? parsed.shop.raffles : [],
+			ledger: Array.isArray(parsed.shop?.ledger) ? parsed.shop.ledger : [],
+		},
+		gameReports: Array.isArray(parsed.gameReports) ? parsed.gameReports : [],
+		themes: Array.isArray(parsed.themes) ? parsed.themes : [],
 		config: {
 			...defaultConfig(),
 			...(parsed.config || {}),
@@ -233,6 +242,7 @@ const chat = createChat({
 const ai = createAi({ getDb: () => db, saveDb, sessionFor, isAdminAccount, rateLimited, sendJson, audit });
 
 const webhooks = createWebhooks({ getDb: () => db, saveDb });
+const shop = createShop({ getDb: () => db, saveDb });
 
 // Shared context for the OS services (files, store, forum, admin tools and terminal).
 const osContext = {
@@ -1246,6 +1256,11 @@ function cookieFlags() {
 	return `HttpOnly; SameSite=Strict; Path=/${SECURE_COOKIES ? "; Secure" : ""}`;
 }
 
+const BETA_COOKIE = "sj_beta";
+function isBetaUnlocked(req) {
+	return parseCookies(req.headers.cookie)[BETA_COOKIE] === "1";
+}
+
 // Rejects cross-site writes. Our own pages always send a matching Origin header.
 function isAllowedWrite(req) {
 	const origin = req.headers.origin;
@@ -1783,6 +1798,7 @@ function bodyLimitFor(pathname) {
 	if (pathname.startsWith("/api/store/")) return 1.2 * 1024 * 1024;
 	if (pathname.startsWith("/api/forum")) return 2 * 1024 * 1024;
 	if (pathname.startsWith("/api/appdata/")) return 256 * 1024;
+	if (pathname.startsWith("/api/games/") && pathname.endsWith("/save")) return 2.2 * 1024 * 1024;
 	return MAX_CODE_BYTES + 64 * 1024;
 }
 
@@ -1792,7 +1808,7 @@ async function handleApi(req, res, pathname) {
 	}
 
 	pruneExpired();
-	const OPEN_ROUTES = ["/api/config", "/api/auth/login", "/api/auth/signup", "/api/auth/recover", "/api/contact", "/api/favicon"];
+	const OPEN_ROUTES = ["/api/config", "/api/auth/login", "/api/auth/signup", "/api/auth/recover", "/api/contact", "/api/favicon", "/api/beta/unlock", "/api/beta/lock"];
 	const MUST_CHANGE_ROUTES = ["/api/me", "/api/auth/password", "/api/auth/username", "/api/auth/logout", "/api/auth/migrate", "/api/auth/recovery-codes/regenerate", "/api/auth/recovery-codes", "/api/auth/profile"];
 	const PENDING_ROUTES = [/^\/api\/contact(\/.*)?$/, /^\/api\/me$/, /^\/api\/auth\/logout$/, /^\/api\/auth\/password$/, /^\/api\/sessions(\/.*)?$/, /^\/api\/account$/];
 	const gate = OPEN_ROUTES.includes(pathname) ? null : sessionFor(req);
@@ -1816,7 +1832,7 @@ async function handleApi(req, res, pathname) {
 		}
 	}
 	// Maintenance blocks everyone except admins, including people who are already signed in.
-	const MAINTENANCE_EXEMPT = ["/api/config", "/api/auth/logout", "/api/auth/login", "/api/auth/signup", "/api/favicon"];
+	const MAINTENANCE_EXEMPT = ["/api/config", "/api/auth/logout", "/api/auth/login", "/api/auth/signup", "/api/favicon", "/api/beta/unlock", "/api/beta/lock"];
 	if (db.config.maintenance && !MAINTENANCE_EXEMPT.includes(pathname) && !(gate && isAdminAccount(gate.email))) {
 		return sendJson(res, 503, { error: "MathLab is down for maintenance.", maintenance: true });
 	}
@@ -1923,7 +1939,29 @@ function getServerBuildId() {
 			scheduledMaintenance: db.config.scheduledMaintenance || null,
 			bellSchedule: db.config.bellSchedule || defaultBellSchedule(),
 			buildId: getServerBuildId(),
+			betaUnlocked: isBetaUnlocked(req),
 		});
+	}
+
+	if (req.method === "POST" && pathname === "/api/beta/unlock") {
+		if (String(body?.password || "") === "BETA") {
+			return sendJson(
+				res,
+				200,
+				{ ok: true, betaUnlocked: true },
+				{ "Set-Cookie": `${BETA_COOKIE}=1; ${cookieFlags()}; Max-Age=604800` }
+			);
+		}
+		return sendJson(res, 403, { error: "Incorrect beta password." });
+	}
+
+	if (req.method === "POST" && pathname === "/api/beta/lock") {
+		return sendJson(
+			res,
+			200,
+			{ ok: true, betaUnlocked: false },
+			{ "Set-Cookie": `${BETA_COOKIE}=; ${cookieFlags()}; Max-Age=0` }
+		);
 	}
 
 	if (req.method === "POST" && pathname === "/api/feedback") {
@@ -2042,6 +2080,12 @@ function getServerBuildId() {
 			accountVersion: 2,
 			recoveryCodes: hashedRecoveryCodes,
 			securityLog: [],
+			mathPoints: 0,
+			streak: 0,
+			lastStreakClaimAt: null,
+			lastWheelSpinAt: null,
+			freeWheelSpins: 0,
+			gameSaves: {},
 		};
 		appendSecurityLog(db.users[name], "account-created", "Account created", ip);
 		if (invite) invite.usedBy = name;
@@ -2258,6 +2302,8 @@ function getServerBuildId() {
 			acknowledgedHolidays: Array.isArray(user.acknowledgedHolidays) ? user.acknowledgedHolidays : [],
 			tabCloak: user.tabCloak || "off",
 			tutorialCompleted: Boolean(user.tutorialCompleted),
+			mathPoints: Number(user.mathPoints || 0),
+			streak: Number(user.streak || 0),
 			securityLog: (user.securityLog || []).slice(0, 20),
 			notices: (user.notices || []).slice(0, 10),
 		});
@@ -3072,6 +3118,241 @@ function getServerBuildId() {
 		return sendJson(res, 404, { error: "Unknown moderator endpoint." });
 	}
 
+	// ----- MathPoints Shop, Daily Streak, Lucky Wheel, Raffles -----
+	if (pathname.startsWith("/api/shop/")) {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		try {
+			if (req.method === "POST" && pathname === "/api/shop/daily-claim") {
+				return sendJson(res, 200, shop.dailyClaim(me.email));
+			}
+			if (req.method === "POST" && pathname === "/api/shop/wheel-spin") {
+				return sendJson(res, 200, shop.wheelSpin(me.email));
+			}
+			if (req.method === "GET" && pathname === "/api/shop/state") {
+				return sendJson(res, 200, shop.getState(me.email));
+			}
+			if (req.method === "POST" && pathname === "/api/shop/buy") {
+				return sendJson(res, 200, shop.buyItem(me.email, body || {}));
+			}
+			if (req.method === "POST" && pathname === "/api/shop/raffles/enter") {
+				return sendJson(res, 200, shop.enterRaffle(me.email, body || {}));
+			}
+		} catch (err) {
+			return sendJson(res, err.statusCode || 400, {
+				error: err.message || "Shop request failed.",
+				...(err.nextFreeSpinAt ? { nextFreeSpinAt: err.nextFreeSpinAt } : {}),
+			});
+		}
+		return sendJson(res, 404, { error: "Unknown shop endpoint." });
+	}
+
+	// ----- Game Requests & Broken-Game Reports -----
+	if (req.method === "POST" && pathname === "/api/games/report") {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		const type = body?.type === "broken" ? "broken" : body?.type === "request" ? "request" : null;
+		if (!type) return sendJson(res, 400, { error: "type must be 'request' or 'broken'." });
+		const gameTitle = typeof body?.gameTitle === "string" ? body.gameTitle.trim().slice(0, 120) : "";
+		if (!gameTitle) return sendJson(res, 400, { error: "gameTitle is required." });
+		const details = typeof body?.details === "string" ? body.details.trim().slice(0, 1000) : "";
+		const gameId = typeof body?.gameId === "string" && body.gameId.trim() ? body.gameId.trim().slice(0, 80) : null;
+		const now = Date.now();
+		const report = {
+			id: crypto.randomBytes(8).toString("hex"),
+			type,
+			gameId,
+			gameTitle,
+			details,
+			username: me.email,
+			status: "open",
+			createdAt: now,
+		};
+		db.gameReports ??= [];
+		db.gameReports.unshift(report);
+		saveDb();
+		webhooks.dispatch("mod-logs", {
+			title: type === "broken" ? "Broken Game Report" : "Game Request",
+			description: details || "(no details)",
+			fields: [
+				{ name: "Game", value: gameTitle, inline: true },
+				{ name: "User", value: me.email, inline: true },
+				{ name: "Time", value: discordTimestamp(now), inline: true },
+			],
+			timestamp: now,
+		});
+		return sendJson(res, 201, { ok: true, report });
+	}
+
+	// ----- Community Themes & Icon Packs -----
+	if (req.method === "GET" && pathname === "/api/themes") {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		const themes = [...(db.themes || [])].sort(
+			(a, b) => (b.installs || 0) - (a.installs || 0) || (b.createdAt || 0) - (a.createdAt || 0)
+		);
+		return sendJson(res, 200, { themes });
+	}
+
+	if (req.method === "POST" && pathname === "/api/themes") {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		const HEX_RE = /^#[0-9a-f]{6}$/i;
+		const name = typeof body?.name === "string" ? body.name.trim().slice(0, 60) : "";
+		if (!name) return sendJson(res, 400, { error: "Theme name is required." });
+		const description = typeof body?.description === "string" ? body.description.trim().slice(0, 240) : "";
+		const wallpaperName = typeof body?.wallpaperName === "string" ? body.wallpaperName.trim().slice(0, 60) : "";
+
+		const accentColor = typeof body?.accentColor === "string" ? body.accentColor.trim() : "";
+		const bgColor = typeof body?.bgColor === "string" ? body.bgColor.trim() : "";
+		const surfaceColor = typeof body?.surfaceColor === "string" ? body.surfaceColor.trim() : "";
+		const textColor = typeof body?.textColor === "string" ? body.textColor.trim() : "";
+		if (!HEX_RE.test(accentColor) || !HEX_RE.test(bgColor) || !HEX_RE.test(surfaceColor) || !HEX_RE.test(textColor)) {
+			return sendJson(res, 400, { error: "All theme colors must be valid 6-digit hex colors (e.g. #8ab4f8)." });
+		}
+
+		const rawBlur = body?.glassBlur ?? 12;
+		const glassBlur = Number(rawBlur);
+		if (!Number.isFinite(glassBlur) || glassBlur < 0 || glassBlur > 24) {
+			return sendJson(res, 400, { error: "glassBlur must be between 0 and 24." });
+		}
+
+		const cornerRadius = typeof body?.cornerRadius === "string" ? body.cornerRadius.trim() : "rounded";
+		if (!["sharp", "rounded", "pill"].includes(cornerRadius)) {
+			return sendJson(res, 400, { error: "cornerRadius must be sharp, rounded, or pill." });
+		}
+
+		const iconPack = typeof body?.iconPack === "string" ? body.iconPack.trim() : "default";
+		if (!["default", "monochrome", "vibrant"].includes(iconPack)) {
+			return sendJson(res, 400, { error: "iconPack must be default, monochrome, or vibrant." });
+		}
+
+		let wallpaperCss = typeof body?.wallpaperCss === "string" ? body.wallpaperCss.trim().slice(0, 500) : "";
+		if (wallpaperCss) {
+			const forbidden = /[;{}<>\\]|url\s*\(|expression\s*\(|javascript:|var\s*\(|\/\*/i;
+			const safeHex = /^#[0-9a-f]{3,8}$/i;
+			const safeGradient = /^(linear|radial)-gradient\(\s*[a-zA-Z0-9\s,%.#()-]+\s*\)$/i;
+			if (forbidden.test(wallpaperCss) || (!safeHex.test(wallpaperCss) && !safeGradient.test(wallpaperCss))) {
+				return sendJson(res, 400, { error: "wallpaperCss must be a safe linear-gradient(...), radial-gradient(...), or hex color." });
+			}
+		}
+
+		const theme = {
+			id: crypto.randomBytes(8).toString("hex"),
+			name,
+			description,
+			accentColor,
+			bgColor,
+			surfaceColor,
+			textColor,
+			glassBlur: Math.round(glassBlur),
+			cornerRadius,
+			iconPack,
+			wallpaperCss,
+			wallpaperName,
+			author: me.email,
+			authorName: db.users[me.email]?.username || me.email,
+			installs: 0,
+			createdAt: Date.now(),
+		};
+		db.themes ??= [];
+		db.themes.unshift(theme);
+		saveDb();
+		return sendJson(res, 201, { ok: true, theme });
+	}
+
+	const themeInstallMatch = pathname.match(/^\/api\/themes\/([a-zA-Z0-9_-]{1,64})\/install$/);
+	if (req.method === "POST" && themeInstallMatch) {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		const theme = (db.themes || []).find((t) => t.id === themeInstallMatch[1]);
+		if (!theme) return sendJson(res, 404, { error: "Theme not found." });
+		theme.installs = (theme.installs || 0) + 1;
+		saveDb();
+		return sendJson(res, 200, { ok: true, theme });
+	}
+
+	const themeDeleteMatch = pathname.match(/^\/api\/themes\/([a-zA-Z0-9_-]{1,64})$/);
+	if (req.method === "DELETE" && themeDeleteMatch) {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		db.themes ??= [];
+		const idx = db.themes.findIndex((t) => t.id === themeDeleteMatch[1]);
+		if (idx === -1) return sendJson(res, 404, { error: "Theme not found." });
+		const theme = db.themes[idx];
+		if (theme.author !== me.email && !isAdminAccount(me.email)) {
+			return sendJson(res, 403, { error: "Only the author or an admin can delete this theme." });
+		}
+		db.themes.splice(idx, 1);
+		saveDb();
+		return sendJson(res, 200, { ok: true });
+	}
+
+	// ----- Per-Game Cloud Save Sync -----
+	const gameSaveMatch = pathname.match(/^\/api\/games\/([a-zA-Z0-9_-]{1,80})\/save$/);
+	if (gameSaveMatch) {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		const user = db.users[me.email];
+		if (!user) return sendJson(res, 404, { error: "User not found." });
+		user.gameSaves ??= {};
+		const gameId = gameSaveMatch[1];
+
+		if (req.method === "GET") {
+			return sendJson(res, 200, { save: user.gameSaves[gameId] || null });
+		}
+		if (req.method === "POST") {
+			const localStorageData = body?.localStorage && typeof body.localStorage === "object" && !Array.isArray(body.localStorage)
+				? body.localStorage
+				: {};
+			const indexedDbData = body?.indexedDb && typeof body.indexedDb === "object" && !Array.isArray(body.indexedDb)
+				? body.indexedDb
+				: {};
+			const payload = { localStorage: localStorageData, indexedDb: indexedDbData };
+			const bytes = Buffer.byteLength(JSON.stringify(payload), "utf8");
+			if (bytes > 2 * 1024 * 1024) {
+				return sendJson(res, 413, { error: "Game save exceeds 2 MB limit." });
+			}
+			if (!(gameId in user.gameSaves) && Object.keys(user.gameSaves).length >= 50) {
+				return sendJson(res, 400, { error: "Maximum of 50 saved games reached." });
+			}
+			const updatedAt = Date.now();
+			user.gameSaves[gameId] = { updatedAt, ...payload };
+			saveDb();
+			return sendJson(res, 200, { ok: true, updatedAt });
+		}
+	}
+
+	// ----- Mod/Admin Game Reports Management -----
+	if (req.method === "GET" && pathname === "/api/admin/game-reports") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const isMod = session.isAdmin || db.users[session.email]?.role === "mod";
+		if (!isMod) return sendJson(res, 403, { error: "Moderators or admins only." });
+		const reports = [...(db.gameReports || [])].sort((a, b) => b.createdAt - a.createdAt);
+		return sendJson(res, 200, { reports });
+	}
+
+	const gameReportAdminMatch = pathname.match(/^\/api\/admin\/game-reports\/([a-f0-9]+)$/);
+	if (req.method === "POST" && gameReportAdminMatch) {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const isMod = session.isAdmin || db.users[session.email]?.role === "mod";
+		if (!isMod) return sendJson(res, 403, { error: "Moderators or admins only." });
+		const report = (db.gameReports || []).find((r) => r.id === gameReportAdminMatch[1]);
+		if (!report) return sendJson(res, 404, { error: "Report not found." });
+		const status = body?.status;
+		if (!["resolved", "dismissed", "open"].includes(status)) {
+			return sendJson(res, 400, { error: "status must be 'resolved', 'dismissed', or 'open'." });
+		}
+		report.status = status;
+		report.updatedAt = Date.now();
+		report.updatedBy = session.email;
+		audit(session.email, `game-report-${status}`, `${report.gameTitle} (${report.id})`);
+		saveDb();
+		return sendJson(res, 200, { ok: true, report });
+	}
+
 	if (pathname.startsWith("/api/admin/")) {
 		const session = sessionFor(req);
 		if (!session) return sendJson(res, 401, { error: "Not signed in." });
@@ -3877,6 +4158,56 @@ function getServerBuildId() {
 			return sendJson(res, 200, { ok: true, removed });
 		}
 
+		// ----- Admin Shop, Orders, Raffles & MathPoints -----
+		if (pathname.startsWith("/api/admin/shop")) {
+			try {
+				if (req.method === "GET" && pathname === "/api/admin/shop") {
+					return sendJson(res, 200, shop.adminGetShop());
+				}
+				if (req.method === "POST" && pathname === "/api/admin/shop/items") {
+					const out = shop.adminUpsertItem(body || {});
+					audit(actor, "shop-item-upsert", out.item.name);
+					return sendJson(res, 200, out);
+				}
+				const shopItemDelMatch = pathname.match(/^\/api\/admin\/shop\/items\/([a-f0-9]+)$/);
+				if (req.method === "DELETE" && shopItemDelMatch) {
+					const out = shop.adminDeleteItem(shopItemDelMatch[1]);
+					audit(actor, "shop-item-delete", shopItemDelMatch[1]);
+					return sendJson(res, 200, out);
+				}
+				const shopOrderMatch = pathname.match(/^\/api\/admin\/shop\/orders\/([a-f0-9]+)$/);
+				if (req.method === "POST" && shopOrderMatch) {
+					const out = shop.adminResolveOrder(shopOrderMatch[1], body || {}, actor);
+					audit(actor, `shop-order-${out.order.status}`, `${out.order.id} (${out.order.username})`);
+					return sendJson(res, 200, out);
+				}
+				if (req.method === "POST" && pathname === "/api/admin/shop/raffles") {
+					const out = shop.adminCreateRaffle(body || {});
+					audit(actor, "shop-raffle-create", out.raffle.title);
+					return sendJson(res, 201, out);
+				}
+				const raffleDrawMatch = pathname.match(/^\/api\/admin\/shop\/raffles\/([a-f0-9]+)\/draw$/);
+				if (req.method === "POST" && raffleDrawMatch) {
+					const out = shop.adminDrawRaffle(raffleDrawMatch[1]);
+					audit(actor, "shop-raffle-draw", `${raffleDrawMatch[1]} -> ${out.winner}`);
+					return sendJson(res, 200, out);
+				}
+				const raffleDelMatch = pathname.match(/^\/api\/admin\/shop\/raffles\/([a-f0-9]+)$/);
+				if (req.method === "DELETE" && raffleDelMatch) {
+					const out = shop.adminDeleteRaffle(raffleDelMatch[1]);
+					audit(actor, "shop-raffle-delete", raffleDelMatch[1]);
+					return sendJson(res, 200, out);
+				}
+				if (req.method === "POST" && pathname === "/api/admin/shop/points") {
+					const out = shop.adminAdjustPoints(body || {}, actor);
+					audit(actor, "shop-points-adjust", `${out.username} (${body?.delta})`);
+					return sendJson(res, 200, out);
+				}
+			} catch (err) {
+				return sendJson(res, err.statusCode || 400, { error: err.message || "Admin shop request failed." });
+			}
+		}
+
 		return sendJson(res, 404, { error: "Not found." });
 	}
 
@@ -4038,6 +4369,140 @@ const server = http.createServer((req, res) => {
 				res.end();
 			}
 		});
+		return;
+	}
+	if (req.method === "GET" && pathname === "/beta") {
+		if (isBetaUnlocked(req)) {
+			res.writeHead(302, { Location: "/", "Cache-Control": "no-store" });
+			res.end();
+			return;
+		}
+		const betaHtml = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>MathLabOS Beta Access</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: radial-gradient(circle at 20% 20%, #162238 0%, #0b0f17 60%, #070a10 100%);
+    color: #e8eaed;
+    font-family: "Google Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+    padding: 20px;
+  }
+  .card {
+    width: 100%;
+    max-width: 390px;
+    background: rgba(24, 29, 39, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 18px;
+    padding: 28px 24px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(16px);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #8ab4f8;
+    background: rgba(138, 180, 248, 0.14);
+    border: 1px solid rgba(138, 180, 248, 0.3);
+    margin-bottom: 14px;
+  }
+  h1 { font-size: 21px; font-weight: 600; margin-bottom: 6px; }
+  p { font-size: 13.5px; color: #9aa0a6; line-height: 1.5; margin-bottom: 20px; }
+  form { display: flex; flex-direction: column; gap: 12px; }
+  input[type="password"] {
+    width: 100%;
+    padding: 11px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(10, 14, 22, 0.8);
+    color: #e8eaed;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.15s ease;
+  }
+  input[type="password"]:focus { border-color: #8ab4f8; }
+  button {
+    padding: 11px 16px;
+    border: none;
+    border-radius: 10px;
+    background: #8ab4f8;
+    color: #0b101b;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter 0.15s ease;
+  }
+  button:hover { filter: brightness(1.06); }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .error {
+    min-height: 18px;
+    font-size: 13px;
+    color: #f28b82;
+    margin-top: 2px;
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge">Beta Preview</div>
+    <h1>MathLabOS Beta Access</h1>
+    <p>Enter the beta password to unlock experimental apps and features on this device.</p>
+    <form id="beta-form">
+      <input id="pw" type="password" placeholder="Enter beta password" autocomplete="off" autofocus required />
+      <button id="submit-btn" type="submit">Unlock Beta</button>
+      <div id="err" class="error" role="alert"></div>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById("beta-form");
+    const pw = document.getElementById("pw");
+    const err = document.getElementById("err");
+    const btn = document.getElementById("submit-btn");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.textContent = "";
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/beta/unlock", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: pw.value }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          window.location.href = "/";
+          return;
+        }
+        err.textContent = data.error || "Incorrect beta password.";
+        pw.select();
+      } catch {
+        err.textContent = "Network error. Try again.";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>`;
+		res.writeHead(200, {
+			"Content-Type": "text/html; charset=utf-8",
+			"Cache-Control": "no-store",
+		});
+		res.end(betaHtml);
 		return;
 	}
 	// /os is the MathLabOS desktop. It is served by the same app page, which opens the desktop itself.

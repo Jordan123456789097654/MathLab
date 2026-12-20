@@ -639,9 +639,13 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 		return () => window.removeEventListener("keydown", onKey);
 	}, [ctxMenu, pickerOpen]);
 
-	// Live wallpaper updates from SettingsApp.
+	// Live wallpaper updates from SettingsApp / StoreApp.
 	useEffect(() => {
 		function onWallpaper(e) {
+			if (e.detail && typeof e.detail === "object" && e.detail.type === "custom" && e.detail.css) {
+				onChangeWallpaper?.({ type: "custom", css: e.detail.css });
+				return;
+			}
 			if (e.detail && typeof e.detail === "object" && e.detail.type === "dynamic") {
 				onChangeWallpaper?.({ type: "dynamic", preset: e.detail.preset || "waves" });
 				return;
@@ -665,7 +669,9 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 		? { backgroundImage: `url(${wp.url})`, backgroundSize: "cover", backgroundPosition: "center" }
 		: wp.type === "dynamic"
 			? { background: "#090d16" }
-			: { background: GRADIENTS[wp.index % GRADIENTS.length] };
+			: wp.type === "custom" && wp.css
+				? { background: wp.css }
+				: { background: GRADIENTS[wp.index % GRADIENTS.length] };
 
 	function onContextMenu(e) {
 		if (e.target.closest(".os-window, .os-desktop-icon, .os-shelf, .os-widget-card")) return;
