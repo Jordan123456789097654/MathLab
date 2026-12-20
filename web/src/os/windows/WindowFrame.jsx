@@ -145,9 +145,11 @@ export default function WindowFrame({ window: win }) {
 	const isMaxed = win.maximized || win.snap === "max";
 	let rect;
 	if (win.snap) {
-		rect = computeSnapRect(win.snap, globalThis.innerWidth, workArea().h);
+		const wa = workArea();
+		rect = computeSnapRect(win.snap, wa.w, wa.h);
 	} else if (win.maximized) {
-		rect = { x: 0, y: 0, w: globalThis.innerWidth, h: workArea().h };
+		const wa = workArea();
+		rect = { x: 0, y: 0, w: wa.w, h: wa.h };
 	} else {
 		rect = { x: win.x, y: win.y, w: win.w, h: win.h };
 	}

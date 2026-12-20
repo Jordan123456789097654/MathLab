@@ -11,10 +11,22 @@ export function isShelfAutoHidden() {
 	}
 }
 
+export function getOsZoom() {
+	try {
+		const root = document.querySelector(".os-root");
+		if (root) {
+			const z = parseFloat(getComputedStyle(root).zoom);
+			if (Number.isFinite(z) && z > 0) return z;
+		}
+	} catch {}
+	return 1;
+}
+
 export function workArea() {
 	const shelfReserve = isShelfAutoHidden() ? 0 : SHELF_H;
+	const z = getOsZoom();
 	return {
-		w: globalThis.innerWidth || 1280,
-		h: Math.max(200, (globalThis.innerHeight || 800) - shelfReserve),
+		w: Math.round((globalThis.innerWidth || 1280) / z),
+		h: Math.max(200, Math.round((globalThis.innerHeight || 800) / z) - shelfReserve),
 	};
 }
