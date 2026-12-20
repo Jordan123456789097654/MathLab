@@ -24,6 +24,7 @@
 // User notices live in db.users[name].notices  (array; not in SHAPE, owned by users map).
 
 import crypto from "node:crypto";
+import { discordTimestamp } from "./lib/webhooks.js";
 
 const REASON_MAX = 300;
 const CRASH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -60,7 +61,7 @@ function validateReason(r) {
 }
 
 export function createAdminTools(ctx) {
-	const { getDb, saveDb, sessionFor, isAdminAccount, rateLimited, sendJson } = ctx;
+	const { getDb, saveDb, sessionFor, isAdminAccount, rateLimited, sendJson, webhooks } = ctx;
 
 	// Lazily initialise the adminOs sub-tree.
 	function data() {
@@ -86,8 +87,20 @@ export function createAdminTools(ctx) {
 		const db = getDb();
 		const d = data();
 		const id = crypto.randomBytes(8).toString("hex");
-		d.accessLog.unshift({ id, admin, target, action, reason, at: Date.now() });
+		const now = Date.now();
+		d.accessLog.unshift({ id, admin, target, action, reason, at: now });
 		if (d.accessLog.length > ACCESS_LOG_MAX) d.accessLog.length = ACCESS_LOG_MAX;
+		webhooks?.dispatch("mod-logs", {
+			title: `Admin OS: ${action}`,
+			fields: [
+				{ name: "Admin", value: admin, inline: true },
+				{ name: "Target", value: target || "(system)", inline: true },
+				{ name: "Action", value: action, inline: true },
+				{ name: "Time", value: discordTimestamp(now), inline: true },
+				{ name: "Reason", value: reason || "-", inline: false },
+			],
+			timestamp: now,
+		});
 
 		// Notify the target user (if they have an account record).
 		if (db.users[target]) {

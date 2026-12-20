@@ -8,6 +8,7 @@ import { isMuted, isBanned, filterText, writeAudit, ALLOWED_REACTIONS, checkSpam
 import { setCustomFilterConfig } from "../../chat-filter.js";
 import { MEMBER_MAX, VOICE_MAX, ALLOWED_MIME, kindOf, readRaw } from "./files.js";
 import { createRealtime } from "./realtime.js";
+import { discordTimestamp } from "../../lib/webhooks.js";
 
 const BASE = "/api/v2/chat";
 const TEXT_MAX = 2000;
@@ -133,12 +134,88 @@ function attachEmbedsAsync(msg, text, onUpdate) {
 }
 
 export function createChatV2(ctx) {
-	const { getDb, saveDb, sessionFor, isAdminAccount, isModerator, sendJson, rateLimited, audit } = ctx;
+	const { getDb, saveDb, sessionFor, isAdminAccount, isModerator, sendJson, rateLimited, audit, webhooks, clientIp } = ctx;
 	const { wss, notify, notifyChannel, notifyDm, onlineUsers, disconnectUser, getVoiceRoomsSnapshot, getWhiteboardStrokes } = createRealtime({
 		sessionFor,
 		getDb,
 		getPublicUser: (id) => userShape(id),
 	});
+
+	function logModAudit(storeRef, entry) {
+		writeAudit(storeRef, entry);
+		if (!webhooks) return;
+		const now = Date.now();
+		const fields = [
+			{ name: "Actor", value: entry.by || "system", inline: true },
+			{ name: "Action", value: entry.action || "-", inline: true },
+			{ name: "Target", value: entry.target || "-", inline: true },
+			{ name: "Time", value: discordTimestamp(now), inline: true },
+		];
+		if (entry.detail) fields.push({ name: "Details", value: String(entry.detail), inline: false });
+		webhooks.dispatch("mod-logs", {
+			title: `Chat v2 Mod: ${entry.action}`,
+			fields,
+			timestamp: now,
+		});
+	}
+
+	function extractMentions(text, mentionsEveryone) {
+		const found = [];
+		if (mentionsEveryone) found.push("@everyone/@here");
+		const re = /(?:^|\s)@([A-Za-z0-9_]{2,20})/g;
+		let m;
+		while ((m = re.exec(String(text || ""))) !== null) {
+			const tag = "@" + m[1];
+			if (!found.includes(tag) && m[1].toLowerCase() !== "everyone" && m[1].toLowerCase() !== "here") {
+				found.push(tag);
+			}
+			if (found.length >= 10) break;
+		}
+		return found;
+	}
+
+	function formatMessageBody(msg) {
+		const parts = [];
+		if (msg.text) parts.push(msg.text);
+		if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
+			parts.push(`[${msg.attachments.length} attachment(s)]`);
+		}
+		if (msg.poll?.question) {
+			parts.push(`[Poll: ${msg.poll.question}]`);
+		}
+		if (msg.text && /\b(tenor\.com|giphy\.com|\.gif)\b/i.test(msg.text)) {
+			parts.push("[GIF]");
+		}
+		return parts.join(" ") || "(empty)";
+	}
+
+	function logChatActivity({ action, actor, req, msg, targetLabel }) {
+		if (!webhooks) return;
+		const now = Date.now();
+		const u = userShape(actor);
+		const senderLabel = u.displayName && u.displayName !== actor ? `${actor} (${u.displayName})` : actor;
+		const ip = clientIp ? clientIp(req) : (req?.socket?.remoteAddress || "unknown");
+		const isReply = Boolean(msg.replyTo);
+		const replyVal = isReply
+			? `Yes → @${msg.replyTo.author || "unknown"}: ${String(msg.replyTo.text || "").slice(0, 80)}`
+			: "No";
+		const mentions = extractMentions(msg.text, msg.mentionsEveryone);
+		const hasMention = mentions.length > 0;
+		const mentionVal = hasMention ? `Yes (${mentions.join(", ")})` : "No";
+		webhooks.dispatch("chat-logs", {
+			title: `Chat v2: ${action}`,
+			fields: [
+				{ name: "Sender", value: senderLabel, inline: true },
+				{ name: "Target", value: targetLabel, inline: true },
+				{ name: "IP", value: ip, inline: true },
+				{ name: "isReply", value: replyVal, inline: true },
+				{ name: "hasMention", value: mentionVal, inline: true },
+				{ name: "Time", value: discordTimestamp(now), inline: true },
+				{ name: "Message", value: formatMessageBody(msg), inline: false },
+			],
+			timestamp: now,
+		});
+	}
 
 	// ---- helpers ----
 
@@ -386,7 +463,7 @@ export function createChatV2(ctx) {
 		});
 		store.messages = kept;
 
-		writeAudit(store, { by: "system", action: "weekly-purge", detail: `${removed.length} messages removed` });
+		logModAudit(store, { by: "system", action: "weekly-purge", detail: `${removed.length} messages removed` });
 		audit("system", "chat-v2-weekly-purge", `${removed.length} messages removed`);
 		saveDb();
 		notifyChannel({ type: "purge" });
@@ -563,7 +640,7 @@ export function createChatV2(ctx) {
 			const topic = typeof body?.topic === "string" ? body.topic.trim().slice(0, 200) : "";
 			const ch = { id: newId(), name, topic, postMode, slowmodeSeconds: 0 };
 			store.channels.push(ch);
-			writeAudit(store, { by: me, action: "channel-created", target: ch.id, detail: name });
+			logModAudit(store, { by: me, action: "channel-created", target: ch.id, detail: name });
 			saveDb();
 			notifyChannel({ type: "channel-created", channel: ch });
 			return sendJson(res, 201, { channel: ch });
@@ -581,7 +658,7 @@ export function createChatV2(ctx) {
 				return sendJson(res, 400, { error: "slowmodeSeconds must be between 0 and 120." });
 			}
 			ch.slowmodeSeconds = Math.floor(seconds);
-			writeAudit(store, { by: me, action: "channel-slowmode", target: ch.id, detail: `${ch.slowmodeSeconds}s` });
+			logModAudit(store, { by: me, action: "channel-slowmode", target: ch.id, detail: `${ch.slowmodeSeconds}s` });
 			saveDb();
 			notifyChannel({ type: "channel-updated", channel: ch });
 			return sendJson(res, 200, { ok: true, channel: ch });
@@ -714,6 +791,13 @@ export function createChatV2(ctx) {
 				if (f) f.messageId = msg.id;
 			}
 			saveDb();
+			logChatActivity({
+				action: "Message Sent",
+				actor: me,
+				req,
+				msg,
+				targetLabel: `#${ch.name || ch.id}`,
+			});
 			const pub = msgShape(msg);
 			notifyChannel({ type: "message", message: pub });
 			attachEmbedsAsync(msg, filteredText, (m) => {
@@ -738,6 +822,16 @@ export function createChatV2(ctx) {
 			msg.editedAt = Date.now();
 			msg.filtered = filtered;
 			saveDb();
+			let targetLabel = "Unknown";
+			if (msg.channelId) {
+				const ch = store.channels.find((c) => c.id === msg.channelId);
+				targetLabel = `#${ch?.name || msg.channelId}`;
+			} else if (msg.dmId) {
+				const dm = store.dms[msg.dmId];
+				const other = dm?.members?.find((m) => m !== me) || msg.dmId;
+				targetLabel = `DM with @${other}`;
+			}
+			logChatActivity({ action: "Message Edited", actor: me, req, msg, targetLabel });
 			const pub = msgShape(msg);
 			if (msg.channelId) notifyChannel({ type: "edit", message: pub });
 			else if (msg.dmId) {
@@ -758,8 +852,33 @@ export function createChatV2(ctx) {
 			if (msg.deleted) return sendJson(res, 404, { error: "Message not found." });
 			if (msg.dmId && !canAccessMessage(store, msg, me)) return sendJson(res, 404, { error: "Message not found." });
 			if (msg.author !== me && !(msg.channelId && mod)) return sendJson(res, 403, { error: "Not allowed." });
+			const snapshot = { ...msg };
 			deleteMessageAndFiles(store, msg, me);
 			saveDb();
+			let targetLabel = "Unknown";
+			if (snapshot.channelId) {
+				const ch = store.channels.find((c) => c.id === snapshot.channelId);
+				targetLabel = `#${ch?.name || snapshot.channelId}`;
+			} else if (snapshot.dmId) {
+				const dm = store.dms[snapshot.dmId];
+				const other = dm?.members?.find((m) => m !== me) || snapshot.dmId;
+				targetLabel = `DM with @${other}`;
+			}
+			logChatActivity({ action: "Message Deleted", actor: me, req, msg: snapshot, targetLabel });
+			if (snapshot.author !== me && snapshot.channelId && mod) {
+				const now = Date.now();
+				webhooks?.dispatch("mod-logs", {
+					title: "Chat v2 Mod: Delete Message",
+					fields: [
+						{ name: "Moderator", value: me, inline: true },
+						{ name: "Author", value: snapshot.author, inline: true },
+						{ name: "Channel", value: targetLabel, inline: true },
+						{ name: "Time", value: discordTimestamp(now), inline: true },
+						{ name: "Content", value: formatMessageBody(snapshot), inline: false },
+					],
+					timestamp: now,
+				});
+			}
 			return sendJson(res, 200, { ok: true });
 		}
 
@@ -816,6 +935,21 @@ export function createChatV2(ctx) {
 			msg.pinned = true;
 			saveDb();
 			notifyChannel({ type: "pin", message: msgShape(msg) });
+			if (mod || msg.author !== me) {
+				const ch = store.channels.find((c) => c.id === msg.channelId);
+				const now = Date.now();
+				webhooks?.dispatch("mod-logs", {
+					title: "Chat v2 Mod: Pin Message",
+					fields: [
+						{ name: "Actor", value: me, inline: true },
+						{ name: "Author", value: msg.author, inline: true },
+						{ name: "Channel", value: `#${ch?.name || msg.channelId}`, inline: true },
+						{ name: "Time", value: discordTimestamp(now), inline: true },
+						{ name: "Message", value: formatMessageBody(msg), inline: false },
+					],
+					timestamp: now,
+				});
+			}
 			return sendJson(res, 200, { ok: true });
 		}
 
@@ -864,6 +998,20 @@ export function createChatV2(ctx) {
 			msg.pinned = false;
 			saveDb();
 			notifyChannel({ type: "pin", message: msgShape(msg) });
+			if (mod || msg.author !== me) {
+				const ch = store.channels.find((c) => c.id === msg.channelId);
+				const now = Date.now();
+				webhooks?.dispatch("mod-logs", {
+					title: "Chat v2 Mod: Unpin Message",
+					fields: [
+						{ name: "Actor", value: me, inline: true },
+						{ name: "Author", value: msg.author, inline: true },
+						{ name: "Channel", value: `#${ch?.name || msg.channelId}`, inline: true },
+						{ name: "Time", value: discordTimestamp(now), inline: true },
+					],
+					timestamp: now,
+				});
+			}
 			return sendJson(res, 200, { ok: true });
 		}
 
@@ -1135,6 +1283,13 @@ export function createChatV2(ctx) {
 				if (f) f.messageId = msg.id;
 			}
 			saveDb();
+			logChatActivity({
+				action: "DM Sent",
+				actor: me,
+				req,
+				msg,
+				targetLabel: `DM with @${other}`,
+			});
 			const pub = msgShape(msg);
 			notifyDm({ type: "message", message: pub }, me, other);
 			attachEmbedsAsync(msg, filteredText, (m) => {
@@ -1361,7 +1516,7 @@ export function createChatV2(ctx) {
 			}
 			store.automod = next;
 			setCustomFilterConfig({ phrases: next.customPhrases, regexes: next.customRegexes });
-			writeAudit(store, { by: me, action: "automod-updated", detail: `${next.customPhrases.length} phrases, ${next.customRegexes.length} regexes` });
+			logModAudit(store, { by: me, action: "automod-updated", detail: `${next.customPhrases.length} phrases, ${next.customRegexes.length} regexes` });
 			saveDb();
 			return sendJson(res, 200, { automod: store.automod });
 		}
@@ -1413,7 +1568,7 @@ export function createChatV2(ctx) {
 					return sendJson(res, 400, { error: "minutes must be a positive number (max 43200)." });
 				}
 				store.mutes[msg.author] = { until: Date.now() + rawMin * 60 * 1000 };
-				writeAudit(store, { by: me, action: "mute", target: msg.author, detail: `${rawMin} min via report ${report.id}` });
+				logModAudit(store, { by: me, action: "mute", target: msg.author, detail: `${rawMin} min via report ${report.id}` });
 			}
 			report.status = "resolved";
 			report.resolvedBy = me;
@@ -1422,7 +1577,7 @@ export function createChatV2(ctx) {
 			if (action === "delete" && msg && !msg.deleted) {
 				deleteMessageAndFiles(store, msg, me);
 			}
-			writeAudit(store, { by: me, action: `report-${action}`, target: report.messageId });
+			logModAudit(store, { by: me, action: `report-${action}`, target: report.messageId });
 			saveDb();
 			return sendJson(res, 200, { ok: true });
 		}
@@ -1439,7 +1594,7 @@ export function createChatV2(ctx) {
 				return sendJson(res, 400, { error: "minutes required (positive number, max 43200)." });
 			}
 			store.mutes[target] = { until: Date.now() + minutes * 60 * 1000 };
-			writeAudit(store, { by: me, action: "mute", target, detail: `${minutes} min` });
+			logModAudit(store, { by: me, action: "mute", target, detail: `${minutes} min` });
 			saveDb();
 			return sendJson(res, 200, { ok: true });
 		}
@@ -1447,7 +1602,7 @@ export function createChatV2(ctx) {
 			if (!mod) return sendJson(res, 403, { error: "Moderators only." });
 			const target = (safeDecode(muteMatch[1]) || "").toLowerCase();
 			delete store.mutes[target];
-			writeAudit(store, { by: me, action: "unmute", target });
+			logModAudit(store, { by: me, action: "unmute", target });
 			saveDb();
 			return sendJson(res, 200, { ok: true });
 		}
@@ -1469,7 +1624,7 @@ export function createChatV2(ctx) {
 				until = Date.now() + minutes * 60 * 1000;
 			}
 			store.bans[target] = { until };
-			writeAudit(store, { by: me, action: "ban", target, detail: until === null ? "permanent" : `${rawMin} min` });
+			logModAudit(store, { by: me, action: "ban", target, detail: until === null ? "permanent" : `${rawMin} min` });
 			saveDb();
 			disconnectUser(target);
 			return sendJson(res, 200, { ok: true });
@@ -1478,7 +1633,7 @@ export function createChatV2(ctx) {
 			if (!admin) return sendJson(res, 403, { error: "Admins only." });
 			const target = (safeDecode(banMatch[1]) || "").toLowerCase();
 			delete store.bans[target];
-			writeAudit(store, { by: me, action: "unban", target });
+			logModAudit(store, { by: me, action: "unban", target });
 			saveDb();
 			return sendJson(res, 200, { ok: true });
 		}
@@ -1492,7 +1647,7 @@ export function createChatV2(ctx) {
 			if (isAdminAccount(target)) return sendJson(res, 403, { error: "Cannot kick an administrator." });
 			const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 200) : "";
 			disconnectUser(target);
-			writeAudit(store, { by: me, action: "kick", target, detail: reason || undefined });
+			logModAudit(store, { by: me, action: "kick", target, detail: reason || undefined });
 			saveDb();
 			return sendJson(res, 200, { ok: true });
 		}
@@ -1511,7 +1666,7 @@ export function createChatV2(ctx) {
 				deleteMessageAndFiles(store, m, me);
 			}
 			const removed = toDelete.length;
-			writeAudit(store, { by: me, action: "purge-user", target, detail: `${removed} message(s)${channelId ? ` in #${channelId}` : ""}` });
+			logModAudit(store, { by: me, action: "purge-user", target, detail: `${removed} message(s)${channelId ? ` in #${channelId}` : ""}` });
 			saveDb();
 			return sendJson(res, 200, { ok: true, removed });
 		}
@@ -1556,7 +1711,7 @@ export function createChatV2(ctx) {
 			if (scope === "all") {
 				store.reports = [];
 			}
-			writeAudit(store, { by: me, action: "manual-purge", detail: `${scope}${channelId ? "#" + channelId : ""} (${removedCount} messages)` });
+			logModAudit(store, { by: me, action: "manual-purge", detail: `${scope}${channelId ? "#" + channelId : ""} (${removedCount} messages)` });
 			audit(me, "chat-v2-manual-purge", `${scope} (${removedCount})`);
 			saveDb();
 			notifyChannel({ type: "purge" });
@@ -1593,7 +1748,7 @@ export function createChatV2(ctx) {
 			const type = body?.type === "sticker" ? "sticker" : "emoji";
 			const emoji = { id: newId(), name, url: urlStr, type, createdBy: me, createdAt: Date.now() };
 			store.customEmojis.push(emoji);
-			writeAudit(store, { by: me, action: "emoji-created", target: emoji.id, detail: `${type}:${name}` });
+			logModAudit(store, { by: me, action: "emoji-created", target: emoji.id, detail: `${type}:${name}` });
 			saveDb();
 			notifyChannel({ type: "emojis-updated", emojis: store.customEmojis });
 			return sendJson(res, 201, { emoji });
@@ -1605,7 +1760,7 @@ export function createChatV2(ctx) {
 			const idx = (store.customEmojis || []).findIndex((e) => e.id === id);
 			if (idx === -1) return sendJson(res, 404, { error: "Emoji not found." });
 			const [removed] = store.customEmojis.splice(idx, 1);
-			writeAudit(store, { by: me, action: "emoji-deleted", target: id, detail: removed.name });
+			logModAudit(store, { by: me, action: "emoji-deleted", target: id, detail: removed.name });
 			saveDb();
 			notifyChannel({ type: "emojis-updated", emojis: store.customEmojis });
 			return sendJson(res, 200, { ok: true });
@@ -1707,7 +1862,7 @@ export function createChatV2(ctx) {
 				createdAt: Date.now(),
 			};
 			store.roles.push(role);
-			writeAudit(store, { by: me, action: "role-created", target: role.id, detail: name });
+			logModAudit(store, { by: me, action: "role-created", target: role.id, detail: name });
 			saveDb();
 			notifyChannel({ type: "roles-updated", roles: store.roles });
 			return sendJson(res, 201, { role });
@@ -1742,7 +1897,7 @@ export function createChatV2(ctx) {
 					manage: p.manage !== undefined ? !!p.manage : role.permissions.manage,
 				};
 			}
-			writeAudit(store, { by: me, action: "role-updated", target: role.id, detail: role.name });
+			logModAudit(store, { by: me, action: "role-updated", target: role.id, detail: role.name });
 			saveDb();
 			notifyChannel({ type: "roles-updated", roles: store.roles });
 			return sendJson(res, 200, { role });
@@ -1767,7 +1922,7 @@ export function createChatV2(ctx) {
 					}
 				}
 			}
-			writeAudit(store, { by: me, action: "role-deleted", target: id, detail: removed.name });
+			logModAudit(store, { by: me, action: "role-deleted", target: id, detail: removed.name });
 			saveDb();
 			notifyChannel({ type: "roles-updated", roles: store.roles });
 			return sendJson(res, 200, { ok: true });
@@ -1782,7 +1937,7 @@ export function createChatV2(ctx) {
 				? [...new Set(body.roleIds.filter((rid) => typeof rid === "string" && (store.roles || []).some((r) => r.id === rid)))]
 				: [];
 			user.chatV2Roles = roleIds;
-			writeAudit(store, { by: me, action: "user-roles-updated", target, detail: roleIds.join(",") });
+			logModAudit(store, { by: me, action: "user-roles-updated", target, detail: roleIds.join(",") });
 			saveDb();
 			const updated = userShape(target);
 			notifyChannel({ type: "member-updated", user: updated });
@@ -1803,7 +1958,7 @@ export function createChatV2(ctx) {
 			if (!user) return sendJson(res, 404, { error: "User not found." });
 			user.chatV2Roles ??= [];
 			if (!user.chatV2Roles.includes(role.id)) user.chatV2Roles.push(role.id);
-			writeAudit(store, { by: me, action: "role-member-added", target, detail: role.id });
+			logModAudit(store, { by: me, action: "role-member-added", target, detail: role.id });
 			saveDb();
 			const updated = userShape(target);
 			notifyChannel({ type: "member-updated", user: updated });
@@ -1822,7 +1977,7 @@ export function createChatV2(ctx) {
 			const user = db().users?.[target];
 			if (!user) return sendJson(res, 404, { error: "User not found." });
 			user.chatV2Roles = (user.chatV2Roles || []).filter((rid) => rid !== role.id);
-			writeAudit(store, { by: me, action: "role-member-removed", target, detail: role.id });
+			logModAudit(store, { by: me, action: "role-member-removed", target, detail: role.id });
 			saveDb();
 			const updated = userShape(target);
 			notifyChannel({ type: "member-updated", user: updated });
@@ -1834,7 +1989,7 @@ export function createChatV2(ctx) {
 			const ch = store.channels.find((c) => c.id === chPermsMatch[1]);
 			if (!ch) return sendJson(res, 404, { error: "Channel not found." });
 			ch.permissions = body?.permissions && typeof body.permissions === "object" ? body.permissions : {};
-			writeAudit(store, { by: me, action: "channel-permissions-updated", target: ch.id });
+			logModAudit(store, { by: me, action: "channel-permissions-updated", target: ch.id });
 			saveDb();
 			notifyChannel({ type: "channel-updated", channel: ch });
 			return sendJson(res, 200, { channel: ch });

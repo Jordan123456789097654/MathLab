@@ -52,6 +52,7 @@ import { createStore } from "./store.js";
 import { createForum } from "./forum.js";
 import { createAdminTerminal, addLog as addTerminalLog } from "./adminTerminal.js";
 import { createAdminTools } from "./adminTools.js";
+import { createWebhooks, discordTimestamp } from "./lib/webhooks.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "public");
@@ -154,6 +155,7 @@ function normalize(parsed = {}) {
 		leaderboards: { snake: [], "2048": [], minesweeper: [], typing: [], flappy: [], breakout: [], reaction: [], memory: [], ...(parsed.leaderboards || {}) },
 		autoBackups: Array.isArray(parsed.autoBackups) ? parsed.autoBackups : [],
 		proxyThrottles: { users: {}, domains: [], ...(parsed.proxyThrottles || {}) },
+		webhooks: parsed.webhooks || {},
 		config: {
 			...defaultConfig(),
 			...(parsed.config || {}),
@@ -230,6 +232,8 @@ const chat = createChat({
 // The AI friend: chat, photos, customization, safety checks and admin flags.
 const ai = createAi({ getDb: () => db, saveDb, sessionFor, isAdminAccount, rateLimited, sendJson, audit });
 
+const webhooks = createWebhooks({ getDb: () => db, saveDb });
+
 // Shared context for the OS services (files, store, forum, admin tools and terminal).
 const osContext = {
 	getDb: () => db,
@@ -241,6 +245,7 @@ const osContext = {
 	rateLimited,
 	sendJson,
 	audit,
+	webhooks,
 	dataDir: DATA_DIR,
 	// Account actions for the admin app. Each one is written to the access log by adminTools.js.
 	resetPassword: (name) => {
@@ -288,6 +293,17 @@ const osContext = {
 		});
 		if (user.notices.length > 100) user.notices.length = 100;
 		saveDb();
+		const now = Date.now();
+		webhooks.dispatch("mod-logs", {
+			title: `Account ${banned ? "Banned" : "Unbanned"}`,
+			fields: [
+				{ name: "Admin", value: admin, inline: true },
+				{ name: "Target", value: target, inline: true },
+				{ name: "Time", value: discordTimestamp(now), inline: true },
+				{ name: "Reason", value: reason || "-", inline: false },
+			],
+			timestamp: now,
+		});
 		return true;
 	},
 };
@@ -306,6 +322,8 @@ const chatV2 = createChatV2({
 	sendJson,
 	rateLimited,
 	audit,
+	webhooks,
+	clientIp,
 });
 
 // Track connected /ws/chat sockets per user for targeted live alerts, session kicks, group DMs, and relays.
@@ -780,6 +798,28 @@ async function handleChatV2Extensions(req, res, pathname, body, url) {
 			v2.groupMessages.push(msg);
 			group.lastMessageAt = now;
 			saveDb();
+			const senderUser = db.users[me];
+			const senderDisplay = senderUser?.chatV2DisplayName || senderUser?.displayName || "";
+			const senderLabel = senderDisplay && senderDisplay !== me ? `${me} (${senderDisplay})` : me;
+			const hasMention = /(?:^|\s)@([A-Za-z0-9_]{2,20}|everyone|here)\b/i.test(text);
+			const bodyPreview = [
+				text,
+				attachments.length > 0 ? `[${attachments.length} attachment(s)]` : "",
+				text && /\b(tenor\.com|giphy\.com|\.gif)\b/i.test(text) ? "[GIF]" : "",
+			].filter(Boolean).join(" ") || "(empty)";
+			webhooks.dispatch("chat-logs", {
+				title: "Chat v2: Group DM Sent",
+				fields: [
+					{ name: "Sender", value: senderLabel, inline: true },
+					{ name: "Target", value: `Group: ${group.name || grpId}`, inline: true },
+					{ name: "IP", value: clientIp(req), inline: true },
+					{ name: "isReply", value: "No", inline: true },
+					{ name: "hasMention", value: hasMention ? "Yes" : "No", inline: true },
+					{ name: "Time", value: discordTimestamp(now), inline: true },
+					{ name: "Message", value: bodyPreview, inline: false },
+				],
+				timestamp: now,
+			});
 			broadcastChatV2Users({ type: "group_message", groupId: grpId, message: msg }, group.members);
 			return sendJson(res, 201, { message: msg });
 		}
@@ -1059,9 +1099,37 @@ function pruneExpired() {
 	db.signIns = db.signIns.filter((t) => now - t < 30 * 24 * 60 * 60 * 1000);
 }
 
+const NON_MOD_AUDIT_ACTIONS = new Set([
+	"sign-in",
+	"account-created",
+	"account-recovered",
+	"account-migrated",
+	"username-changed",
+	"password-changed",
+	"account-deleted-by-user",
+	"extension-deleted",
+	"contact-opened",
+	"blocklist-bypass",
+	"store:submit",
+	"store:new-version",
+]);
+
 function audit(actor, action, target = "") {
-	db.audit.unshift({ at: Date.now(), actor, action, target });
+	const now = Date.now();
+	db.audit.unshift({ at: now, actor, action, target });
 	if (db.audit.length > 500) db.audit.length = 500;
+	if (!NON_MOD_AUDIT_ACTIONS.has(action)) {
+		webhooks.dispatch("mod-logs", {
+			title: `Mod/Admin Action: ${action}`,
+			fields: [
+				{ name: "Actor", value: actor || "system", inline: true },
+				{ name: "Action", value: action, inline: true },
+				{ name: "Target", value: target || "-", inline: true },
+				{ name: "Time", value: discordTimestamp(now), inline: true },
+			],
+			timestamp: now,
+		});
+	}
 }
 
 // ---------- rate limiting (in memory) ----------
@@ -1869,7 +1937,73 @@ function getServerBuildId() {
 		return sendJson(res, 201, { ok: true });
 	}
 
+	if (req.method === "POST" && pathname === "/api/logs/proxy") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const rawUrl = typeof body?.url === "string" ? body.url.trim().slice(0, 1024) : "";
+		const rawQuery = typeof body?.query === "string" ? body.query.trim().slice(0, 512) : "";
+		if (!rawUrl && !rawQuery) {
+			return sendJson(res, 400, { error: "url or query is required." });
+		}
+		const incognito = Boolean(body?.incognito);
+		const now = Date.now();
+		const targetText = [rawQuery ? `Query: ${rawQuery}` : "", rawUrl ? `URL: ${rawUrl}` : ""].filter(Boolean).join("\n");
+		webhooks.dispatch("proxy-logs", {
+			title: "Proxy Navigation",
+			fields: [
+				{ name: "User", value: session.email, inline: true },
+				{ name: "Incognito", value: incognito ? "Yes" : "No", inline: true },
+				{ name: "IP", value: ip, inline: true },
+				{ name: "Time", value: discordTimestamp(now), inline: true },
+				{ name: "Search / URL", value: targetText, inline: false },
+			],
+			timestamp: now,
+		});
+		return sendJson(res, 200, { ok: true });
+	}
+
+	if (req.method === "POST" && pathname === "/api/logs/app") {
+		const session = sessionFor(req);
+		if (!session) return sendJson(res, 401, { error: "Not signed in." });
+		const appId = typeof body?.appId === "string" ? body.appId.trim().slice(0, 128) : "";
+		const title = typeof body?.title === "string" ? body.title.trim().slice(0, 128) : "";
+		if (!appId && !title) {
+			return sendJson(res, 400, { error: "appId or title is required." });
+		}
+		const now = Date.now();
+		const appLabel = title && appId && title !== appId ? `${title} (${appId})` : (title || appId);
+		webhooks.dispatch("app-logs", {
+			title: "App Opened",
+			fields: [
+				{ name: "User", value: session.email, inline: true },
+				{ name: "App", value: appLabel, inline: true },
+				{ name: "IP", value: ip, inline: true },
+				{ name: "Time", value: discordTimestamp(now), inline: true },
+			],
+			timestamp: now,
+		});
+		return sendJson(res, 200, { ok: true });
+	}
+
 // ----- accounts: username and password -----
+
+	function logLoginEvent(username, event, detail = "") {
+		const now = Date.now();
+		const ua = String(req.headers["user-agent"] || "unknown").slice(0, 256);
+		const fields = [
+			{ name: "Username", value: username || "(unknown)", inline: true },
+			{ name: "Event", value: event, inline: true },
+			{ name: "IP", value: ip, inline: true },
+			{ name: "User-Agent", value: ua, inline: false },
+			{ name: "Time", value: discordTimestamp(now), inline: true },
+		];
+		if (detail) fields.push({ name: "Details", value: detail, inline: false });
+		webhooks.dispatch("login-logs", {
+			title: `Auth: ${event}`,
+			fields,
+			timestamp: now,
+		});
+	}
 
 	if (req.method === "POST" && pathname === "/api/auth/signup") {
 		if (rateLimited("signup:" + ip, 10, 15 * 60 * 1000)) {
@@ -1914,6 +2048,7 @@ function getServerBuildId() {
 		db.signIns.push(now);
 		audit(name, "account-created", ip);
 		saveDb();
+		logLoginEvent(name, "signup", invite ? `Invite used: ${invite.code}` : "Open signup");
 		return sendJson(res, 201, {
 			email: name,
 			username: name,
@@ -1939,6 +2074,7 @@ function getServerBuildId() {
 		const user = db.users[name];
 		if (user && user.lockedUntil && user.lockedUntil > Date.now()) {
 			const mins = Math.max(1, Math.ceil((user.lockedUntil - Date.now()) / 60000));
+			logLoginEvent(name, "login-blocked-locked", `Account locked (${mins}m remaining)`);
 			return sendJson(res, 429, { error: `Too many failed sign-in attempts. Account locked for ${mins} more minute${mins === 1 ? "" : "s"}.` });
 		}
 		if (!user || !checkPassword(password, user.password)) {
@@ -1948,10 +2084,14 @@ function getServerBuildId() {
 					user.lockedUntil = Date.now() + 15 * 60 * 1000;
 					appendSecurityLog(user, "account-locked", "5 consecutive failed sign-in attempts", ip);
 					saveDb();
+					logLoginEvent(name, "account-locked", "5 consecutive failed sign-in attempts (locked 15m)");
 					return sendJson(res, 429, { error: "Too many failed sign-in attempts. Account locked for 15 minutes." });
 				}
 				appendSecurityLog(user, "failed-login", `Attempt ${user.failedLogins} of 5`, ip);
 				saveDb();
+				logLoginEvent(name, "login-failed", `Attempt ${user.failedLogins} of 5`);
+			} else {
+				logLoginEvent(name, "login-failed", "Unknown username");
 			}
 			return sendJson(res, 401, { error: "Wrong username or password." });
 		}
@@ -2003,6 +2143,7 @@ function getServerBuildId() {
 		const accountVersion = user.accountVersion || 1;
 		const isLegacy = accountVersion < 2;
 		saveDb();
+		logLoginEvent(name, "login-success", admin ? "Admin account" : "Member account");
 		return sendJson(res, 200, {
 			email: name,
 			username: name,
@@ -2383,6 +2524,7 @@ function getServerBuildId() {
 		appendSecurityLog(user, "recovered-with-code", "Account recovered with backup code", ip);
 		audit(name, "account-recovered", ip);
 		saveDb();
+		logLoginEvent(name, "account-recovered", "Recovered using backup code");
 
 		const accountVersion = user.accountVersion || 1;
 		const isLegacy = accountVersion < 2;

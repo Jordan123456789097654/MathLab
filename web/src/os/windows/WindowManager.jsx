@@ -224,6 +224,12 @@ export function WindowManagerProvider({ children }) {
 			};
 			return normalizeZ([...ws, win]);
 		});
+		fetch("/api/logs/app", {
+			method: "POST",
+			credentials: "include",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ appId, title: app.title }),
+		}).catch(() => {});
 		return id;
 	}, [activeDeskId]);
 

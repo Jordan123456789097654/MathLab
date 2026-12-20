@@ -55,6 +55,12 @@ const HELP_TEXT = [
 	"  store feature <appId> on|off show or hide an app in the store's featured row",
 	"  store remove <appId> <reason> take an app out of the store",
 	"  config                       site settings that are safe to show (no secrets)",
+	"  webhook list                 show configured Discord webhook channels",
+	"  webhook set <channel> <url>  set webhook URL (login-logs, chat-logs, mod-logs, proxy-logs, app-logs)",
+	"  webhook test <channel>       send a test message to a webhook channel",
+	"  webhook enable <channel>     enable a webhook channel",
+	"  webhook disable <channel>    disable a webhook channel",
+	"  webhook clear <channel>      remove a webhook channel URL",
 	"  run ping        — connectivity probe",
 ].join("\n");
 

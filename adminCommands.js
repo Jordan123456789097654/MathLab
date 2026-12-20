@@ -9,6 +9,7 @@
 import crypto from "node:crypto";
 import * as railway from "./railway.js";
 import { keyStatus } from "./ai.js";
+import { maskWebhookUrl } from "./lib/webhooks.js";
 
 const MAX_OUTPUT = 8000;
 const NAME_RE = /^[A-Za-z0-9_]{3,20}$/;
@@ -60,13 +61,18 @@ export const COMMAND_HELP = [
 	"config                       site settings that are safe to show (no secrets)",
 	"ai flags                     AI safety flags this week, open ones, and counts by category",
 	"ai keys                      Groq keys: which are cooling down and when they reset (keys are masked)",
+	"webhook list                 show Discord webhook channels, status, and masked URLs",
+	"webhook set <ch> <url>       set a Discord webhook URL for a channel and enable it",
+	"webhook test <ch>            send a test Discord embed and report HTTP status",
+	"webhook enable|disable <ch>  enable or disable a webhook channel",
+	"webhook clear <ch>           clear a webhook URL and disable it",
 ];
 
 export const COMMAND_NAMES = [
 	"version", "env", "stats", "online", "users", "user", "sessions", "storage", "audit", "accesslog",
 	"crashes", "killlist", "kill", "unkill", "maintenance", "announce", "mute", "unmute", "suspend",
 	"unsuspend", "signout", "mod", "unmod", "chatpurge", "help",
-	"railway", "resetpw", "signins", "feedback", "contacts", "reports", "store", "config", "ai",
+	"railway", "resetpw", "signins", "feedback", "contacts", "reports", "store", "config", "ai", "webhook",
 ];
 
 function clip(text) {
@@ -85,7 +91,7 @@ function when(ts) {
 }
 
 export function createAdminCommands(ctx) {
-	const { getDb, saveDb, isAdminAccount, audit, purgeChat, resetPassword } = ctx;
+	const { getDb, saveDb, isAdminAccount, audit, purgeChat, resetPassword, webhooks } = ctx;
 	const VERSION = '0.1 "Chalkboard"';
 	let currentActor = "";
 	let queue = Promise.resolve();
@@ -500,6 +506,51 @@ export function createAdminCommands(ctx) {
 			const removed = purgeChat(currentActor);
 			return `Chat purged: ${removed} message(s) removed. Pinned messages were kept.`;
 		},
+
+			webhook: async (arg) => {
+				if (!webhooks) throw new Error("Webhooks subsystem is not configured.");
+				const parts = String(arg || "").trim().split(/\s+/).filter(Boolean);
+				const sub = (parts[0] || "").toLowerCase();
+				if (!sub || sub === "list") {
+					const cfg = webhooks.getConfig();
+					const lines = webhooks.channels.map((ch) => {
+						const c = cfg[ch] || { url: "", enabled: false };
+						const status = c.enabled ? "ON " : "off";
+						return `${ch.padEnd(12)} ${status}  ${maskWebhookUrl(c.url)}`;
+					});
+					return lines.join("\n");
+				}
+				if (sub === "set") {
+					const ch = parts[1] || "";
+					const url = parts.slice(2).join(" ");
+					if (!ch || !url) throw new Error("Usage: webhook set <channel> <url>");
+					const res = webhooks.setWebhook(ch, url);
+					return `Webhook ${ch} set and enabled (${maskWebhookUrl(res.url)}).`;
+				}
+				if (sub === "test") {
+					const ch = parts[1] || "";
+					if (!ch) throw new Error("Usage: webhook test <channel>");
+					const result = await webhooks.testChannel(ch);
+					if (!result.ok) {
+						return `Webhook test for ${ch} returned HTTP ${result.status}.`;
+					}
+					return `Webhook test for ${ch} succeeded (HTTP ${result.status}).`;
+				}
+				if (sub === "enable" || sub === "disable") {
+					const ch = parts[1] || "";
+					if (!ch) throw new Error(`Usage: webhook ${sub} <channel>`);
+					const enabled = sub === "enable";
+					webhooks.enableWebhook(ch, enabled);
+					return `Webhook ${ch} ${enabled ? "enabled" : "disabled"}.`;
+				}
+				if (sub === "clear") {
+					const ch = parts[1] || "";
+					if (!ch) throw new Error("Usage: webhook clear <channel>");
+					webhooks.clearWebhook(ch);
+					return `Webhook ${ch} cleared and disabled.`;
+				}
+				throw new Error("Usage: webhook list | set <ch> <url> | test <ch> | enable <ch> | disable <ch> | clear <ch>");
+			},
 	};
 
 	return {

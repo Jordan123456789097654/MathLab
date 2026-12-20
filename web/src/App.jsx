@@ -1309,6 +1309,17 @@ export default function App() {
 			setTimeout(() => setStatus((cur) => (cur.startsWith("Blocked ad/tracker URL:") ? "" : cur)), 4000);
 			return;
 		}
+		const targetTab = tabs.tabs.find((t) => t.id === id);
+		const isIncognito = Boolean(
+			targetTab?.incognito ||
+			new URLSearchParams(window.location.search).get("incognito") === "1"
+		);
+		fetch("/api/logs/proxy", {
+			method: "POST",
+			credentials: "include",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ url: targetUrl, query: value, incognito: isIncognito }),
+		}).catch(() => {});
 		dispatch({ type: "navigate", id, url: targetUrl });
 	}
 
