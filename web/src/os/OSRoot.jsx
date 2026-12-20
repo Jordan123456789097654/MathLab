@@ -261,7 +261,9 @@ function applyAllShellPrefs() {
 	root.style.setProperty("--os-wallpaper-dim", (dimPct / 100).toFixed(2));
 
 	const shelfHMap = { compact: "44px", default: "56px", large: "68px" };
-	root.style.setProperty("--os-shelf-h", shelfHMap[shell.shelfSize] || "56px");
+	const shelfH = shelfHMap[shell.shelfSize] || "56px";
+	root.style.setProperty("--os-shelf-h", shelfH);
+	root.style.setProperty("--os-shelf-reserve", shell.autoHide ? "0px" : shelfH);
 
 	const fontFamilyMap = {
 		default: '"Google Sans", "Segoe UI", system-ui, sans-serif',
