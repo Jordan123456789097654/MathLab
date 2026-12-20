@@ -4084,7 +4084,12 @@ function getServerBuildId() {
 
 	// ----- Developer Theme Template ZIP Downloads & Parser (beta-gated) -----
 	if (req.method === "POST" && pathname === "/api/developers/parse-zip") {
-		const rawB64 = typeof body?.dataBase64 === "string" ? body.dataBase64.trim() : "";
+		const rawVal = typeof body?.dataBase64 === "string"
+			? body.dataBase64
+			: typeof body?.zipBase64 === "string"
+				? body.zipBase64
+				: "";
+		const rawB64 = rawVal.trim();
 		if (!rawB64) {
 			return sendJson(res, 400, { error: "dataBase64 is required." });
 		}
