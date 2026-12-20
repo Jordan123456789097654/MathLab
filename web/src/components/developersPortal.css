@@ -1,7 +1,11 @@
 /* MathLabOS Developer Hub (/developers) */
 
 .devp-root {
-	min-height: 100vh;
+	position: fixed;
+	inset: 0;
+	overflow-y: auto;
+	overflow-x: hidden;
+	-webkit-overflow-scrolling: touch;
 	background: radial-gradient(circle at 15% 0%, #101b33 0%, #090d16 45%, #06080f 100%);
 	color: #e8eaed;
 	font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -844,6 +848,218 @@
 	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 	font-size: 12px;
 	color: #e2e8f0;
+}
+
+/* Advanced Studio Controls, Custom Icons Maker & Zip Uploader */
+.devp-toggle-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 8px 11px;
+	border-radius: 9px;
+	background: rgba(9, 13, 22, 0.85);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	cursor: pointer;
+	font-size: 13px;
+	color: #f1f5f9;
+}
+
+.devp-toggle-row input[type="checkbox"] {
+	width: 16px;
+	height: 16px;
+	accent-color: #8ab4f8;
+	cursor: pointer;
+}
+
+.devp-wp-upload-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding: 10px;
+	border-radius: 10px;
+	background: rgba(255, 255, 255, 0.03);
+	border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.devp-wp-thumb {
+	width: 56px;
+	height: 36px;
+	border-radius: 7px;
+	object-fit: cover;
+	border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.devp-icon-maker {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.devp-icon-app-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+	gap: 6px;
+}
+
+.devp-icon-app-btn {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 8px;
+	border-radius: 8px;
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	background: rgba(9, 13, 22, 0.72);
+	color: #cbd5e1;
+	font-size: 11.5px;
+	font-weight: 600;
+	cursor: pointer;
+	font-family: inherit;
+	transition: border-color 0.15s ease, background 0.15s ease;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.devp-icon-app-btn:hover {
+	background: rgba(255, 255, 255, 0.08);
+	color: #f8fafc;
+}
+
+.devp-icon-app-btn.active {
+	border-color: #8ab4f8;
+	background: rgba(138, 180, 248, 0.16);
+	color: #8ab4f8;
+}
+
+.devp-icon-app-btn.has-custom {
+	border-color: rgba(52, 211, 153, 0.45);
+}
+
+.devp-icon-dropzone {
+	border: 1.5px dashed rgba(138, 180, 248, 0.4);
+	border-radius: 12px;
+	padding: 14px;
+	text-align: center;
+	background: rgba(138, 180, 248, 0.04);
+	cursor: pointer;
+	transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.devp-icon-dropzone.drag-over {
+	border-color: #8ab4f8;
+	background: rgba(138, 180, 248, 0.14);
+}
+
+.devp-icon-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.devp-icon-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding: 5px 8px;
+	border-radius: 10px;
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	font-size: 12px;
+	color: #e2e8f0;
+}
+
+.devp-icon-chip-img {
+	width: 24px;
+	height: 24px;
+	border-radius: 6px;
+	object-fit: cover;
+	background: rgba(0, 0, 0, 0.3);
+}
+
+.devp-icon-chip-remove {
+	border: none;
+	background: rgba(239, 68, 68, 0.2);
+	color: #fca5a5;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	font-size: 12px;
+	line-height: 1;
+	cursor: pointer;
+	padding: 0;
+}
+
+.devp-icon-chip-remove:hover {
+	background: rgba(239, 68, 68, 0.4);
+	color: #fff;
+}
+
+.devp-mini-icon-img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	border-radius: inherit;
+	display: block;
+}
+
+.devp-mini-shelf-img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	border-radius: inherit;
+	display: block;
+}
+
+.devp-mini-shelf--bar {
+	margin: 0;
+	border-radius: 0 !important;
+	border-left: none !important;
+	border-right: none !important;
+	border-bottom: none !important;
+}
+
+.devp-mini-shelf--floating {
+	margin: 0 10px 10px;
+}
+
+.devp-mini-shelf--pill {
+	margin: 0 auto 10px;
+	width: fit-content;
+	min-width: 68%;
+	gap: 16px;
+	border-radius: 999px !important;
+}
+
+.devp-zip-box {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	padding: 12px 14px;
+	border-radius: 12px;
+	background: rgba(56, 189, 248, 0.07);
+	border: 1px solid rgba(56, 189, 248, 0.25);
+	margin-bottom: 14px;
+}
+
+.devp-zip-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	padding: 8px 12px;
+	border-radius: 10px;
+	background: rgba(16, 185, 129, 0.12);
+	border: 1px solid rgba(52, 211, 153, 0.35);
+	color: #a7f3d0;
+	font-size: 12.5px;
+	font-weight: 600;
+	margin-bottom: 14px;
 }
 
 @media (max-width: 980px) {

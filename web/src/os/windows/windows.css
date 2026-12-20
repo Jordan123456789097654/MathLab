@@ -125,6 +125,116 @@
 	color: var(--os-accent, #8ab4f8);
 }
 
+/* ── Titlebar style: macOS traffic lights ─────────────────────────────────── */
+[data-titlebar-style="macos"] .os-window-titlebar {
+	padding: 0 10px;
+}
+
+[data-titlebar-style="macos"] .os-window-controls {
+	order: -1;
+	gap: 7px;
+	margin-right: 10px;
+}
+
+[data-titlebar-style="macos"] .os-window-btn--close {
+	order: 1;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: #ff5f57;
+	color: rgba(0, 0, 0, 0.6);
+}
+
+[data-titlebar-style="macos"] .os-window-btn--min {
+	order: 2;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: #febc2e;
+	color: rgba(0, 0, 0, 0.6);
+}
+
+[data-titlebar-style="macos"] .os-window-max-wrap {
+	order: 3;
+	display: inline-flex;
+	align-items: center;
+}
+
+[data-titlebar-style="macos"] .os-window-btn--max {
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: #28c840;
+	color: rgba(0, 0, 0, 0.6);
+}
+
+[data-titlebar-style="macos"] .os-window-opacity-wrap,
+[data-titlebar-style="macos"] .os-window-btn--pin {
+	order: 4;
+}
+
+[data-titlebar-style="macos"] .os-window-btn--close svg,
+[data-titlebar-style="macos"] .os-window-btn--min svg,
+[data-titlebar-style="macos"] .os-window-btn--max svg {
+	width: 7px;
+	height: 7px;
+	opacity: 0;
+	transition: opacity 0.12s;
+}
+
+[data-titlebar-style="macos"] .os-window-controls:hover .os-window-btn--close svg,
+[data-titlebar-style="macos"] .os-window-controls:hover .os-window-btn--min svg,
+[data-titlebar-style="macos"] .os-window-controls:hover .os-window-btn--max svg {
+	opacity: 1;
+}
+
+[data-titlebar-style="macos"] .os-window-btn--close:hover {
+	background: #ff5f57;
+	color: rgba(0, 0, 0, 0.78);
+}
+
+[data-titlebar-style="macos"] .os-window-btn--min:hover {
+	background: #febc2e;
+	color: rgba(0, 0, 0, 0.78);
+}
+
+[data-titlebar-style="macos"] .os-window-btn--max:hover {
+	background: #28c840;
+	color: rgba(0, 0, 0, 0.78);
+}
+
+[data-titlebar-style="macos"] .os-window-opacity-pop {
+	left: 0;
+	right: auto;
+}
+
+/* ── Titlebar style: Retro ────────────────────────────────────────────────── */
+[data-titlebar-style="retro"] .os-window-controls {
+	gap: 4px;
+}
+
+[data-titlebar-style="retro"] .os-window-btn {
+	width: 22px;
+	height: 22px;
+	border-radius: 2px;
+	background: var(--os-surface2, #2b2d30);
+	border: 1px solid var(--os-border);
+	border-right-width: 2px;
+	border-bottom-width: 2px;
+}
+
+[data-titlebar-style="retro"] .os-window-btn:active {
+	border-width: 1px;
+	border-top-width: 2px;
+	border-left-width: 2px;
+	transform: translate(1px, 1px);
+}
+
+[data-titlebar-style="retro"] .os-window-btn--close:hover {
+	background: #c5221f;
+	color: #fff;
+}
+
 .os-window--pinned {
 	border-color: var(--os-accent, #8ab4f8);
 }

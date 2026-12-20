@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useReducer, useRef, 
 import { Icon } from "../icons/OsIcon.jsx";
 import { appById } from "../apps/registry.js";
 import { playNotificationSound } from "../sounds.js";
+import { playThemeSound } from "../themeSounds.js";
 import "./notifications.css";
 
 const SHELL_KEY = "mathlabos-shell-v1";
@@ -202,9 +203,18 @@ export function NotificationsProvider({ children }) {
 		};
 		dispatch({ type: "add", item });
 
+		const shell = readShell();
 		const prefs = getNotifPrefs();
-		if (!prefs.dnd) {
-			playNotificationSound(item.appId === "chat" ? "dm" : "notif");
+		if (!prefs.dnd && shell.soundOn !== false && shell.notifySound !== false) {
+			const hasCustomNotifySound = Boolean(
+				shell.customTheme?.soundUrls?.notify ||
+				(shell.customTheme?.soundPack && shell.customTheme.soundPack !== "default")
+			);
+			if (hasCustomNotifySound) {
+				playThemeSound("notify");
+			} else {
+				playNotificationSound(item.appId === "chat" ? "dm" : "notif");
+			}
 		}
 		if (!prefs.dnd && prefs.toasts) {
 			setToasts(prev => {

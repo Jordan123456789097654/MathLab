@@ -1,18 +1,29 @@
 // Boot splash screen shown for 5 seconds on every load, then fades out.
 // Skipped immediately in low perf mode, when prefers-reduced-motion is set, or on click/keydown.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePerfMode } from "../perf.js";
 import "./boot.css";
 
 const BOOT_MS = 5000;
 const FADE_AT_MS = 4600;
 
+function readCustomTheme() {
+	try {
+		const raw = localStorage.getItem("mathlabos-shell-v1");
+		const parsed = raw ? JSON.parse(raw) : null;
+		return parsed?.customTheme || null;
+	} catch {
+		return null;
+	}
+}
+
 export default function Boot({ onDone }) {
 	const [perfMode] = usePerfMode();
 	const calledRef = useRef(false);
 	const timersRef = useRef({ fade: null, done: null });
 	const [leaving, setLeaving] = useState(false);
+	const customTheme = useMemo(() => readCustomTheme(), []);
 
 	const finishNow = useCallback(() => {
 		if (calledRef.current) return;
@@ -51,23 +62,32 @@ export default function Boot({ onDone }) {
 	const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 	if (perfMode === "low" || reduced) return null;
 
+	const bootBgColor = customTheme?.bootBgColor || "";
+	const bootAccentColor = customTheme?.bootAccentColor || "";
+	const bootTagline = customTheme?.bootTagline || "";
+
 	return (
 		<div
 			className={"os-boot" + (leaving ? " is-leaving" : "")}
+			style={bootBgColor ? { background: bootBgColor } : undefined}
 			aria-label="MathLabOS starting"
 			role="status"
 			onClick={finishNow}
 		>
-			<div className="os-boot-chrome-glow" aria-hidden="true" />
+			<div
+				className="os-boot-chrome-glow"
+				style={bootAccentColor ? { background: `radial-gradient(circle, color-mix(in srgb, ${bootAccentColor} 20%, transparent) 0%, transparent 70%)` } : undefined}
+				aria-hidden="true"
+			/>
 			<div className="os-boot-logo" aria-hidden="true">
 				<span className="os-boot-math">Math</span>
-				<span className="os-boot-lab">Lab</span>
+				<span className="os-boot-lab" style={bootAccentColor ? { color: bootAccentColor } : undefined}>Lab</span>
 				<span className="os-boot-os">OS</span>
 			</div>
 			<div className="os-boot-track" aria-hidden="true">
-				<div className="os-boot-fill" />
+				<div className="os-boot-fill" style={bootAccentColor ? { background: bootAccentColor } : undefined} />
 			</div>
-			<div className="os-boot-hint">Click or press any key to skip</div>
+			<div className="os-boot-hint">{bootTagline || "Click or press any key to skip"}</div>
 		</div>
 	);
 }

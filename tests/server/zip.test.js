@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createZip, crc32 } from "../../lib/zip.js";
+import { deflateRawSync } from "node:zlib";
+import { createZip, extractZip, crc32 } from "../../lib/zip.js";
 
 test("crc32 matches standard IEEE 802.3 test vector", () => {
 	assert.equal(crc32(Buffer.from("123456789", "utf8")), 0xcbf43926);
@@ -64,4 +65,111 @@ test("createZip produces valid PK\\x03\\x04, PK\\x01\\x02, PK\\x05\\x06 headers 
 	assert.deepEqual(extracted[1].payload, files[1].content);
 	assert.equal(extracted[2].name, "empty.txt");
 	assert.equal(extracted[2].payload.length, 0);
+});
+
+/**
+ * Helper to build a single-entry or multi-entry Deflate (method 8) ZIP buffer for testing.
+ */
+function createDeflateZip(entries) {
+	const localChunks = [];
+	const centralChunks = [];
+	let offset = 0;
+
+	for (const { name, content, fakeUncompSize } of entries) {
+		const nameBuf = Buffer.from(name, "utf8");
+		const rawBuf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), "utf8");
+		const compBuf = deflateRawSync(rawBuf);
+		const crc = crc32(rawBuf);
+		const compSize = compBuf.length >>> 0;
+		const uncompSize = (fakeUncompSize ?? rawBuf.length) >>> 0;
+
+		const localHeader = Buffer.alloc(30);
+		localHeader.writeUInt32LE(0x04034b50, 0);
+		localHeader.writeUInt16LE(20, 4);
+		localHeader.writeUInt16LE(0x0800, 6);
+		localHeader.writeUInt16LE(8, 8); // Deflate
+		localHeader.writeUInt32LE(crc, 14);
+		localHeader.writeUInt32LE(compSize, 18);
+		localHeader.writeUInt32LE(uncompSize, 22);
+		localHeader.writeUInt16LE(nameBuf.length, 26);
+
+		localChunks.push(localHeader, nameBuf, compBuf);
+
+		const centralHeader = Buffer.alloc(46);
+		centralHeader.writeUInt32LE(0x02014b50, 0);
+		centralHeader.writeUInt16LE(20, 4);
+		centralHeader.writeUInt16LE(20, 6);
+		centralHeader.writeUInt16LE(0x0800, 8);
+		centralHeader.writeUInt16LE(8, 10); // Deflate
+		centralHeader.writeUInt32LE(crc, 16);
+		centralHeader.writeUInt32LE(compSize, 20);
+		centralHeader.writeUInt32LE(uncompSize, 24);
+		centralHeader.writeUInt16LE(nameBuf.length, 28);
+		centralHeader.writeUInt32LE(offset >>> 0, 42);
+
+		centralChunks.push(centralHeader, nameBuf);
+		offset += localHeader.length + nameBuf.length + compBuf.length;
+	}
+
+	const centralDir = Buffer.concat(centralChunks);
+	const eocd = Buffer.alloc(22);
+	eocd.writeUInt32LE(0x06054b50, 0);
+	eocd.writeUInt16LE(entries.length, 8);
+	eocd.writeUInt16LE(entries.length, 10);
+	eocd.writeUInt32LE(centralDir.length >>> 0, 12);
+	eocd.writeUInt32LE(offset >>> 0, 16);
+
+	return Buffer.concat([...localChunks, centralDir, eocd]);
+}
+
+test("extractZip round-trips createZip (Store method 0)", () => {
+	const files = [
+		{ name: "theme.json", content: JSON.stringify({ name: "Roundtrip", accentColor: "#112233" }) },
+		{ name: "icons/calc.png", content: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
+		{ name: "empty.txt", content: "" },
+	];
+
+	const zipBuf = createZip(files);
+	const extracted = extractZip(zipBuf);
+
+	assert.equal(extracted.length, 3);
+	assert.equal(extracted[0].name, "theme.json");
+	assert.equal(extracted[0].data.toString("utf8"), files[0].content);
+	assert.equal(extracted[1].name, "icons/calc.png");
+	assert.deepEqual(extracted[1].data, files[1].content);
+	assert.equal(extracted[2].name, "empty.txt");
+	assert.equal(extracted[2].data.length, 0);
+});
+
+test("extractZip decompresses Deflate (method 8) entries", () => {
+	const text = "MathLabOS theme pack ".repeat(100);
+	const zipBuf = createDeflateZip([
+		{ name: "my-theme/theme.json", content: text },
+		{ name: "my-theme/readme.txt", content: "Hello Deflate!" },
+	]);
+
+	const extracted = extractZip(zipBuf);
+	assert.equal(extracted.length, 2);
+	assert.equal(extracted[0].name, "my-theme/theme.json");
+	assert.equal(extracted[0].data.toString("utf8"), text);
+	assert.equal(extracted[1].name, "my-theme/readme.txt");
+	assert.equal(extracted[1].data.toString("utf8"), "Hello Deflate!");
+});
+
+test("extractZip enforces max 100 entries cap", () => {
+	const files = Array.from({ length: 101 }, (_, i) => ({
+		name: `file-${i}.txt`,
+		content: "x",
+	}));
+	const zipBuf = createZip(files);
+	assert.throws(() => extractZip(zipBuf), /maximum entry limit/i);
+});
+
+test("extractZip enforces max 8 MB uncompressed size cap (zip bomb protection)", () => {
+	// 9 MB of zeros compresses to a tiny deflate stream, even with a spoofed uncompSize header
+	const bombPayload = Buffer.alloc(9 * 1024 * 1024, 0);
+	const bombZip = createDeflateZip([
+		{ name: "bomb.bin", content: bombPayload, fakeUncompSize: 1024 },
+	]);
+	assert.throws(() => extractZip(bombZip), /maximum uncompressed size/i);
 });

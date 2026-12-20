@@ -25,6 +25,7 @@ import OsErrorBoundary from "./shell/OsErrorBoundary.jsx";
 import { autoUpdateInstalledApps } from "./apps/autoUpdate.js";
 import { initCloseWarning } from "./closeWarning.js";
 import { applyTabCloak, getSavedCloakId, installCloakObserver, syncTabCloakFromAccount } from "../lib/tabCloak.js";
+import { applyThemeCursor } from "./themeCursors.js";
 import { api } from "../lib/api.js";
 import { chatRealtime } from "../chat2/ChatRealtime.js";
 
@@ -101,8 +102,26 @@ function applyAllShellPrefs() {
 	const pair = ACCENT_HEX[accentId] || ACCENT_HEX.blue;
 	root.style.setProperty("--os-accent", theme === "light" ? pair.light : pair.dark);
 
+	window.__mathlabCustomIcons = shell.customTheme?.customIcons || null;
+
+	applyThemeCursor(shell.customTheme || null);
+
+	const customCssText = typeof shell.customTheme?.customCss === "string" ? shell.customTheme.customCss.trim() : "";
+	let customStyleEl = document.getElementById("mathlab-theme-custom-css");
+	if (customCssText) {
+		if (!customStyleEl) {
+			customStyleEl = document.createElement("style");
+			customStyleEl.id = "mathlab-theme-custom-css";
+			document.head.appendChild(customStyleEl);
+		}
+		customStyleEl.textContent = customCssText;
+	} else if (customStyleEl) {
+		customStyleEl.textContent = "";
+	}
+
 	const osRoot = document.querySelector(".os-root");
 	if (osRoot) {
+		osRoot.setAttribute("data-titlebar-style", shell.customTheme?.titlebarStyle || "chromeos");
 		const ct = shell.customTheme;
 		if (ct && typeof ct === "object") {
 			if (ct.accentColor) osRoot.style.setProperty("--os-accent", ct.accentColor);
@@ -121,6 +140,45 @@ function applyAllShellPrefs() {
 			else osRoot.style.removeProperty("--os-shelf-bg");
 			if (ct.windowTitlebarColor) osRoot.style.setProperty("--os-titlebar-bg", ct.windowTitlebarColor);
 			else osRoot.style.removeProperty("--os-titlebar-bg");
+
+			if (ct.windowOpacity !== undefined && ct.windowOpacity !== null) {
+				const wo = Math.max(0.65, Math.min(1, Number(ct.windowOpacity)));
+				if (Number.isFinite(wo)) osRoot.style.setProperty("--os-window-opacity", String(wo));
+				else osRoot.style.removeProperty("--os-window-opacity");
+			} else {
+				osRoot.style.removeProperty("--os-window-opacity");
+			}
+
+			if (ct.shelfOpacity !== undefined && ct.shelfOpacity !== null) {
+				const so = Math.max(0.3, Math.min(1, Number(ct.shelfOpacity)));
+				if (Number.isFinite(so)) osRoot.style.setProperty("--os-shelf-opacity", String(so));
+				else osRoot.style.removeProperty("--os-shelf-opacity");
+			} else {
+				osRoot.style.removeProperty("--os-shelf-opacity");
+			}
+
+			if (ct.windowBorderWidth !== undefined && ct.windowBorderWidth !== null) {
+				const bw = Math.max(0, Math.min(3, Number(ct.windowBorderWidth)));
+				if (Number.isFinite(bw)) osRoot.style.setProperty("--os-window-border-w", `${bw}px`);
+				else osRoot.style.removeProperty("--os-window-border-w");
+			} else {
+				osRoot.style.removeProperty("--os-window-border-w");
+			}
+
+			if (ct.shelfStyle && ["bar", "floating", "pill"].includes(ct.shelfStyle)) {
+				osRoot.setAttribute("data-shelf-style", ct.shelfStyle);
+			} else {
+				osRoot.removeAttribute("data-shelf-style");
+			}
+
+			if (ct.accentGlow) osRoot.setAttribute("data-accent-glow", "1");
+			else osRoot.removeAttribute("data-accent-glow");
+
+			if (ct.uiAnimationSpeed && ["normal", "snappy", "calm", "off"].includes(ct.uiAnimationSpeed)) {
+				osRoot.setAttribute("data-anim-speed", ct.uiAnimationSpeed);
+			} else {
+				osRoot.removeAttribute("data-anim-speed");
+			}
 		} else {
 			osRoot.style.removeProperty("--os-accent");
 			osRoot.style.removeProperty("--os-bg");
@@ -130,6 +188,12 @@ function applyAllShellPrefs() {
 			osRoot.style.removeProperty("--os-text-muted");
 			osRoot.style.removeProperty("--os-shelf-bg");
 			osRoot.style.removeProperty("--os-titlebar-bg");
+			osRoot.style.removeProperty("--os-window-opacity");
+			osRoot.style.removeProperty("--os-shelf-opacity");
+			osRoot.style.removeProperty("--os-window-border-w");
+			osRoot.removeAttribute("data-shelf-style");
+			osRoot.removeAttribute("data-accent-glow");
+			osRoot.removeAttribute("data-anim-speed");
 		}
 	}
 
@@ -242,6 +306,9 @@ function crashCount() {
 function loadWallpaper() {
 	try {
 		const p = JSON.parse(localStorage.getItem("mathlabos-shell-v1") ?? "{}");
+		if (p.wallpaperType === "custom-image" && p.customWallpaperImage) {
+			return { type: "custom-image", url: p.customWallpaperImage };
+		}
 		if (p.wallpaperType === "custom" && p.customWallpaperCss) {
 			return { type: "custom", css: p.customWallpaperCss };
 		}
@@ -255,7 +322,10 @@ function loadWallpaper() {
 function saveWallpaperPref(wp) {
 	try {
 		const all = JSON.parse(localStorage.getItem("mathlabos-shell-v1") ?? "{}");
-		if (wp.type === "custom" && wp.css) {
+		if (wp.type === "custom-image" && wp.url) {
+			all.wallpaperType = "custom-image";
+			all.customWallpaperImage = wp.url;
+		} else if (wp.type === "custom" && wp.css) {
 			all.wallpaperType = "custom";
 			all.customWallpaperCss = wp.css;
 		} else if (wp.type === "dynamic") {
@@ -602,14 +672,16 @@ function DesktopLayer({ account, onLock, onExit, hidden, betaUnlocked, onExitBet
 			}
 			return wp;
 		});
-		if (wp.type === "gradient" || wp.type === "dynamic" || wp.type === "custom") {
+		if (wp.type === "gradient" || wp.type === "dynamic" || wp.type === "custom" || wp.type === "custom-image") {
 			saveWallpaperPref(wp);
 			window.dispatchEvent(new CustomEvent("mathlabos-shell", {
-				detail: wp.type === "custom"
-					? { wallpaperType: "custom", customWallpaperCss: wp.css }
-					: wp.type === "dynamic"
-						? { wallpaperType: "dynamic", dynamicWallpaper: wp.preset }
-						: { wallpaperType: "gradient", wallpaperIndex: wp.index },
+				detail: wp.type === "custom-image"
+					? { wallpaperType: "custom-image", customWallpaperImage: wp.url }
+					: wp.type === "custom"
+						? { wallpaperType: "custom", customWallpaperCss: wp.css }
+						: wp.type === "dynamic"
+							? { wallpaperType: "dynamic", dynamicWallpaper: wp.preset }
+							: { wallpaperType: "gradient", wallpaperIndex: wp.index },
 			}));
 		}
 	}
@@ -619,7 +691,7 @@ function DesktopLayer({ account, onLock, onExit, hidden, betaUnlocked, onExitBet
 		function onShellSync() {
 			const next = loadWallpaper();
 			setWallpaper(prev => (
-				prev.type === next.type && prev.index === next.index && prev.preset === next.preset && prev.css === next.css
+				prev.type === next.type && prev.index === next.index && prev.preset === next.preset && prev.css === next.css && prev.url === next.url
 					? prev
 					: next
 			));

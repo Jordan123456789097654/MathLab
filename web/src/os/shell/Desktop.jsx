@@ -642,6 +642,10 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 	// Live wallpaper updates from SettingsApp / StoreApp.
 	useEffect(() => {
 		function onWallpaper(e) {
+			if (e.detail && typeof e.detail === "object" && e.detail.type === "custom-image" && e.detail.url) {
+				onChangeWallpaper?.({ type: "custom-image", url: e.detail.url });
+				return;
+			}
 			if (e.detail && typeof e.detail === "object" && e.detail.type === "custom" && e.detail.css) {
 				onChangeWallpaper?.({ type: "custom", css: e.detail.css });
 				return;
@@ -665,8 +669,13 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 		: desktopApps;
 
 	const wp = wallpaper ?? { type: "gradient", index: 0 };
-	const bgStyle = wp.type === "image"
-		? { backgroundImage: `url(${wp.url})`, backgroundSize: "cover", backgroundPosition: "center" }
+	const customImgUrl = wp.type === "custom-image"
+		? wp.url
+		: wp.wallpaperType === "custom-image"
+			? wp.customWallpaperImage
+			: null;
+	const bgStyle = (wp.type === "image" || customImgUrl)
+		? { backgroundImage: `url(${customImgUrl || wp.url})`, backgroundSize: "cover", backgroundPosition: "center" }
 		: wp.type === "dynamic"
 			? { background: "#090d16" }
 			: wp.type === "custom" && wp.css

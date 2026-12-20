@@ -1,6 +1,7 @@
 // MathLabOS icons: crisp monochrome 24x24 vector icons drawn in currentColor so they follow the theme.
 // Names the desktop needs that the browser icon set lacks are defined here; everything else
 // falls back to the shared icon set in web/src/components/Icons.jsx.
+import { useEffect, useState } from "react";
 import { Icon as BaseIcon } from "../../components/Icons.jsx";
 
 const PATHS = {
@@ -74,6 +75,25 @@ const LIBRARY = {
 };
 
 export function Icon({ name, size = 20, className, title }) {
+	const [, setTick] = useState(0);
+	useEffect(() => {
+		const onShell = () => setTick((t) => t + 1);
+		window.addEventListener("mathlabos-shell", onShell);
+		return () => window.removeEventListener("mathlabos-shell", onShell);
+	}, []);
+
+	const customUrl = typeof window !== "undefined" ? window.__mathlabCustomIcons?.[name] : null;
+	if (customUrl) {
+		return (
+			<img
+				src={customUrl}
+				alt=""
+				className={className}
+				style={{ width: size, height: size, objectFit: "contain", borderRadius: 6 }}
+			/>
+		);
+	}
+
 	const label = title ? { role: "img" } : {};
 	const shapes = LIBRARY[name];
 	if (shapes) {

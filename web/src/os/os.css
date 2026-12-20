@@ -108,6 +108,70 @@
 	outline-offset: 2px !important;
 }
 
+/* Custom theme tokens: window opacity, border width, accent glow, shelf styles, animation speed */
+.os-window {
+	opacity: var(--os-window-opacity, 1);
+	border-width: var(--os-window-border-w, 1px);
+}
+
+.os-shelf {
+	opacity: var(--os-shelf-opacity, 1);
+}
+
+[data-accent-glow="1"] .os-window.os-window--focused {
+	border-color: var(--os-accent);
+	box-shadow: 0 0 0 1px var(--os-accent), 0 0 24px color-mix(in srgb, var(--os-accent) 40%, transparent), 0 16px 48px rgba(0, 0, 0, 0.35);
+}
+
+[data-shelf-style="floating"] .os-shelf {
+	left: 12px;
+	right: 12px;
+	bottom: 10px;
+	border-radius: 16px;
+	border: 1px solid var(--os-border);
+	box-shadow: 0 10px 32px rgba(0, 0, 0, 0.38);
+}
+
+[data-shelf-style="pill"] .os-shelf {
+	left: 50%;
+	right: auto;
+	bottom: 10px;
+	transform: translateX(-50%);
+	width: fit-content;
+	max-width: calc(100vw - 24px);
+	padding: 0 14px;
+	border-radius: 999px;
+	border: 1px solid var(--os-border);
+	box-shadow: 0 10px 32px rgba(0, 0, 0, 0.38);
+}
+
+[data-shelf-style="pill"] .os-shelf.os-shelf-hidden {
+	transform: translate(-50%, calc(100% + 16px));
+}
+
+[data-anim-speed="snappy"] {
+	--os-transition: 100ms ease;
+}
+
+[data-anim-speed="snappy"] * {
+	transition-duration: 100ms !important;
+}
+
+[data-anim-speed="calm"] {
+	--os-transition: 350ms ease;
+}
+
+[data-anim-speed="calm"] * {
+	transition-duration: 350ms !important;
+}
+
+[data-anim-speed="off"] *,
+[data-anim-speed="off"] *::before,
+[data-anim-speed="off"] *::after {
+	animation-duration: 0.01ms !important;
+	transition-duration: 0.01ms !important;
+}
+
 .os-desktop::after {
 	content: "";
 	position: absolute;

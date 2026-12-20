@@ -1,13 +1,24 @@
 // Lock screen / account picker with password unlock.
 // Never stores the password anywhere.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+function readCustomTheme() {
+	try {
+		const raw = localStorage.getItem("mathlabos-shell-v1");
+		const parsed = raw ? JSON.parse(raw) : null;
+		return parsed?.customTheme || null;
+	} catch {
+		return null;
+	}
+}
 
 export default function Lock({ account, onUnlock, onSignOut }) {
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
 	const inputRef = useRef(null);
+	const customTheme = useMemo(() => readCustomTheme(), []);
 
 	useEffect(() => {
 		if (error && !busy) {
@@ -47,9 +58,35 @@ export default function Lock({ account, onUnlock, onSignOut }) {
 
 	const initial = (account || "G").charAt(0).toUpperCase();
 
+	const lockStyle = {};
+	if (customTheme?.lockBgCss) {
+		lockStyle.background = customTheme.lockBgCss;
+	} else if (customTheme?.wallpaperCss) {
+		lockStyle.background = customTheme.wallpaperCss;
+	} else if (customTheme?.wallpaperImage) {
+		const img = customTheme.wallpaperImage;
+		lockStyle.background = img.startsWith("url(") ? img : `url("${img}") center / cover no-repeat`;
+	}
+	if (customTheme?.accentColor) {
+		lockStyle["--os-accent"] = customTheme.accentColor;
+	}
+
+	const cardStyle = customTheme?.lockCardColor
+		? { background: customTheme.lockCardColor }
+		: undefined;
+
+	const submitStyle = customTheme?.accentColor
+		? { background: customTheme.accentColor }
+		: undefined;
+
 	return (
-		<div className="os-lock" role="dialog" aria-label="Lock screen">
-			<div className="os-lock-card">
+		<div
+			className="os-lock"
+			style={Object.keys(lockStyle).length > 0 ? lockStyle : undefined}
+			role="dialog"
+			aria-label="Lock screen"
+		>
+			<div className="os-lock-card" style={cardStyle}>
 				<div className="os-lock-avatar" aria-hidden="true">{initial}</div>
 				<p className="os-lock-name">{account || "Guest"}</p>
 
@@ -68,7 +105,7 @@ export default function Lock({ account, onUnlock, onSignOut }) {
 					{error && (
 						<p className="os-lock-error" role="alert">{error}</p>
 					)}
-					<button type="submit" className="os-lock-submit" disabled={busy || !password}>
+					<button type="submit" className="os-lock-submit" style={submitStyle} disabled={busy || !password}>
 						{busy ? "Unlocking…" : "Unlock"}
 					</button>
 				</form>

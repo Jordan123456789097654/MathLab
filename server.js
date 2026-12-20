@@ -54,7 +54,7 @@ import { createAdminTerminal, addLog as addTerminalLog } from "./adminTerminal.j
 import { createAdminTools } from "./adminTools.js";
 import { createWebhooks, discordTimestamp } from "./lib/webhooks.js";
 import { createShop } from "./lib/shop.js";
-import { createZip } from "./lib/zip.js";
+import { createZip, extractZip } from "./lib/zip.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "public");
@@ -222,32 +222,224 @@ const DEVELOPER_THEME_TEMPLATES = [
 	},
 ];
 
+function sanitizeThemeCss(rawCss) {
+	if (typeof rawCss !== "string") return "";
+	let css = rawCss.slice(0, 16384);
+	css = css.replace(/<\/style\b[^>]*>/gi, "");
+	css = css.replace(/@import\b[^;]*;?/gi, "");
+	css = css.replace(/expression\s*\([^)]*\)/gi, "");
+	css = css.replace(/javascript\s*:/gi, "");
+	// Strip url(...) unless it is a safe data:image/ URL
+	css = css.replace(/url\s*\(([^)]*)\)/gi, (full, inner) => {
+		const trimmed = inner.trim().replace(/^['"]|['"]$/g, "");
+		return /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);/i.test(trimmed) ? full : "none";
+	});
+	return css.trim();
+}
+
+function parseThemeConfigJs(code) {
+	if (typeof code !== "string") throw new Error("Empty config.");
+	// Strip comments outside quotes and normalize single-quoted strings to double-quoted JSON strings
+	let out = "";
+	let i = 0;
+	const n = code.length;
+	while (i < n) {
+		const ch = code[i];
+		if (ch === "/" && code[i + 1] === "/") {
+			while (i < n && code[i] !== "\n") i++;
+			continue;
+		}
+		if (ch === "/" && code[i + 1] === "*") {
+			i += 2;
+			while (i < n && !(code[i] === "*" && code[i + 1] === "/")) i++;
+			i += 2;
+			continue;
+		}
+		if (ch === '"' || ch === "'" || ch === "`") {
+			const quote = ch;
+			i++;
+			let str = "";
+			while (i < n && code[i] !== quote) {
+				if (code[i] === "\\" && i + 1 < n) {
+					const next = code[i + 1];
+					if (quote === "'" && next === "'") {
+						str += "'";
+					} else {
+						str += code[i] + next;
+					}
+					i += 2;
+				} else {
+					if (code[i] === '"' && quote !== '"') str += '\\"';
+					else if (code[i] === "\n") str += "\\n";
+					else if (code[i] === "\r") { /* skip */ }
+					else str += code[i];
+					i++;
+				}
+			}
+			i++; // skip closing quote
+			out += `"${str}"`;
+			continue;
+		}
+		out += ch;
+		i++;
+	}
+
+	// Extract the top-level object literal after `export default` or `module.exports =`
+	const startIdx = out.indexOf("{");
+	const endIdx = out.lastIndexOf("}");
+	if (startIdx === -1 || endIdx <= startIdx) {
+		throw new Error("Could not find exported config object.");
+	}
+	let objText = out.slice(startIdx, endIdx + 1);
+
+	// Quote unquoted object keys outside strings
+	let jsonText = "";
+	let inStr = false;
+	for (let j = 0; j < objText.length; j++) {
+		const c = objText[j];
+		if (c === '"' && objText[j - 1] !== "\\") {
+			inStr = !inStr;
+			jsonText += c;
+			continue;
+		}
+		if (!inStr) {
+			// Match unquoted identifier followed by colon after `{`, `,`, or whitespace
+			const rest = objText.slice(j);
+			const keyMatch = rest.match(/^([a-zA-Z_$][a-zA-Z0-9_$]*)\s*:/);
+			if (keyMatch) {
+				const prevNonWs = jsonText.trimEnd().slice(-1);
+				if (prevNonWs === "{" || prevNonWs === ",") {
+					jsonText += `"${keyMatch[1]}":`;
+					j += keyMatch[0].length - 1;
+					continue;
+				}
+			}
+		}
+		jsonText += c;
+	}
+
+	// Remove trailing commas before `}` or `]` outside strings
+	jsonText = jsonText.replace(/,\s*([}\]])/g, "$1");
+	return JSON.parse(jsonText);
+}
+
 function buildThemeTemplateFiles(tpl) {
 	const m = tpl.manifest;
 	const radiusPx = m.cornerRadius === "sharp" ? "4px" : m.cornerRadius === "pill" ? "22px" : "14px";
-	const themeJson = JSON.stringify(m, null, 2) + "\n";
-	const readme = `# ${m.name} — MathLabOS Theme & Wallpaper Pack
+	const configJs = `// MathLabOS Theme Configuration
+export default {
+  name: ${JSON.stringify(m.name)},
+  description: ${JSON.stringify(m.description)},
+  wallpaperName: ${JSON.stringify(m.wallpaperName || "")},
+  settings: {
+    cornerRadius: ${JSON.stringify(m.cornerRadius || "rounded")},
+    windowShadow: ${JSON.stringify(m.windowShadow || "soft")},
+    glassBlur: ${Number(m.glassBlur ?? 12)},
+    windowOpacity: ${Number(m.windowOpacity ?? 1)},
+    shelfOpacity: ${Number(m.shelfOpacity ?? 0.9)},
+    shelfStyle: ${JSON.stringify(m.shelfStyle || "bar")},
+    windowBorderWidth: ${Number(m.windowBorderWidth ?? 1)},
+    accentGlow: ${Boolean(m.accentGlow)},
+    uiAnimationSpeed: ${JSON.stringify(m.uiAnimationSpeed || "normal")},
+    fontFamily: ${JSON.stringify(m.fontFamily || "default")},
+    iconPack: ${JSON.stringify(m.iconPack || "default")},
+    titlebarStyle: ${JSON.stringify(m.titlebarStyle || "chromeos")},
+    soundPack: ${JSON.stringify(m.soundPack || "default")},
+    cursorPack: ${JSON.stringify(m.cursorPack || "default")},
+    animatedWallpaper: ${JSON.stringify(m.animatedWallpaper || "")},
+    wallpaperDim: ${Number(m.wallpaperDim ?? 0)},
+  },
+  boot: {
+    bgColor: ${JSON.stringify(m.bgColor)},
+    accentColor: ${JSON.stringify(m.accentColor)},
+    tagline: ${JSON.stringify(m.name)},
+  },
+  lock: {
+    bgCss: ${JSON.stringify(m.wallpaperCss || "")},
+    cardColor: ${JSON.stringify(m.surfaceColor)},
+  },
+};
+`;
+	const tokensCss = `/* MathLabOS Design Tokens */
+:root {
+  --os-accent: ${m.accentColor};
+  --os-bg: ${m.bgColor};
+  --os-surface: ${m.surfaceColor};
+  --os-text: ${m.textColor};
+  --os-text-muted: ${m.mutedTextColor || "#9aa0a6"};
+  --os-border: ${m.borderColor || "#3c4043"};
+  --os-shelf-bg: ${m.shelfBgColor || m.bgColor};
+  --os-titlebar-bg: ${m.windowTitlebarColor || m.surfaceColor};
+}
+`;
+	const wallpaperCss = `/* Desktop Wallpaper */
+.os-desktop {
+  background: ${m.wallpaperCss || m.bgColor};
+}
+`;
+	const componentsCss = `/* Optional Component Overrides (max 16 KB, sanitized on upload)
+ * Uncomment or add rules below to customize windows, shelf, and desktop icons.
+ */
+
+/*
+.os-window {
+  backdrop-filter: blur(16px);
+}
+
+.os-shelf {
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+
+.os-desktop-icon:hover {
+  transform: translateY(-2px);
+}
+*/
+`;
+	const iconsReadme = `# Custom App Icons
+
+Drop PNG, SVG, WebP, JPG, or GIF files into this \`icons/\` folder named after the app ID:
+- \`calc.png\`
+- \`browser.svg\`
+- \`files.png\`
+- \`settings.svg\`
+- \`terminal.png\`
+
+Limits: max 30 icons per theme, max 160 KB per icon file.
+`;
+	const soundsReadme = `# Custom UI Sounds
+
+Drop MP3, WAV, OGG, or WebM audio files into this \`sounds/\` folder using these names:
+- \`notify.mp3\` (or \`.wav\`, \`.ogg\`, \`.webm\`)
+- \`open.mp3\`
+- \`click.mp3\`
+- \`success.mp3\`
+
+Limit: max 250 KB per sound file.
+`;
+	const cursorsReadme = `# Custom Cursor
+
+Drop a single custom cursor image into this \`cursors/\` folder:
+- \`cursor.png\` (or \`cursor.svg\`, \`cursor.webp\`, \`cursor.cur\`)
+
+Recommended size: 24x24 or 32x32 px. Limit: max 64 KB.
+`;
+	const readme = `# ${m.name} — MathLabOS Theme Code Project
 
 ${m.description}
 
-## Included Files
-- \`theme.json\` — Ready-to-use MathLabOS theme manifest matching \`POST /api/themes\`.
-- \`preview.html\` — Open locally in any browser to preview your colors, glass blur, corner radius, and wallpaper gradient.
-- \`README.md\` — Customization and publishing instructions.
-
-## Customizing Your Theme
-Edit \`theme.json\` using any text editor or the interactive Live Studio at \`/developers\`:
-- \`accentColor\`, \`bgColor\`, \`surfaceColor\`, \`textColor\`: 6-digit hex colors (e.g. \`#38bdf8\`).
-- \`glassBlur\`: integer from \`0\` to \`24\` (px).
-- \`cornerRadius\`: \`"sharp"\`, \`"rounded"\`, or \`"pill"\`.
-- \`iconPack\`: \`"default"\`, \`"monochrome"\`, or \`"vibrant"\`.
-- \`wallpaperCss\`: safe \`linear-gradient(...)\`, \`radial-gradient(...)\`, or hex color (no \`url(...)\` or semicolons).
+## Project Structure
+- \`theme.config.js\` — Theme metadata, layout/animation/sound/cursor/titlebar settings, boot & lock screen config.
+- \`styles/tokens.css\` — CSS color tokens (\`--os-accent\`, \`--os-bg\`, \`--os-surface\`, \`--os-text\`, etc.).
+- \`styles/wallpaper.css\` — Desktop wallpaper gradient or color.
+- \`styles/components.css\` — Optional custom CSS overrides for \`.os-window\`, \`.os-shelf\`, and \`.os-desktop-icon\`.
+- \`icons/\` — Optional custom app icons (\`<appId>.png/.svg/.webp/.jpg/.gif\`).
+- \`sounds/\` — Optional custom sound effects (\`notify\`, \`open\`, \`click\`, \`success\`).
+- \`cursors/\` — Optional custom cursor (\`cursor.png/.svg/.webp/.cur\`).
+- \`preview.html\` — Open locally in any browser to preview your colors and glass blur.
 
 ## Publishing to MathLabOS
-1. Open MathLabOS and sign in.
-2. Launch **Themes & Store** from the shelf or app launcher.
-3. Open the **Publish Theme** tab (under **Themes & Packs**).
-4. Paste or enter the values from \`theme.json\` and click **Publish Theme**!
+1. Edit the files in this project using any code editor.
+2. Zip the project folder and upload it in **Live Studio** (\`/developers\`) or **Themes & Store** inside MathLabOS!
 `;
 	const previewHtml = `<!doctype html>
 <html lang="en">
@@ -348,8 +540,80 @@ Edit \`theme.json\` using any text editor or the interactive Live Studio at \`/d
 </body>
 </html>
 `;
+	const accent = m.accentColor || "#8ab4f8";
+	const bg = m.bgColor || "#202124";
+	const surface = m.surfaceColor || "#2d2f34";
+	const text = m.textColor || "#e8eaed";
+	const wrapIconSvg = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="${surface}" stroke="${accent}" stroke-width="2.5"/>
+  ${inner}
+</svg>
+`;
+	const starterIcons = [
+		{
+			name: "icons/browser.svg",
+			content: wrapIconSvg(`<circle cx="32" cy="32" r="16" stroke="${accent}" stroke-width="2.8"/><ellipse cx="32" cy="32" rx="7.5" ry="16" stroke="${text}" stroke-width="2.2"/><path d="M16 32h32M19 23h26M19 41h26" stroke="${text}" stroke-width="2.2" stroke-linecap="round"/>`),
+		},
+		{
+			name: "icons/games.svg",
+			content: wrapIconSvg(`<rect x="14" y="22" width="36" height="22" rx="11" stroke="${accent}" stroke-width="2.8"/><path d="M23 29v8M19 33h8" stroke="${text}" stroke-width="2.6" stroke-linecap="round"/><circle cx="39" cy="31" r="2" fill="${accent}"/><circle cx="43" cy="35" r="2" fill="${text}"/>`),
+		},
+		{
+			name: "icons/chat.svg",
+			content: wrapIconSvg(`<path d="M16 20h32a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4H27l-9 7v-7h-2a4 4 0 0 1-4-4V24a4 4 0 0 1 4-4z" stroke="${accent}" stroke-width="2.8" stroke-linejoin="round"/><path d="M23 30h18M23 36h12" stroke="${text}" stroke-width="2.6" stroke-linecap="round"/>`),
+		},
+		{
+			name: "icons/files.svg",
+			content: wrapIconSvg(`<path d="M14 20a4 4 0 0 1 4-4h10l4 4h14a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4V20z" stroke="${accent}" stroke-width="2.8" stroke-linejoin="round"/><path d="M22 33h20" stroke="${text}" stroke-width="2.4" stroke-linecap="round"/>`),
+		},
+		{
+			name: "icons/settings.svg",
+			content: wrapIconSvg(`<circle cx="32" cy="32" r="7" stroke="${accent}" stroke-width="2.8"/><path d="M32 14v5M32 45v5M14 32h5M45 32h5M19.3 19.3l3.5 3.5M41.2 41.2l3.5 3.5M44.7 19.3l-3.5 3.5M22.8 41.2l-3.5 3.5" stroke="${text}" stroke-width="2.6" stroke-linecap="round"/>`),
+		},
+		{
+			name: "icons/themes.svg",
+			content: wrapIconSvg(`<path d="M32 15a17 17 0 1 0 0 34c2.4 0 4-1.6 4-3.6 0-1-.4-1.9-1-2.6-.6-.7-.9-1.5-.9-2.4 0-2 1.6-3.4 3.6-3.4h4.3c4.4 0 7-2.8 7-7.2C49 21 41.4 15 32 15z" stroke="${accent}" stroke-width="2.6"/><circle cx="24" cy="27" r="2.2" fill="${text}"/><circle cx="32" cy="22" r="2.2" fill="${accent}"/><circle cx="40" cy="27" r="2.2" fill="${text}"/>`),
+		},
+		{
+			name: "icons/musicplayer.svg",
+			content: wrapIconSvg(`<path d="M26 42V22l18-4v20" stroke="${accent}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="22" cy="43" r="4.5" stroke="${text}" stroke-width="2.6"/><circle cx="40" cy="39" r="4.5" stroke="${text}" stroke-width="2.6"/>`),
+		},
+	];
+	const wallpaperSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="${bg}"/>
+      <stop offset="55%" stop-color="${surface}"/>
+      <stop offset="100%" stop-color="${bg}"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="25%" cy="30%" r="45%">
+      <stop offset="0%" stop-color="${accent}" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="80%" cy="75%" r="40%">
+      <stop offset="0%" stop-color="${accent}" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#bgGrad)"/>
+  <rect width="1600" height="900" fill="url(#glow1)"/>
+  <rect width="1600" height="900" fill="url(#glow2)"/>
+  <circle cx="1280" cy="210" r="180" fill="none" stroke="${accent}" stroke-opacity="0.22" stroke-width="2"/>
+  <circle cx="1280" cy="210" r="260" fill="none" stroke="${text}" stroke-opacity="0.10" stroke-width="1.5"/>
+  <path d="M0 680 Q 400 590 800 670 T 1600 630 L 1600 900 L 0 900 Z" fill="${accent}" fill-opacity="0.12"/>
+  <path d="M0 740 Q 450 670 900 740 T 1600 710 L 1600 900 L 0 900 Z" fill="${surface}" fill-opacity="0.35"/>
+</svg>
+`;
 	return [
-		{ name: "theme.json", content: themeJson },
+		{ name: "theme.config.js", content: configJs },
+		{ name: "styles/tokens.css", content: tokensCss },
+		{ name: "styles/wallpaper.css", content: wallpaperCss },
+		{ name: "styles/components.css", content: componentsCss },
+		{ name: "wallpaper.svg", content: wallpaperSvg },
+		{ name: "icons/README.md", content: iconsReadme },
+		...starterIcons,
+		{ name: "sounds/README.md", content: soundsReadme },
+		{ name: "cursors/README.md", content: cursorsReadme },
 		{ name: "README.md", content: readme },
 		{ name: "preview.html", content: previewHtml },
 	];
@@ -2089,6 +2353,7 @@ function isRawUploadRoute(method, pathname) {
 
 function bodyLimitFor(pathname) {
 	if (pathname === "/api/browser/state") return 4.5 * 1024 * 1024;
+	if (pathname === "/api/themes" || pathname === "/api/developers/parse-zip" || pathname === "/api/developers/export-zip") return 4 * 1024 * 1024;
 	if (pathname === "/api/os/sync") return 600 * 1024;
 	if (pathname === "/api/admin/restore") return 32 * 1024 * 1024;
 	if (pathname.startsWith("/api/ai/")) return 2 * 1024 * 1024;
@@ -3482,7 +3747,13 @@ function getServerBuildId() {
 		return sendJson(res, 201, { ok: true, report });
 	}
 
-	// ----- Community Themes & Icon Packs -----
+	if (pathname.startsWith("/api/developers/") || pathname === "/api/themes" || pathname.startsWith("/api/themes/")) {
+		if (!isBetaUnlocked(req)) {
+			return sendJson(res, 403, { error: "Beta access required. Unlock at /beta." });
+		}
+	}
+
+	// ----- Community Themes & Icon Packs (beta-gated) -----
 	if (req.method === "GET" && pathname === "/api/themes") {
 		const me = sessionFor(req);
 		if (!me) return sendJson(res, 401, { error: "Not signed in." });
@@ -3576,6 +3847,162 @@ function getServerBuildId() {
 			}
 		}
 
+		// Custom app icons: { [appId]: data:image/...;base64,... }
+		const CUSTOM_ICON_RE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/i;
+		let customIcons;
+		if (body?.customIcons !== undefined && body?.customIcons !== null) {
+			if (typeof body.customIcons !== "object" || Array.isArray(body.customIcons)) {
+				return sendJson(res, 400, { error: "customIcons must be an object mapping appId to data URL." });
+			}
+			const entries = Object.entries(body.customIcons);
+			if (entries.length > 30) {
+				return sendJson(res, 400, { error: "customIcons supports at most 30 entries." });
+			}
+			customIcons = {};
+			for (const [appId, dataUrl] of entries) {
+				if (!/^[a-zA-Z0-9_-]{1,40}$/.test(appId)) {
+					return sendJson(res, 400, { error: `Invalid appId "${appId}" in customIcons.` });
+				}
+				if (typeof dataUrl !== "string" || dataUrl.length > 220000 || !CUSTOM_ICON_RE.test(dataUrl)) {
+					return sendJson(res, 400, { error: `Invalid or oversized icon data URL for "${appId}" (max 220,000 chars).` });
+				}
+				customIcons[appId] = dataUrl;
+			}
+		}
+
+		// Optional uploaded wallpaper image data URL
+		const WALLPAPER_IMG_RE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/i;
+		let wallpaperImage = "";
+		if (typeof body?.wallpaperImage === "string" && body.wallpaperImage.trim()) {
+			const wpImg = body.wallpaperImage.trim();
+			if (wpImg.length > 2000000 || !WALLPAPER_IMG_RE.test(wpImg)) {
+				return sendJson(res, 400, { error: "wallpaperImage must be a valid png/jpeg/webp/gif/svg base64 data URL (max 2,000,000 chars)." });
+			}
+			wallpaperImage = wpImg;
+		}
+
+		const windowOpacity = body?.windowOpacity === undefined ? 1 : Number(body.windowOpacity);
+		if (!Number.isFinite(windowOpacity) || windowOpacity < 0.65 || windowOpacity > 1) {
+			return sendJson(res, 400, { error: "windowOpacity must be between 0.65 and 1." });
+		}
+
+		const shelfOpacity = body?.shelfOpacity === undefined ? 0.9 : Number(body.shelfOpacity);
+		if (!Number.isFinite(shelfOpacity) || shelfOpacity < 0.3 || shelfOpacity > 1) {
+			return sendJson(res, 400, { error: "shelfOpacity must be between 0.3 and 1." });
+		}
+
+		const shelfStyle = typeof body?.shelfStyle === "string" && body.shelfStyle.trim() ? body.shelfStyle.trim() : "bar";
+		if (!["bar", "floating", "pill"].includes(shelfStyle)) {
+			return sendJson(res, 400, { error: "shelfStyle must be bar, floating, or pill." });
+		}
+
+		const windowBorderWidth = body?.windowBorderWidth === undefined ? 1 : Number(body.windowBorderWidth);
+		if (!Number.isFinite(windowBorderWidth) || windowBorderWidth < 0 || windowBorderWidth > 3) {
+			return sendJson(res, 400, { error: "windowBorderWidth must be between 0 and 3." });
+		}
+
+		const accentGlow = Boolean(body?.accentGlow);
+
+		const uiAnimationSpeed = typeof body?.uiAnimationSpeed === "string" && body.uiAnimationSpeed.trim()
+			? body.uiAnimationSpeed.trim()
+			: "normal";
+		if (!["normal", "snappy", "calm", "off"].includes(uiAnimationSpeed)) {
+			return sendJson(res, 400, { error: "uiAnimationSpeed must be normal, snappy, calm, or off." });
+		}
+
+		let tags;
+		if (body?.tags !== undefined && body?.tags !== null) {
+			if (!Array.isArray(body.tags)) {
+				return sendJson(res, 400, { error: "tags must be an array of short strings." });
+			}
+			tags = body.tags
+				.slice(0, 6)
+				.map((t) => (typeof t === "string" ? t.trim().slice(0, 24) : ""))
+				.filter(Boolean);
+		}
+
+		// Optional sanitized component CSS overrides
+		let customCss = "";
+		if (typeof body?.customCss === "string" && body.customCss.trim()) {
+			if (body.customCss.length > 16384) {
+				return sendJson(res, 400, { error: "customCss exceeds 16 KB limit." });
+			}
+			customCss = sanitizeThemeCss(body.customCss);
+		}
+
+		const titlebarStyle = typeof body?.titlebarStyle === "string" && body.titlebarStyle.trim()
+			? body.titlebarStyle.trim()
+			: "chromeos";
+		if (!["chromeos", "macos", "retro"].includes(titlebarStyle)) {
+			return sendJson(res, 400, { error: "titlebarStyle must be chromeos, macos, or retro." });
+		}
+
+		const soundPack = typeof body?.soundPack === "string" && body.soundPack.trim()
+			? body.soundPack.trim()
+			: "default";
+		if (!["default", "retro", "chime", "soft", "cyber"].includes(soundPack)) {
+			return sendJson(res, 400, { error: "soundPack must be default, retro, chime, soft, or cyber." });
+		}
+
+		const SOUND_URL_RE = /^data:audio\/(mpeg|mp3|wav|ogg|webm);base64,[A-Za-z0-9+/=]+$/i;
+		let soundUrls;
+		if (body?.soundUrls !== undefined && body?.soundUrls !== null) {
+			if (typeof body.soundUrls !== "object" || Array.isArray(body.soundUrls)) {
+				return sendJson(res, 400, { error: "soundUrls must be an object." });
+			}
+			soundUrls = {};
+			for (const [key, val] of Object.entries(body.soundUrls)) {
+				if (!["notify", "open", "click", "success"].includes(key)) {
+					return sendJson(res, 400, { error: `Invalid sound key "${key}".` });
+				}
+				if (typeof val !== "string" || val.length > 350000 || !SOUND_URL_RE.test(val)) {
+					return sendJson(res, 400, { error: `Invalid or oversized audio data URL for "${key}".` });
+				}
+				soundUrls[key] = val;
+			}
+		}
+
+		const cursorPack = typeof body?.cursorPack === "string" && body.cursorPack.trim()
+			? body.cursorPack.trim()
+			: "default";
+		if (!["default", "crosshair", "neon-dot", "retro-arrow"].includes(cursorPack)) {
+			return sendJson(res, 400, { error: "cursorPack must be default, crosshair, neon-dot, or retro-arrow." });
+		}
+
+		const CURSOR_IMG_RE = /^data:image\/(png|svg\+xml|webp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/i;
+		let cursorImage = "";
+		if (typeof body?.cursorImage === "string" && body.cursorImage.trim()) {
+			const cImg = body.cursorImage.trim();
+			if (cImg.length > 90000 || !CURSOR_IMG_RE.test(cImg)) {
+				return sendJson(res, 400, { error: "cursorImage must be a valid png/svg/webp/cur base64 data URL (max 90,000 chars)." });
+			}
+			cursorImage = cImg;
+		}
+
+		const bootBgColor = optionalHex(body?.bootBgColor);
+		const bootAccentColor = optionalHex(body?.bootAccentColor);
+		const lockCardColor = optionalHex(body?.lockCardColor);
+		for (const [label, val] of [
+			["bootBgColor", bootBgColor],
+			["bootAccentColor", bootAccentColor],
+			["lockCardColor", lockCardColor],
+		]) {
+			if (val && !HEX_RE.test(val)) {
+				return sendJson(res, 400, { error: `${label} must be a valid 6-digit hex color.` });
+			}
+		}
+		const bootTagline = typeof body?.bootTagline === "string" ? body.bootTagline.trim().slice(0, 80) : "";
+
+		let lockBgCss = typeof body?.lockBgCss === "string" ? body.lockBgCss.trim().slice(0, 500) : "";
+		if (lockBgCss) {
+			const forbidden = /[;{}<>\\]|url\s*\(|expression\s*\(|javascript:|var\s*\(|\/\*/i;
+			const safeHex = /^#[0-9a-f]{3,8}$/i;
+			const safeGradient = /^(linear|radial)-gradient\(\s*[a-zA-Z0-9\s,%.#()-]+\s*\)$/i;
+			if (forbidden.test(lockBgCss) || (!safeHex.test(lockBgCss) && !safeGradient.test(lockBgCss))) {
+				return sendJson(res, 400, { error: "lockBgCss must be a safe linear-gradient(...), radial-gradient(...), or hex color." });
+			}
+		}
+
 		const theme = {
 			id: crypto.randomBytes(8).toString("hex"),
 			name,
@@ -3597,6 +4024,26 @@ function getServerBuildId() {
 			animatedWallpaper,
 			wallpaperCss,
 			wallpaperName,
+			...(customIcons && Object.keys(customIcons).length > 0 ? { customIcons } : {}),
+			...(wallpaperImage ? { wallpaperImage } : {}),
+			windowOpacity: Number(windowOpacity.toFixed(2)),
+			shelfOpacity: Number(shelfOpacity.toFixed(2)),
+			shelfStyle,
+			windowBorderWidth: Number(windowBorderWidth.toFixed(1)),
+			accentGlow,
+			uiAnimationSpeed,
+			...(tags && tags.length > 0 ? { tags } : {}),
+			...(customCss ? { customCss } : {}),
+			titlebarStyle,
+			soundPack,
+			...(soundUrls && Object.keys(soundUrls).length > 0 ? { soundUrls } : {}),
+			cursorPack,
+			...(cursorImage ? { cursorImage } : {}),
+			...(bootBgColor ? { bootBgColor } : {}),
+			...(bootAccentColor ? { bootAccentColor } : {}),
+			...(bootTagline ? { bootTagline } : {}),
+			...(lockBgCss ? { lockBgCss } : {}),
+			...(lockCardColor ? { lockCardColor } : {}),
 			author: me.email,
 			authorName: db.users[me.email]?.username || me.email,
 			installs: 0,
@@ -3635,12 +4082,314 @@ function getServerBuildId() {
 		return sendJson(res, 200, { ok: true });
 	}
 
-	if (pathname.startsWith("/api/developers/") || pathname === "/api/themes" || pathname.startsWith("/api/themes/")) {
-		if (!isBetaUnlocked(req)) {
-			return sendJson(res, 403, { error: "Beta access required. Unlock at /beta." });
+	// ----- Developer Theme Template ZIP Downloads & Parser (beta-gated) -----
+	if (req.method === "POST" && pathname === "/api/developers/parse-zip") {
+		const rawB64 = typeof body?.dataBase64 === "string" ? body.dataBase64.trim() : "";
+		if (!rawB64) {
+			return sendJson(res, 400, { error: "dataBase64 is required." });
 		}
+		const cleanB64 = rawB64.replace(/^data:[^;]+;base64,/i, "");
+		let zipBuf;
+		try {
+			zipBuf = Buffer.from(cleanB64, "base64");
+		} catch {
+			return sendJson(res, 400, { error: "Invalid base64 ZIP data." });
+		}
+		if (!zipBuf.length) {
+			return sendJson(res, 400, { error: "ZIP archive is empty." });
+		}
+
+		let entries;
+		try {
+			entries = extractZip(zipBuf);
+		} catch (err) {
+			return sendJson(res, 400, { error: err?.message || "Failed to extract ZIP archive." });
+		}
+
+		// Normalize paths and require multi-folder code project (theme.config.js + styles/tokens.css)
+		const normalized = entries.map((e) => ({
+			name: e.name.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, ""),
+			data: e.data,
+		}));
+
+		let prefix = "";
+		const configEntry = normalized.find((e) => e.name === "theme.config.js")
+			|| normalized.find((e) => /^[^/]+\/theme\.config\.js$/.test(e.name));
+		if (!configEntry) {
+			return sendJson(res, 400, {
+				error: "Themes must be a multi-folder code project (theme.config.js + styles/tokens.css), not JSON.",
+			});
+		}
+		if (configEntry.name.includes("/")) {
+			prefix = configEntry.name.slice(0, configEntry.name.indexOf("/") + 1);
+		}
+		const tokensEntry = normalized.find((e) => e.name === `${prefix}styles/tokens.css`);
+		if (!tokensEntry) {
+			return sendJson(res, 400, {
+				error: "Themes must be a multi-folder code project (theme.config.js + styles/tokens.css), not JSON.",
+			});
+		}
+
+		let theme = {};
+		try {
+			const parsed = parseThemeConfigJs(configEntry.data.toString("utf8"));
+			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+				return sendJson(res, 400, { error: "theme.config.js must export an object." });
+			}
+			const s = parsed.settings && typeof parsed.settings === "object" ? parsed.settings : {};
+			const boot = parsed.boot && typeof parsed.boot === "object" ? parsed.boot : {};
+			const lock = parsed.lock && typeof parsed.lock === "object" ? parsed.lock : {};
+			theme = {
+				...parsed,
+				...s,
+				...(boot.bgColor ? { bootBgColor: boot.bgColor } : {}),
+				...(boot.accentColor ? { bootAccentColor: boot.accentColor } : {}),
+				...(boot.tagline ? { bootTagline: boot.tagline } : {}),
+				...(lock.bgCss ? { lockBgCss: lock.bgCss } : {}),
+				...(lock.cardColor ? { lockCardColor: lock.cardColor } : {}),
+			};
+			delete theme.settings;
+			delete theme.boot;
+			delete theme.lock;
+		} catch (err) {
+			return sendJson(res, 400, { error: `Failed to parse theme.config.js: ${err?.message || "invalid syntax"}` });
+		}
+
+		const MIME_BY_EXT = {
+			png: "image/png",
+			jpg: "image/jpeg",
+			jpeg: "image/jpeg",
+			webp: "image/webp",
+			gif: "image/gif",
+			svg: "image/svg+xml",
+			cur: "image/x-icon",
+		};
+		const AUDIO_MIME = {
+			mp3: "audio/mpeg",
+			wav: "audio/wav",
+			ogg: "audio/ogg",
+			webm: "audio/webm",
+		};
+		const TOKEN_MAP = {
+			"--os-accent": "accentColor",
+			"--os-bg": "bgColor",
+			"--os-surface": "surfaceColor",
+			"--os-text": "textColor",
+			"--os-text-muted": "mutedTextColor",
+			"--os-border": "borderColor",
+			"--os-shelf-bg": "shelfBgColor",
+			"--os-titlebar-bg": "windowTitlebarColor",
+		};
+
+		const customIcons = {};
+		const soundUrls = {};
+		let iconCount = 0;
+
+		for (const entry of normalized) {
+			const rel = prefix && entry.name.startsWith(prefix) ? entry.name.slice(prefix.length) : entry.name;
+
+			if (rel === "styles/tokens.css") {
+				const cssText = entry.data.toString("utf8");
+				const varRe = /(--os-[a-z-]+)\s*:\s*(#[0-9a-fA-F]{6})\b/g;
+				let match;
+				while ((match = varRe.exec(cssText)) !== null) {
+					const field = TOKEN_MAP[match[1].toLowerCase()];
+					if (field) theme[field] = match[2];
+				}
+				continue;
+			}
+
+			if (rel === "styles/wallpaper.css") {
+				const cssText = entry.data.toString("utf8");
+				const bgMatch = cssText.match(/background(?:-image)?\s*:\s*([^;}{]+);/i);
+				if (bgMatch && bgMatch[1]) {
+					theme.wallpaperCss = bgMatch[1].trim();
+				}
+				continue;
+			}
+
+			if (rel === "styles/components.css") {
+				if (entry.data.length > 16 * 1024) {
+					return sendJson(res, 400, { error: "styles/components.css exceeds 16 KB limit." });
+				}
+				const sanitized = sanitizeThemeCss(entry.data.toString("utf8"));
+				if (sanitized) theme.customCss = sanitized;
+				continue;
+			}
+
+			const iconMatch = rel.match(/^icons\/([a-zA-Z0-9_-]{1,40})\.(png|jpg|jpeg|webp|gif|svg)$/i);
+			if (iconMatch) {
+				if (iconCount >= 30) {
+					return sendJson(res, 400, { error: "Too many icons in ZIP (max 30)." });
+				}
+				if (entry.data.length > 160 * 1024) {
+					return sendJson(res, 400, { error: `Icon "${iconMatch[1]}" exceeds 160 KB limit.` });
+				}
+				const mime = MIME_BY_EXT[iconMatch[2].toLowerCase()];
+				customIcons[iconMatch[1]] = `data:${mime};base64,${entry.data.toString("base64")}`;
+				iconCount++;
+				continue;
+			}
+
+			const soundMatch = rel.match(/^sounds\/(notify|open|click|success)\.(mp3|wav|ogg|webm)$/i);
+			if (soundMatch) {
+				if (entry.data.length > 250 * 1024) {
+					return sendJson(res, 400, { error: `Sound "${soundMatch[1]}" exceeds 250 KB limit.` });
+				}
+				const mime = AUDIO_MIME[soundMatch[2].toLowerCase()];
+				soundUrls[soundMatch[1].toLowerCase()] = `data:${mime};base64,${entry.data.toString("base64")}`;
+				continue;
+			}
+
+			const cursorMatch = rel.match(/^cursors\/cursor\.(png|svg|webp|cur)$/i);
+			if (cursorMatch) {
+				if (entry.data.length > 64 * 1024) {
+					return sendJson(res, 400, { error: "cursors/cursor image exceeds 64 KB limit." });
+				}
+				const mime = MIME_BY_EXT[cursorMatch[1].toLowerCase()];
+				theme.cursorImage = `data:${mime};base64,${entry.data.toString("base64")}`;
+				continue;
+			}
+
+			const wpMatch = rel.match(/^wallpaper\.(png|jpg|jpeg|webp|gif|svg)$/i);
+			if (wpMatch && !theme.wallpaperImage) {
+				if (entry.data.length > 1.5 * 1024 * 1024) {
+					return sendJson(res, 400, { error: "wallpaper image exceeds 1.5 MB limit." });
+				}
+				const mime = MIME_BY_EXT[wpMatch[1].toLowerCase()];
+				theme.wallpaperImage = `data:${mime};base64,${entry.data.toString("base64")}`;
+			}
+		}
+
+		if (iconCount > 0) {
+			theme.customIcons = {
+				...(theme.customIcons && typeof theme.customIcons === "object" && !Array.isArray(theme.customIcons) ? theme.customIcons : {}),
+				...customIcons,
+			};
+		}
+		if (Object.keys(soundUrls).length > 0) {
+			theme.soundUrls = {
+				...(theme.soundUrls && typeof theme.soundUrls === "object" && !Array.isArray(theme.soundUrls) ? theme.soundUrls : {}),
+				...soundUrls,
+			};
+		}
+
+		return sendJson(res, 200, { ok: true, theme });
 	}
-	// ----- Developer Theme Template ZIP Downloads (beta-gated) -----
+
+	if (req.method === "POST" && pathname === "/api/developers/export-zip") {
+		const raw = body?.theme && typeof body.theme === "object" ? body.theme : body;
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+			return sendJson(res, 400, { error: "Theme object is required." });
+		}
+		const manifest = {
+			name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 60) : "Custom Theme",
+			description: typeof raw.description === "string" ? raw.description.trim().slice(0, 240) : "",
+			wallpaperName: typeof raw.wallpaperName === "string" ? raw.wallpaperName.trim().slice(0, 60) : "Custom",
+			accentColor: typeof raw.accentColor === "string" ? raw.accentColor : "#8ab4f8",
+			bgColor: typeof raw.bgColor === "string" ? raw.bgColor : "#202124",
+			surfaceColor: typeof raw.surfaceColor === "string" ? raw.surfaceColor : "#2d2f34",
+			textColor: typeof raw.textColor === "string" ? raw.textColor : "#e8eaed",
+			mutedTextColor: typeof raw.mutedTextColor === "string" ? raw.mutedTextColor : "#9aa0a6",
+			borderColor: typeof raw.borderColor === "string" ? raw.borderColor : "#3c4043",
+			shelfBgColor: typeof raw.shelfBgColor === "string" ? raw.shelfBgColor : (raw.bgColor || "#202124"),
+			windowTitlebarColor: typeof raw.windowTitlebarColor === "string" ? raw.windowTitlebarColor : (raw.surfaceColor || "#2d2f34"),
+			cornerRadius: raw.cornerRadius || "rounded",
+			windowShadow: raw.windowShadow || "soft",
+			glassBlur: Number(raw.glassBlur ?? 12),
+			windowOpacity: Number(raw.windowOpacity ?? 1),
+			shelfOpacity: Number(raw.shelfOpacity ?? 0.9),
+			shelfStyle: raw.shelfStyle || "bar",
+			windowBorderWidth: Number(raw.windowBorderWidth ?? 1),
+			accentGlow: Boolean(raw.accentGlow),
+			uiAnimationSpeed: raw.uiAnimationSpeed || "normal",
+			fontFamily: raw.fontFamily || "default",
+			iconPack: raw.iconPack || "default",
+			titlebarStyle: raw.titlebarStyle || "chromeos",
+			soundPack: raw.soundPack || "default",
+			cursorPack: raw.cursorPack || "default",
+			animatedWallpaper: raw.animatedWallpaper || "",
+			wallpaperDim: Number(raw.wallpaperDim ?? 0),
+			wallpaperCss: typeof raw.wallpaperCss === "string" ? raw.wallpaperCss : "",
+		};
+
+		const slug = manifest.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "mathlabos-theme";
+		const files = buildThemeTemplateFiles({ slug, manifest });
+
+		if (typeof raw.customCss === "string" && raw.customCss.trim()) {
+			const compFile = files.find((f) => f.name === "styles/components.css");
+			if (compFile) compFile.content = sanitizeThemeCss(raw.customCss);
+		}
+
+		const EXT_BY_MIME = {
+			"image/png": "png",
+			"image/jpeg": "jpg",
+			"image/jpg": "jpg",
+			"image/webp": "webp",
+			"image/gif": "gif",
+			"image/svg+xml": "svg",
+			"image/x-icon": "cur",
+			"image/vnd.microsoft.icon": "cur",
+			"audio/mpeg": "mp3",
+			"audio/mp3": "mp3",
+			"audio/wav": "wav",
+			"audio/ogg": "ogg",
+			"audio/webm": "webm",
+		};
+		const decodeDataUrl = (url) => {
+			if (typeof url !== "string") return null;
+			const m = url.match(/^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/i);
+			if (!m) return null;
+			const ext = EXT_BY_MIME[m[1].toLowerCase()];
+			if (!ext) return null;
+			return { ext, buf: Buffer.from(m[2], "base64") };
+		};
+
+		if (raw.customIcons && typeof raw.customIcons === "object" && !Array.isArray(raw.customIcons)) {
+			for (const [appId, dataUrl] of Object.entries(raw.customIcons).slice(0, 30)) {
+				if (!/^[a-zA-Z0-9_-]{1,40}$/.test(appId)) continue;
+				const decoded = decodeDataUrl(dataUrl);
+				if (decoded) {
+					// Replace any starter template icon with the same appId to avoid duplicate ZIP entries
+					for (let idx = files.length - 1; idx >= 0; idx--) {
+						if (files[idx].name.startsWith(`icons/${appId}.`)) files.splice(idx, 1);
+					}
+					files.push({ name: `icons/${appId}.${decoded.ext}`, content: decoded.buf });
+				}
+			}
+		}
+		if (raw.soundUrls && typeof raw.soundUrls === "object" && !Array.isArray(raw.soundUrls)) {
+			for (const [key, dataUrl] of Object.entries(raw.soundUrls)) {
+				if (!["notify", "open", "click", "success"].includes(key)) continue;
+				const decoded = decodeDataUrl(dataUrl);
+				if (decoded) files.push({ name: `sounds/${key}.${decoded.ext}`, content: decoded.buf });
+			}
+		}
+		if (typeof raw.cursorImage === "string" && raw.cursorImage.trim()) {
+			const decoded = decodeDataUrl(raw.cursorImage.trim());
+			if (decoded) files.push({ name: `cursors/cursor.${decoded.ext}`, content: decoded.buf });
+		}
+		if (typeof raw.wallpaperImage === "string" && raw.wallpaperImage.trim()) {
+			const decoded = decodeDataUrl(raw.wallpaperImage.trim());
+			if (decoded) {
+				for (let idx = files.length - 1; idx >= 0; idx--) {
+					if (files[idx].name.startsWith("wallpaper.")) files.splice(idx, 1);
+				}
+				files.push({ name: `wallpaper.${decoded.ext}`, content: decoded.buf });
+			}
+		}
+
+		const zipBuf = createZip(files.map((f) => ({ name: `${slug}/${f.name}`, content: f.content })));
+		res.writeHead(200, {
+			"Content-Type": "application/zip",
+			"Content-Disposition": `attachment; filename="${slug}.zip"`,
+			"Content-Length": zipBuf.length,
+			"Cache-Control": "no-store",
+		});
+		res.end(zipBuf);
+		return;
+	}
+
 	if (req.method === "GET" && pathname === "/api/developers/templates") {
 		return sendJson(res, 200, { templates: DEVELOPER_THEME_TEMPLATES });
 	}
