@@ -2497,12 +2497,70 @@ function OpiumAppTile({ app, onClick }) {
 	);
 }
 
+const CLOAK_PRESETS = [
+	{ id: "off", label: "Off (MathLabOS)", title: "MathLabOS", icon: "/favicon.svg" },
+	{ id: "canvas", label: "Canvas (Dashboard)", title: "Dashboard", icon: "/cloaks/canvas.png" },
+	{ id: "classlink", label: "ClassLink (FCS)", title: "FCS", icon: "/cloaks/classlink.png" },
+	{
+		id: "classroom",
+		label: "Google Classroom",
+		title: "Home - Google Classroom",
+		icon: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2" fill="#1E8E3E"/><rect x="4" y="6" width="16" height="12" fill="#188038"/><circle cx="12" cy="10.5" r="2" fill="#FFF"/><path d="M8.5 15.5c0-1.5 1.6-2.5 3.5-2.5s3.5 1 3.5 2.5" fill="#FFF"/></svg>'),
+	},
+	{
+		id: "docs",
+		label: "Google Docs",
+		title: "Untitled document - Google Docs",
+		icon: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#4285F4" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path fill="#A1C2FA" d="M14 2v6h6z"/><path fill="#FFF" d="M7 11h10v1.5H7zm0 3h10v1.5H7zm0 3h7v1.5H7z"/></svg>'),
+	},
+	{
+		id: "drive",
+		label: "Google Drive",
+		title: "My Drive - Google Drive",
+		icon: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#0F9D58" d="M7.7 4h4.6l-5.6 9.7H2.1z"/><path fill="#FFCD40" d="M12.3 4h4.6l5.6 9.7h-4.6z"/><path fill="#4285F4" d="M4.4 15h15.2l-2.3 4H6.7z"/></svg>'),
+	},
+	{
+		id: "clever",
+		label: "Clever",
+		title: "Clever | Portal",
+		icon: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="#4267B2"/><text x="12" y="16.5" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="13" fill="#FFF">C</text></svg>'),
+	},
+];
+
+function applyTabCloak(presetId) {
+	const preset = CLOAK_PRESETS.find((p) => p.id === presetId) || CLOAK_PRESETS[0];
+	try {
+		localStorage.setItem("mathlab-tab-cloak-v1", preset.id);
+	} catch {}
+	const setDoc = (doc) => {
+		if (!doc) return;
+		doc.title = preset.id === "off" && doc !== window.top?.document ? "MathLab" : preset.title;
+		let link = doc.querySelector('link[rel="icon"]') || doc.querySelector('link[rel~="icon"]');
+		if (!link && doc.head) {
+			link = doc.createElement("link");
+			link.rel = "icon";
+			doc.head.appendChild(link);
+		}
+		if (link) link.href = preset.icon;
+	};
+	try { setDoc(document); } catch {}
+	try { if (window.top && window.top.document && window.top.document !== document) setDoc(window.top.document); } catch {}
+	return preset.id;
+}
+
 function OpiumLanding({ query, setQuery, shortcuts, onNavigate, onOpenInternal }) {
 	const [effectsOn, setEffectsOn] = useState(() => {
 		try { return localStorage.getItem("mathlab-opium-effects") !== "0"; } catch { return true; }
 	});
-	const [cloaked, setCloaked] = useState(false);
+	const [cloakId, setCloakId] = useState(() => {
+		try { return localStorage.getItem("mathlab-tab-cloak-v1") || "off"; } catch { return "off"; }
+	});
+	const [cloakOpen, setCloakOpen] = useState(false);
 	const [pingMs, setPingMs] = useState(null);
+
+	useEffect(() => {
+		if (cloakId && cloakId !== "off") applyTabCloak(cloakId);
+	}, [cloakId]);
 
 	useEffect(() => {
 		let alive = true;
@@ -2526,17 +2584,10 @@ function OpiumLanding({ query, setQuery, shortcuts, onNavigate, onOpenInternal }
 		});
 	};
 
-	const toggleCloak = () => {
-		setCloaked((prev) => {
-			const next = !prev;
-			try {
-				if (window.top && window.top.document) {
-					window.top.document.title = next ? "Home - Google Classroom" : "MathLabOS";
-				}
-				document.title = next ? "Home - Google Classroom" : "MathLab";
-			} catch {}
-			return next;
-		});
+	const selectCloak = (id) => {
+		const applied = applyTabCloak(id);
+		setCloakId(applied);
+		setCloakOpen(false);
 	};
 
 	const extraApps = (shortcuts || [])
@@ -2622,10 +2673,59 @@ function OpiumLanding({ query, setQuery, shortcuts, onNavigate, onOpenInternal }
 						<Icon name="starOutline" size={16} />
 						<span>Effects</span>
 					</button>
-					<button type="button" className={`opium-dock-btn${cloaked ? " active" : ""}`} onClick={toggleCloak}>
-						<Icon name="incognito" size={16} />
-						<span>{cloaked ? "Cloaked" : "Cloak"}</span>
-					</button>
+					<div style={{ position: "relative" }}>
+						<button type="button" className={`opium-dock-btn${cloakId !== "off" ? " active" : ""}`} onClick={() => setCloakOpen((v) => !v)}>
+							<Icon name="incognito" size={16} />
+							<span>{cloakId !== "off" ? `Cloaked: ${CLOAK_PRESETS.find((p) => p.id === cloakId)?.title || "On"}` : "Cloak"}</span>
+						</button>
+						{cloakOpen && (
+							<div
+								style={{
+									position: "absolute",
+									bottom: "calc(100% + 10px)",
+									right: 0,
+									width: 220,
+									background: "rgba(22, 24, 34, 0.96)",
+									border: "1px solid rgba(255,255,255,0.14)",
+									borderRadius: 12,
+									padding: 6,
+									boxShadow: "0 12px 32px rgba(0,0,0,0.55)",
+									backdropFilter: "blur(16px)",
+									display: "flex",
+									flexDirection: "column",
+									gap: 3,
+									zIndex: 50,
+								}}
+							>
+								<div style={{ fontSize: 11, fontWeight: 700, color: "#9aa0a6", padding: "4px 8px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+									Tab Cloak
+								</div>
+								{CLOAK_PRESETS.map((p) => (
+									<button
+										key={p.id}
+										type="button"
+										onClick={() => selectCloak(p.id)}
+										style={{
+											display: "flex",
+											alignItems: "center",
+											gap: 8,
+											padding: "6px 8px",
+											borderRadius: 8,
+											border: "none",
+											background: cloakId === p.id ? "rgba(138, 180, 248, 0.2)" : "transparent",
+											color: "#e8eaed",
+											fontSize: 12,
+											cursor: "pointer",
+											textAlign: "left",
+										}}
+									>
+										<img src={p.icon} alt="" width={16} height={16} style={{ borderRadius: 3, objectFit: "contain", flexShrink: 0 }} />
+										<span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.label}</span>
+									</button>
+								))}
+							</div>
+						)}
+					</div>
 					<button type="button" className="opium-dock-btn" onClick={() => onOpenInternal("settings")}>
 						<Icon name="settings" size={16} />
 						<span>Settings</span>
