@@ -556,7 +556,8 @@ export default function BrowserApp({ windowId, props }) {
 				title={isIncognito ? "Incognito Browser" : "Browser"}
 				src={src}
 				onLoad={handleIframeLoad}
-				sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-downloads allow-modals"
+				allowFullScreen
+				allow="fullscreen *; autoplay *; gamepad *; clipboard-read *; clipboard-write *; microphone *; camera *; display-capture *; accelerometer *; gyroscope *"
 				style={{ flex: "1 1 auto", minHeight: 0, minWidth: 0, border: "none", width: "100%", height: "100%", display: "block" }}
 			/>
 

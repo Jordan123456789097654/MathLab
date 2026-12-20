@@ -30,8 +30,8 @@ function refreshBlocklist() {
 	try {
 		wisp.options.allow_direct_ip = false;
 		wisp.options.allow_udp_streams = false;
-		wisp.options.stream_limit_per_host = 128;
-		wisp.options.stream_limit_total = 512;
+		wisp.options.stream_limit_per_host = 512;
+		wisp.options.stream_limit_total = 2048;
 		const extraDomains = (db.proxyThrottles?.domains || []).map((d) => ({ host: d }));
 		wisp.options.hostname_blacklist = buildPatterns(BLOCKED_HOSTNAME_PATTERNS, [...(db.blocklist || []), ...extraDomains]);
 	} catch (err) {

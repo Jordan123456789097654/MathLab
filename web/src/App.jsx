@@ -229,7 +229,7 @@ function EmbedFrame({ url, title, controller, full = false }) {
 	if (blocked) {
 		return <p className="custom-embed-blocked">{title}: {host} is blocked.</p>;
 	}
-	return <iframe ref={ref} title={title} className={"custom-embed-frame custom-viewer-frame" + (full ? " custom-embed-full" : "")} />;
+	return <iframe ref={ref} title={title} allowFullScreen allow="fullscreen *; autoplay *; gamepad *; clipboard-read *; clipboard-write *" className={"custom-embed-frame custom-viewer-frame" + (full ? " custom-embed-full" : "")} />;
 }
 
 const GLOBE = (
@@ -2284,7 +2284,14 @@ function TabPage({
 
 	return (
 		<>
-			<iframe ref={iframeRef} title="Page" onLoad={handleLoad} className={showWeb ? "active" : ""} />
+			<iframe
+				ref={iframeRef}
+				title="Page"
+				onLoad={handleLoad}
+				allowFullScreen
+				allow="fullscreen *; autoplay *; gamepad *; clipboard-read *; clipboard-write *; microphone *; camera *; display-capture *; accelerometer *; gyroscope *"
+				className={showWeb ? "active" : ""}
+			/>
 			{showWeb && pageError && (
 				<PageErrorScreen
 					detail={pageError}
