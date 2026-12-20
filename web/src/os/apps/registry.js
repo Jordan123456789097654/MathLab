@@ -3,6 +3,7 @@ import React from "react";
 import AppRunner from "./AppRunner.jsx";
 import AdminOsApp from "./AdminOsApp.jsx";
 import AdminTerminalApp from "./AdminTerminalApp.jsx";
+import AiApp from "./AiApp.jsx";
 import BrowserApp from "./BrowserApp.jsx";
 import BibleApp from "./BibleApp.jsx";
 import CalculatorApp from "./CalculatorApp.jsx";
@@ -67,6 +68,7 @@ function GamesBrowserApp({ windowId, props }) {
 
 export const APPS = [
 	{ id: "browser", title: "Browser", icon: "globe", component: BrowserApp, pinned: true, launcher: true },
+	{ id: "ai", title: "MathLab AI", icon: "ai", component: AiApp, pinned: true, launcher: true, defaultSize: { w: 960, h: 640 } },
 	{ id: "games", title: "Games", icon: "gamepad", component: GamesBrowserApp, pinned: true, launcher: true },
 	{ id: "bible", title: "Bible", icon: "book", component: BibleApp, pinned: false, launcher: true },
 	{ id: "files", title: "Files", icon: "folder", component: FilesApp, pinned: true, launcher: true },

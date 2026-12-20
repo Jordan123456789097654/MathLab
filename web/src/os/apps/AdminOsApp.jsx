@@ -1,6 +1,7 @@
 import { StoreReviewTab } from "./AdminStore.jsx";
 import { UsersTab } from "./AdminUsers.jsx";
 import { SafetyTab } from "./AdminSafety.jsx";
+import { AdminAiTab } from "./AdminAiTab.jsx";
 // AdminOsApp — admin-only OS Control Center.
 //
 // Tabs: Migration & Security | Storage | Users | Apps | Store Review | Safety | Crashes | Access Log | Blocked sites | Built-in pages
@@ -21,6 +22,7 @@ const TABS = [
 	"Apps",
 	"Store Review",
 	"Safety",
+	"AI & Groq",
 	"Crashes",
 	"Access Log",
 	"Blocked sites",
@@ -2098,6 +2100,7 @@ export default function AdminOsApp({ windowId, props }) {
 				{tab === "Crashes"              && <CrashesTab />}
 				{tab === "Store Review"         && <StoreReviewTab />}
 				{tab === "Safety"               && <SafetyTab />}
+				{tab === "AI & Groq"            && <AdminAiTab />}
 				{tab === "Access Log"           && <AccessLogTab />}
 				{tab === "Blocked sites"        && <BlockedSitesTab />}
 				{tab === "Built-in pages"       && <PagesTab />}

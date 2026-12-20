@@ -1760,11 +1760,15 @@ export default function App() {
 			id="browser"
 			className={
 				(activeTab?.incognito ? "incognito-mode" : "") +
-				(state.settings.compactTabs ? " compact-tabs" : "")
+				(state.settings.compactTabs ? " compact-tabs" : "") +
+				(new URLSearchParams(window.location.search).get("minimal") === "1" ? " is-minimal" : "")
 			}
 			onClick={() => { setMenu(null); setSiteOpen(false); setWsOpen(false); }}
 		>
 			<MaintenanceBanner scheduledMaintenance={site?.scheduledMaintenance} />
+			{new URLSearchParams(window.location.search).get("minimal") === "1" && (
+				<style>{`.is-minimal #tabstrip, .is-minimal #toolbar, .is-minimal .bookmarks-bar, .is-minimal #bookmarks-bar { display: none !important; }`}</style>
+			)}
 			<div id="tabstrip">
 				<div className="workspace-picker" onClick={(e) => e.stopPropagation()}>
 					<button

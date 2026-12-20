@@ -55,6 +55,7 @@ import { createAdminTools } from "./adminTools.js";
 import { createWebhooks, discordTimestamp } from "./lib/webhooks.js";
 import { createShop } from "./lib/shop.js";
 import { createZip, extractZip } from "./lib/zip.js";
+import { createAiService, defaultAiState } from "./lib/ai.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "public");
@@ -702,16 +703,7 @@ function normalize(parsed = {}) {
 		dm: { threads: {}, messages: [], reports: [], ...(parsed.dm || {}) },
 		files: { items: {}, versions: {}, links: {}, ...(parsed.files || {}) },
 		store: { apps: {}, reviews: {}, packages: {}, ...(parsed.store || {}) },
-		ai: parsed.ai ? {
-			chats: {},
-			settings: {},
-			flags: [],
-			usage: {},
-			presets: {},
-			resources: {},
-			blocked: [],
-			...parsed.ai,
-		} : undefined,
+		ai: defaultAiState(parsed.ai || {}),
 		forum: { topics: {}, posts: [], reports: [], ...(parsed.forum || {}) },
 		adminOs: { crashReports: [], accessLog: [], killList: [], userLimits: {}, ...(parsed.adminOs || {}) },
 		leaderboards: { snake: [], "2048": [], minesweeper: [], typing: [], flappy: [], breakout: [], reaction: [], memory: [], ...(parsed.leaderboards || {}) },
@@ -801,6 +793,7 @@ const chat = createChat({
 
 // The AI friend: chat, photos, customization, safety checks and admin flags.
 const ai = createAi({ getDb: () => db, saveDb, sessionFor, isAdminAccount, rateLimited, sendJson, audit });
+const aiService = createAiService({ getDb: () => db, saveDb });
 
 const webhooks = createWebhooks({ getDb: () => db, saveDb });
 const shop = createShop({ getDb: () => db, saveDb });
@@ -2461,9 +2454,74 @@ async function handleApi(req, res, pathname) {
 	}
 
 	if (pathname.startsWith("/api/ai")) {
-			const handled = await ai.handle(req, res, pathname, body);
-			if (handled !== false) return;
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Sign in to use MathLab AI." });
+		const user = db.users[me.email];
+		if (!user) return sendJson(res, 401, { error: "Account not found." });
+
+		if (req.method === "GET" && pathname === "/api/ai/config") {
+			return sendJson(res, 200, aiService.getUserConfig(user));
 		}
+		if (req.method === "GET" && pathname === "/api/ai/chats") {
+			return sendJson(res, 200, { chats: aiService.getUserChats(user) });
+		}
+		if (req.method === "DELETE" && pathname.startsWith("/api/ai/chats/")) {
+			const chatId = safeDecode(pathname.slice("/api/ai/chats/".length));
+			if (!chatId || !aiService.deleteUserChat(user, chatId)) {
+				return sendJson(res, 404, { error: "Chat not found." });
+			}
+			return sendJson(res, 200, { ok: true });
+		}
+		if (req.method === "POST" && pathname === "/api/ai/chat") {
+			if (rateLimited("ai:" + me.email, 25, 60 * 1000)) {
+				return sendJson(res, 429, { error: "You are sending messages too quickly. Wait a moment and try again." });
+			}
+			const result = await aiService.handleChat({ username: me.email, user, body, res });
+			if (!result?.streamed) {
+				return sendJson(res, result?.status || 400, result || { error: "AI request failed." });
+			}
+			return;
+		}
+		if (req.method === "GET" && pathname === "/api/ai/admin") {
+			if (!isAdminAccount(me.email)) return sendJson(res, 403, { error: "Admins only." });
+			return sendJson(res, 200, aiService.getAdminState());
+		}
+		if (req.method === "GET" && pathname === "/api/ai/flags") {
+			if (!isAdminAccount(me.email)) return sendJson(res, 403, { error: "Admins only." });
+			return sendJson(res, 200, { flags: aiService.getAdminState().flags });
+		}
+		const resolveMatch = pathname.match(/^\/api\/ai\/flags\/([a-f0-9]+)\/resolve$/);
+		if (req.method === "POST" && resolveMatch) {
+			if (!isAdminAccount(me.email)) return sendJson(res, 403, { error: "Admins only." });
+			const flag = aiService.resolveFlag(resolveMatch[1], me.email);
+			if (!flag) return sendJson(res, 404, { error: "Flag not found." });
+			audit(me.email, "ai:flag-reviewed", flag.id);
+			return sendJson(res, 200, { ok: true, flag });
+		}
+		if (req.method === "PUT" && pathname === "/api/ai/resources") {
+			if (!isAdminAccount(me.email)) return sendJson(res, 403, { error: "Admins only." });
+			const result = aiService.updateResource(body?.country, body?.text);
+			if (!result.ok) return sendJson(res, result.status || 400, { error: result.error });
+			audit(me.email, "ai:resources", body?.country || "");
+			return sendJson(res, 200, { ok: true, resources: result.resources });
+		}
+		if (req.method === "POST" && pathname === "/api/ai/blocked") {
+			if (!isAdminAccount(me.email)) return sendJson(res, 403, { error: "Admins only." });
+			const result = aiService.updateBlockedTopics(body);
+			if (!result.ok) return sendJson(res, result.status || 400, { error: result.error });
+			audit(me.email, "ai:blocked", body?.add || body?.remove || "");
+			return sendJson(res, 200, { blocked: result.blocked, blockedTopics: result.blockedTopics });
+		}
+		if (req.method === "POST" && pathname === "/api/ai/enabled") {
+			if (!isAdminAccount(me.email)) return sendJson(res, 403, { error: "Admins only." });
+			const updated = aiService.updateConfig({ enabled: body?.enabled !== false });
+			audit(me.email, updated.enabled ? "ai:on" : "ai:off", "");
+			return sendJson(res, 200, { enabled: updated.enabled });
+		}
+
+		const handled = await ai.handle(req, res, pathname, body);
+		if (handled !== false) return;
+	}
 
 	// ----- site icons (public, so signed-out users see real icons too) -----
 
@@ -4496,6 +4554,35 @@ function getServerBuildId() {
 		if (!session) return sendJson(res, 401, { error: "Not signed in." });
 		if (!session.isAdmin) return sendJson(res, 403, { error: "Admins only." });
 		const actor = session.email;
+
+		if (req.method === "GET" && pathname === "/api/admin/ai") {
+			return sendJson(res, 200, aiService.getAdminState());
+		}
+		if (req.method === "POST" && pathname === "/api/admin/ai/config") {
+			const updated = aiService.updateConfig(body || {});
+			audit(actor, "admin:ai-config", "");
+			return sendJson(res, 200, updated);
+		}
+		if (req.method === "POST" && pathname === "/api/admin/ai/keys") {
+			const action = body?.action;
+			if (action === "add") {
+				const result = aiService.addAdminKey(body?.key, body?.label);
+				if (!result.ok) return sendJson(res, result.status || 400, { error: result.error });
+				audit(actor, "admin:ai-key-add", result.key.label);
+				return sendJson(res, 200, result);
+			}
+			if (action === "remove") {
+				const result = aiService.removeAdminKey(body?.id);
+				if (!result.ok) return sendJson(res, result.status || 400, { error: result.error });
+				audit(actor, "admin:ai-key-remove", body?.id || "");
+				return sendJson(res, 200, result);
+			}
+			if (action === "test") {
+				const result = await aiService.testKeys();
+				return sendJson(res, 200, result);
+			}
+			return sendJson(res, 400, { error: "Unsupported key action." });
+		}
 
 		if (pathname === "/api/admin/pages") {
 			db.customPages ||= [];

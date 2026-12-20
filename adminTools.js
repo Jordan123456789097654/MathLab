@@ -191,6 +191,11 @@ export function createAdminTools(ctx) {
 				.map(([name, u]) => ({
 					username: name,
 					role: isAdminAccount(name) ? "admin" : u.role === "mod" ? "moderator" : "user",
+					siteRole: u.siteRole || (isAdminAccount(name) ? "admin" : u.role === "mod" ? "mod" : "member"),
+					accountVersion: u.accountVersion || 1,
+					isLegacy: (u.accountVersion || 1) < 2,
+					migratedAt: u.migratedAt || null,
+					lockedUntil: u.lockedUntil || 0,
 					suspended: !!u.suspended,
 					banned: !!u.banned,
 					chatMuted: (u.chatMutedUntil || 0) > now,

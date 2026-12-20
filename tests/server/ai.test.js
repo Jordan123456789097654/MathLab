@@ -1,0 +1,225 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Readable } from "node:stream";
+import {
+	GROQ_MODELS,
+	DEFAULT_AI_CONFIG,
+	maskKey,
+	resolveModel,
+	createAiService,
+} from "../../lib/ai.js";
+
+function makeMockRes() {
+	const chunks = [];
+	const res = {
+		statusCode: 200,
+		headers: {},
+		writableEnded: false,
+		writeHead(code, headers) {
+			this.statusCode = code;
+			this.headers = headers || {};
+		},
+		write(chunk) {
+			chunks.push(String(chunk));
+		},
+		end() {
+			this.writableEnded = true;
+		},
+		get body() {
+			return chunks.join("");
+		},
+	};
+	return res;
+}
+
+function makeSseResponse(lines) {
+	return {
+		ok: true,
+		status: 200,
+		headers: new Headers(),
+		body: Readable.from(lines.map((l) => Buffer.from(l, "utf8"))),
+	};
+}
+
+test("GROQ_MODELS includes expected flagship, fast, vision, and reasoning models", () => {
+	const ids = GROQ_MODELS.map((m) => m.id);
+	assert.ok(ids.includes("llama-3.3-70b-versatile"));
+	assert.ok(ids.includes("llama-3.1-8b-instant"));
+	assert.ok(ids.includes("meta-llama/llama-4-scout-17b-16e-instruct"));
+	assert.ok(ids.includes("llama-3.2-90b-vision-preview"));
+	assert.ok(ids.includes("deepseek-r1-distill-llama-70b"));
+	assert.ok(ids.includes("qwen-qwq-32b"));
+	assert.ok(ids.includes("gemma2-9b-it"));
+});
+
+test("resolveModel auto-routes to vision model when image is attached", () => {
+	const model = resolveModel("llama-3.3-70b-versatile", true, DEFAULT_AI_CONFIG);
+	assert.equal(model, "meta-llama/llama-4-scout-17b-16e-instruct");
+
+	const textModel = resolveModel("llama-3.1-8b-instant", false, DEFAULT_AI_CONFIG);
+	assert.equal(textModel, "llama-3.1-8b-instant");
+});
+
+test("admin key add, remove, masking, and testKeys", async () => {
+	const db = { users: {} };
+	let saves = 0;
+	const calls = [];
+	const ai = createAiService({
+		getDb: () => db,
+		saveDb: () => { saves += 1; },
+		env: { GROQ_API_KEYS: "gsk_env_key_12345678" },
+		fetchImpl: async (url, opts) => {
+			calls.push({ url, auth: opts.headers.Authorization });
+			return { ok: true, status: 200, headers: new Headers() };
+		},
+	});
+
+	assert.equal(maskKey("gsk_abcdefghijklmnop"), "gsk_...mnop");
+	assert.equal(maskKey("short"), "****");
+
+	const added = ai.addAdminKey("gsk_admin_secret_9876", "Backup Key");
+	assert.equal(added.ok, true);
+	assert.equal(added.key.hint, "gsk_...9876");
+	assert.ok(!("key" in added.key));
+	assert.equal(saves, 1);
+
+	const adminState = ai.getAdminState();
+	assert.equal(adminState.keys.length, 2);
+	assert.equal(adminState.keys[0].source, "env");
+	assert.equal(adminState.keys[1].source, "admin");
+	assert.equal(adminState.keys[1].hint, "gsk_...9876");
+
+	const tested = await ai.testKeys();
+	assert.equal(tested.results.length, 2);
+	assert.ok(tested.results.every((r) => r.ok && r.status === 200));
+	assert.equal(calls.length, 2);
+
+	const removed = ai.removeAdminKey(added.key.id);
+	assert.equal(removed.ok, true);
+	assert.equal(ai.getAdminState().keys.length, 1);
+});
+
+test("key rotation and 429 cooldown automatically falls back to next healthy key", async () => {
+	const db = { users: { alice: {} } };
+	let nowMs = 1_700_000_000_000;
+	const usedKeys = [];
+
+	const ai = createAiService({
+		getDb: () => db,
+		saveDb: () => {},
+		env: { GROQ_API_KEYS: "gsk_first_key_1111,gsk_second_key_2222" },
+		now: () => nowMs,
+		cooldownMs: 60_000,
+		fetchImpl: async (_url, opts) => {
+			const token = opts.headers.Authorization.replace("Bearer ", "");
+			usedKeys.push(token);
+			if (token === "gsk_first_key_1111") {
+				return { ok: false, status: 429, headers: new Headers() };
+			}
+			return makeSseResponse([
+				'data: {"choices":[{"delta":{"content":"Hello "}}]}\n\n',
+				'data: {"choices":[{"delta":{"content":"world!"}}]}\n\n',
+				"data: [DONE]\n\n",
+			]);
+		},
+	});
+
+	const res = makeMockRes();
+	const result = await ai.handleChat({
+		username: "alice",
+		user: db.users.alice,
+		body: { message: "Hi there" },
+		res,
+	});
+
+	assert.equal(result.streamed, true);
+	assert.deepEqual(usedKeys, ["gsk_first_key_1111", "gsk_second_key_2222"]);
+	assert.ok(res.body.includes('{"delta":"Hello "}'));
+	assert.ok(res.body.includes('{"delta":"world!"}'));
+	assert.ok(res.body.includes('"done":true'));
+
+	// First key should be cooling down, so only second key is healthy
+	const healthy = ai.getHealthyKeys();
+	assert.equal(healthy.length, 1);
+	assert.equal(healthy[0].key, "gsk_second_key_2222");
+
+	// Advance clock past cooldown: first key becomes healthy again
+	nowMs += 61_000;
+	assert.equal(ai.getHealthyKeys().length, 2);
+});
+
+test("daily limit enforcement per UTC day", async () => {
+	let nowMs = Date.UTC(2026, 11, 20, 12, 0, 0);
+	const db = {
+		users: { bob: {} },
+		ai: { dailyLimit: 2 },
+	};
+
+	const ai = createAiService({
+		getDb: () => db,
+		saveDb: () => {},
+		env: { GROQ_API_KEY: "gsk_test_key_123456" },
+		now: () => nowMs,
+		fetchImpl: async () => makeSseResponse([
+			'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n',
+			"data: [DONE]\n\n",
+		]),
+	});
+
+	for (let i = 0; i < 2; i++) {
+		const res = makeMockRes();
+		const out = await ai.handleChat({ username: "bob", user: db.users.bob, body: { message: `msg ${i}` }, res });
+		assert.equal(out.streamed, true);
+	}
+
+	assert.equal(ai.getRemainingForUser(db.users.bob), 0);
+
+	// 3rd message on same UTC day is rejected with 429
+	const blockedRes = makeMockRes();
+	const blocked = await ai.handleChat({ username: "bob", user: db.users.bob, body: { message: "msg 3" }, res: blockedRes });
+	assert.equal(blocked.status, 429);
+	assert.equal(blocked.remaining, 0);
+
+	// Next UTC day resets count
+	nowMs += 24 * 60 * 60 * 1000;
+	assert.equal(ai.getRemainingForUser(db.users.bob), 2);
+});
+
+test("blocked topic flagging records excerpt without saving images", async () => {
+	const db = {
+		users: { charlie: {} },
+		ai: { blockedTopics: ["cheating"] },
+	};
+
+	const ai = createAiService({
+		getDb: () => db,
+		saveDb: () => {},
+		env: { GROQ_API_KEY: "gsk_test_key_123456" },
+		fetchImpl: async () => {
+			throw new Error("Should not call Groq for blocked topics");
+		},
+	});
+
+	const res = makeMockRes();
+	const out = await ai.handleChat({
+		username: "charlie",
+		user: db.users.charlie,
+		body: {
+			message: "Can you help with CHEATING on the test?",
+			imageDataUrl: "data:image/png;base64,AAAA",
+		},
+		res,
+	});
+
+	assert.equal(out.status, 400);
+	assert.equal(out.blocked, true);
+	assert.equal(db.ai.flags.length, 1);
+	assert.equal(db.ai.flags[0].user, "charlie");
+	assert.equal(db.ai.flags[0].resolved, false);
+	assert.ok(db.ai.flags[0].excerpt.includes("CHEATING"));
+	assert.equal("imageDataUrl" in db.ai.flags[0], false);
+
+	const resolved = ai.resolveFlag(db.ai.flags[0].id, "admin");
+	assert.equal(resolved.resolved, true);
+	assert.equal(resolved.resolvedBy, "admin");
+});

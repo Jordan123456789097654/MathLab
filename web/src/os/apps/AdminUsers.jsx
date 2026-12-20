@@ -16,7 +16,7 @@ const FILTERS = [
 ];
 
 function isUserV2(u) {
-	return u?.schemaVersion === 2 || u?.version === 2 || u?.migrated === true || u?.isV2 === true || u?.authVersion === 2;
+	return (Number(u?.accountVersion) >= 2) || u?.isLegacy === false || Boolean(u?.migratedAt) || u?.schemaVersion === 2 || u?.version === 2 || u?.migrated === true || u?.isV2 === true || u?.authVersion === 2;
 }
 
 function isUserLocked(u) {
