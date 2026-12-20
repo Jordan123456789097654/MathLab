@@ -502,45 +502,6 @@ export default function BrowserApp({ windowId, props }) {
 
 	return (
 		<div className={`ml-browser-shell${isIncognito ? " ml-browser-incognito" : ""}`}>
-			{/* ChromeOS Browser Utility Bar */}
-			<div className="ml-browser-topbar">
-				{isIncognito && (
-					<span className="ml-incognito-badge" title="Incognito mode active">
-						🕵️ Incognito
-					</span>
-				)}
-				<span className="ml-browser-url-pill" title={currentUrl}>
-					{isIncognito ? `Private session (${privateTabs.length} tab${privateTabs.length === 1 ? "" : "s"})` : "MathLab Browser"}
-				</span>
-				<span className="ml-browser-spacer" />
-				<button
-					className="ml-browser-btn ml-browser-btn-incognito"
-					onClick={openIncognito}
-					title="Open New Incognito Window"
-				>
-					🕵️ New Incognito
-				</button>
-				<button
-					className={`ml-browser-btn${shareOpen ? " active" : ""}`}
-					onClick={openShareSheet}
-					title="Share URL & QR Code"
-				>
-					↗ Share
-				</button>
-				<button
-					className={`ml-browser-btn${drawerOpen ? " active" : ""}`}
-					onClick={() => setDrawerOpen((v) => !v)}
-					title="Toggle Download Manager"
-				>
-					⬇ Downloads
-					{downloads.length > 0 && (
-						<span className="ml-browser-badge">
-							{activeDownloadsCount > 0 ? activeDownloadsCount : downloads.length}
-						</span>
-					)}
-				</button>
-			</div>
-
 			{/* Incognito Banner */}
 			{isIncognito && (
 				<div className="ml-incognito-banner" role="status">
