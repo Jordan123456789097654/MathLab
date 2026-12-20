@@ -903,6 +903,7 @@ const aiModerator = createAiModerator({
 		}
 		webhooks.dispatch("mod-logs", { title, color, timestamp: entry.at || Date.now(), fields });
 		webhooks.dispatch("ai-logs", { title, color, timestamp: entry.at || Date.now(), fields });
+		webhooks.dispatch("ai-mod-logs", { title, color, timestamp: entry.at || Date.now(), fields });
 	},
 });
 const shop = createShop({ getDb: () => db, saveDb });

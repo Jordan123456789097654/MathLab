@@ -63,6 +63,7 @@ export const COMMAND_HELP = [
 	"ai keys                      Groq keys: which are cooling down and when they reset (keys are masked)",
 	"webhook list                 show Discord webhook channels, status, and masked URLs",
 	"webhook set <ch> <url>       set a Discord webhook URL for a channel and enable it",
+	"webhook set-many <ch>=<url> ...  set and enable multiple webhooks at once (also: setmany, bulk)",
 	"webhook test <ch>            send a test Discord embed and report HTTP status",
 	"webhook enable|disable <ch>  enable or disable a webhook channel",
 	"webhook clear <ch>           clear a webhook URL and disable it",
@@ -509,6 +510,30 @@ export function createAdminCommands(ctx) {
 
 			webhook: async (arg) => {
 				if (!webhooks) throw new Error("Webhooks subsystem is not configured.");
+				const CHANNEL_ALIASES = {
+					ai: "ai-logs",
+					"ai-logs": "ai-logs",
+					app: "app-logs",
+					"app-logs": "app-logs",
+					proxy: "proxy-logs",
+					"proxy-logs": "proxy-logs",
+					mod: "mod-logs",
+					"mod-logs": "mod-logs",
+					chat: "chat-logs",
+					"chat-logs": "chat-logs",
+					login: "login-logs",
+					"login-logs": "login-logs",
+					"ai-mod": "ai-mod-logs",
+					aimod: "ai-mod-logs",
+					"ai-moderation": "ai-mod-logs",
+					ai_moderation: "ai-mod-logs",
+					"ai-mod-logs": "ai-mod-logs",
+				};
+				const resolveChannel = (raw) => {
+					const key = String(raw || "").trim().toLowerCase();
+					return CHANNEL_ALIASES[key] || key;
+				};
+
 				const parts = String(arg || "").trim().split(/\s+/).filter(Boolean);
 				const sub = (parts[0] || "").toLowerCase();
 				if (!sub || sub === "list") {
@@ -521,14 +546,46 @@ export function createAdminCommands(ctx) {
 					return lines.join("\n");
 				}
 				if (sub === "set") {
-					const ch = parts[1] || "";
+					const ch = resolveChannel(parts[1]);
 					const url = parts.slice(2).join(" ");
 					if (!ch || !url) throw new Error("Usage: webhook set <channel> <url>");
 					const res = webhooks.setWebhook(ch, url);
 					return `Webhook ${ch} set and enabled (${maskWebhookUrl(res.url)}).`;
 				}
+				if (sub === "set-many" || sub === "setmany" || sub === "bulk") {
+					const pairs = parts.slice(1);
+					if (pairs.length === 0) {
+						throw new Error("Usage: webhook set-many <channel>=<url> [<channel>=<url> ...]");
+					}
+					const lines = [];
+					let succeeded = 0;
+					let failed = 0;
+					for (const token of pairs) {
+						const eqIdx = token.indexOf("=");
+						if (eqIdx <= 0 || eqIdx === token.length - 1) {
+							failed += 1;
+							lines.push(`  ✗ ${token}: invalid format (expected <channel>=<url>)`);
+							continue;
+						}
+						const rawCh = token.slice(0, eqIdx);
+						const url = token.slice(eqIdx + 1);
+						const ch = resolveChannel(rawCh);
+						try {
+							const res = webhooks.setWebhook(ch, url);
+							succeeded += 1;
+							lines.push(`  ✓ ${ch} -> ${maskWebhookUrl(res.url)} (enabled)`);
+						} catch (err) {
+							failed += 1;
+							lines.push(`  ✗ ${ch}: ${err.message}`);
+						}
+					}
+					if (succeeded === 0) {
+						throw new Error(`Failed to set webhooks:\n${lines.join("\n")}`);
+					}
+					return `Updated ${succeeded} webhook(s)${failed ? ` (${failed} failed)` : ""}:\n${lines.join("\n")}`;
+				}
 				if (sub === "test") {
-					const ch = parts[1] || "";
+					const ch = resolveChannel(parts[1]);
 					if (!ch) throw new Error("Usage: webhook test <channel>");
 					const result = await webhooks.testChannel(ch);
 					if (!result.ok) {
@@ -537,19 +594,19 @@ export function createAdminCommands(ctx) {
 					return `Webhook test for ${ch} succeeded (HTTP ${result.status}).`;
 				}
 				if (sub === "enable" || sub === "disable") {
-					const ch = parts[1] || "";
+					const ch = resolveChannel(parts[1]);
 					if (!ch) throw new Error(`Usage: webhook ${sub} <channel>`);
 					const enabled = sub === "enable";
 					webhooks.enableWebhook(ch, enabled);
 					return `Webhook ${ch} ${enabled ? "enabled" : "disabled"}.`;
 				}
 				if (sub === "clear") {
-					const ch = parts[1] || "";
+					const ch = resolveChannel(parts[1]);
 					if (!ch) throw new Error("Usage: webhook clear <channel>");
 					webhooks.clearWebhook(ch);
 					return `Webhook ${ch} cleared and disabled.`;
 				}
-				throw new Error("Usage: webhook list | set <ch> <url> | test <ch> | enable <ch> | disable <ch> | clear <ch>");
+				throw new Error("Usage: webhook list | set <ch> <url> | set-many <ch>=<url>... | test <ch> | enable <ch> | disable <ch> | clear <ch>");
 			},
 	};
 

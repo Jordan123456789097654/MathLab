@@ -11,7 +11,7 @@ import {
 	createWebhooks,
 } from "../../lib/webhooks.js";
 
-test("supported webhook channels match exact 6 names", () => {
+test("supported webhook channels match exact 7 names", () => {
 	assert.deepEqual(WEBHOOK_CHANNELS, [
 		"login-logs",
 		"chat-logs",
@@ -19,6 +19,7 @@ test("supported webhook channels match exact 6 names", () => {
 		"proxy-logs",
 		"app-logs",
 		"ai-logs",
+		"ai-mod-logs",
 	]);
 	for (const ch of WEBHOOK_CHANNELS) {
 		assert.equal(isValidChannel(ch), true);
@@ -87,7 +88,7 @@ test("config persistence in db.webhooks via saveDb and channel validation", () =
 	});
 
 	const initial = webhooks.getConfig();
-	assert.equal(Object.keys(initial).length, 6);
+	assert.equal(Object.keys(initial).length, 7);
 	assert.deepEqual(initial["login-logs"], { url: "", enabled: false });
 
 	assert.throws(() => webhooks.setWebhook("bad-channel", "https://discord.com/api/webhooks/1/a"), /Unknown channel/);

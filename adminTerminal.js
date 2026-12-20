@@ -177,8 +177,9 @@ export function createAdminTerminal(ctx) {
 			}
 
 			// Parse command name and optional argument.
-			// Reject any body longer than 256 characters to prevent abuse.
-			if (body.command.length > 256) {
+			// Reject overly long commands to prevent abuse (allow longer payloads for bulk webhook setup).
+			const maxCmdLen = /^webhook\b/i.test(body.command.trim()) ? 4096 : 256;
+			if (body.command.length > maxCmdLen) {
 				sendJson(res, 400, { error: "Command string too long." });
 				return true;
 			}
