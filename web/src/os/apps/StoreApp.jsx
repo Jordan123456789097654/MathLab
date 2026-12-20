@@ -1109,41 +1109,6 @@ function ThemesView() {
 export default function StoreApp() {
 	return <DisabledStoreAppLegacy betaUnlocked />;
 }
-				justifyContent: "center",
-				height: "100%",
-				padding: 24,
-				textAlign: "center",
-			}}
-		>
-			<div style={{ maxWidth: 420 }}>
-				<h2 style={{ margin: "0 0 8px", fontSize: 20 }}>App Store is disabled</h2>
-				<p className="st-muted" style={{ margin: "0 0 18px", fontSize: 14 }}>
-					Please head to <code>mathlab://games</code>
-				</p>
-				<div style={{ display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
-					<button
-						type="button"
-						className="st-btn st-btn--primary"
-						onClick={() => openApp("browser", { url: "mathlab://games" })}
-					>
-						Open mathlab://games
-					</button>
-					<button
-						type="button"
-						className="st-btn"
-						onClick={() => {
-							navigator.clipboard?.writeText?.("mathlab://games").catch(() => {});
-							setCopied(true);
-							setTimeout(() => setCopied(false), 2000);
-						}}
-					>
-						{copied ? "Copied!" : "Copy link"}
-					</button>
-				</div>
-			</div>
-		</div>
-	);
-}
 
 function DisabledStoreAppLegacy({ betaUnlocked = false }) {
 	const { openApp } = useWindows();
