@@ -2501,6 +2501,7 @@ const CLOAK_PRESETS = [
 	{ id: "off", label: "Off (MathLabOS)", title: "MathLabOS", icon: "/favicon.svg" },
 	{ id: "canvas", label: "Canvas (Dashboard)", title: "Dashboard", icon: "/cloaks/canvas.png" },
 	{ id: "classlink", label: "ClassLink (FCS)", title: "FCS", icon: "/cloaks/classlink.png" },
+	{ id: "campus", label: "Infinite Campus", title: "Student Profile", icon: "/cloaks/infinite-campus.png" },
 	{
 		id: "classroom",
 		label: "Google Classroom",
