@@ -166,14 +166,7 @@ function crashCount() {
 	}
 }
 
-// The welcome tour is shown once per account.
-function tourSeen(account) {
-	try {
-		return JSON.parse(localStorage.getItem("mathlabos-tour-v1") ?? "{}")[account] === true;
-	} catch {
-		return false;
-	}
-}
+// The welcome tutorial is tracked per-account on the server (`tutorialCompleted`).
 
 // ---------------------------------------------------------------------------
 // Wallpaper helpers — gradient index persisted, image URL kept in memory only
@@ -461,7 +454,22 @@ function DesktopLayer({ account, onLock, onExit, hidden }) {
 	}, [windows, killedIds, closeWindow, notify]);
 
 	const [launcherOpen, setLauncherOpen] = useState(false);
-	const [tourOpen, setTourOpen] = useState(() => !tourSeen(account));
+	const [tourOpen, setTourOpen] = useState(false);
+	useEffect(() => {
+		if (!account) {
+			setTourOpen(false);
+			return;
+		}
+		let cancelled = false;
+		api("GET", "/api/me")
+			.then((me) => {
+				if (!cancelled && me && me.tutorialCompleted !== true) {
+					setTourOpen(true);
+				}
+			})
+			.catch(() => {});
+		return () => { cancelled = true; };
+	}, [account]);
 	const [overviewOpen, setOverviewOpen] = useState(false);
 	const [wallpaper, setWallpaper] = useState(loadWallpaper);
 	const wallpaperUrlRef = useRef(null);

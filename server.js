@@ -2116,6 +2116,7 @@ function getServerBuildId() {
 			achievements: user.achievements || [],
 			acknowledgedHolidays: Array.isArray(user.acknowledgedHolidays) ? user.acknowledgedHolidays : [],
 			tabCloak: user.tabCloak || "off",
+			tutorialCompleted: Boolean(user.tutorialCompleted),
 			securityLog: (user.securityLog || []).slice(0, 20),
 			notices: (user.notices || []).slice(0, 10),
 		});
@@ -2147,6 +2148,16 @@ function getServerBuildId() {
 		user.tabCloak = id;
 		saveDb();
 		return sendJson(res, 200, { ok: true, tabCloak: user.tabCloak });
+	}
+
+	if (req.method === "POST" && pathname === "/api/me/tutorial-complete") {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		const user = db.users[me.email];
+		if (!user) return sendJson(res, 404, { error: "User not found." });
+		user.tutorialCompleted = body?.completed !== false;
+		saveDb();
+		return sendJson(res, 200, { ok: true, tutorialCompleted: Boolean(user.tutorialCompleted) });
 	}
 
 	if (req.method === "POST" && pathname === "/api/auth/logout") {
