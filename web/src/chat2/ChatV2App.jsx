@@ -600,7 +600,13 @@ function ThreadDrawer({ parentMsg, channelId, channelName, wsEvents, isFollowed 
 			} else if (event.type === "edit" && event.message) {
 				setReplies((prev) => prev.map((m) => (m.id === event.message.id ? { ...m, ...event.message } : m)));
 			} else if (event.type === "delete" && event.message) {
-				setReplies((prev) => prev.filter((m) => m.id !== event.message.id));
+				setReplies((prev) =>
+					prev.map((m) =>
+						m.id === event.message.id
+							? { ...m, ...event.message, deleted: true, text: "", html: "", attachments: [] }
+							: m
+					)
+				);
 			}
 		});
 	}, [wsEvents, parentMsg?.id]);

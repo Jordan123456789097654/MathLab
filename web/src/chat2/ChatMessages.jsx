@@ -433,7 +433,24 @@ function Message({
 }) {
 	const [avatarFailed, setAvatarFailed] = useState(false);
 
-	if (msg.deleted) return null;
+	if (msg.deleted) {
+		const byMod = Boolean(msg.deletedByMod || (msg.deletedBy && msg.deletedBy !== msg.author?.id && msg.deletedBy !== msg.author));
+		return (
+			<div
+				className="chat2-msg chat2-msg-deleted"
+				style={{
+					padding: "4px 16px",
+					fontSize: "0.82rem",
+					fontStyle: "italic",
+					color: "var(--chat2-muted, #94a3b8)",
+					opacity: 0.78,
+					userSelect: "none",
+				}}
+			>
+				{byMod ? "Message deleted by a moderator" : "Message deleted by user"}
+			</div>
+		);
+	}
 
 	const isFirst =
 		!prev ||
@@ -916,7 +933,13 @@ export default function ChatMessages({
 					prev.map((m) => (m.id === event.message.id ? { ...m, ...event.message } : m))
 				);
 			} else if (type === "delete") {
-				setMessages((prev) => prev.filter((m) => m.id !== event.message?.id));
+				setMessages((prev) =>
+					prev.map((m) =>
+						m.id === event.message?.id
+							? { ...m, ...event.message, deleted: true, text: "", html: "", attachments: [], reactions: {}, poll: null }
+							: m
+					)
+				);
 			} else if (type === "reaction" && event.message) {
 				setMessages((prev) =>
 					prev.map((m) => (m.id === event.message.id ? { ...m, reactions: event.message.reactions } : m))

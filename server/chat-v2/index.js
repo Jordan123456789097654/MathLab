@@ -263,7 +263,16 @@ export function createChatV2(ctx) {
 		if (!msg) return null;
 		const overrides = { [msg.author]: roleOf(msg.author) };
 		const pub = publicMessage(msg, v2().files, db(), onlineUsers(), overrides);
-		if (pub && !pub.deleted) {
+		if (pub && msg.deleted) {
+			pub.deleted = true;
+			pub.deletedByMod = Boolean(msg.deletedByMod || (msg.deletedBy && msg.deletedBy !== msg.author));
+			pub.text = "";
+			pub.html = "";
+			pub.attachments = [];
+			pub.reactions = {};
+			pub.embeds = [];
+			pub.poll = null;
+		} else if (pub && !pub.deleted) {
 			pub.threadCount = msg.channelId
 				? v2().messages.filter((m) => !m.deleted && m.threadParentId === msg.id).length
 				: 0;
@@ -398,7 +407,7 @@ export function createChatV2(ctx) {
 	function getChannelMessages(channelId, before, limit) {
 		const n = Number(limit);
 		const lim = Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 50) : 50;
-		let msgs = v2().messages.filter((m) => m.channelId === channelId && !m.deleted);
+		let msgs = v2().messages.filter((m) => m.channelId === channelId);
 		if (before) {
 			const idx = msgs.findIndex((m) => m.id === before);
 			if (idx !== -1) msgs = msgs.slice(0, idx);
@@ -409,7 +418,7 @@ export function createChatV2(ctx) {
 	function getDmMessages(dmId, before, limit) {
 		const n = Number(limit);
 		const lim = Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 50) : 50;
-		let msgs = v2().dmMessages.filter((m) => m.dmId === dmId && !m.deleted);
+		let msgs = v2().dmMessages.filter((m) => m.dmId === dmId);
 		if (before) {
 			const idx = msgs.findIndex((m) => m.id === before);
 			if (idx !== -1) msgs = msgs.slice(0, idx);
@@ -420,6 +429,7 @@ export function createChatV2(ctx) {
 	function deleteMessageAndFiles(store, msg, by) {
 		msg.deleted = true;
 		msg.deletedBy = by;
+		msg.deletedByMod = (by === "AI Moderator") || (by !== msg.author && (isAdminAccount(by) || db().users?.[by]?.role === "mod" || db().users?.[by]?.role === "admin"));
 		msg.pinned = false;
 		for (const fid of msg.attachments || []) {
 			if (isAvatarFile(fid)) continue;
