@@ -140,6 +140,86 @@ const DEVELOPER_THEME_TEMPLATES = [
 			wallpaperCss: "radial-gradient(circle at 80% 15%, #065f46 0%, #04110b 55%, #020805 100%)",
 		},
 	},
+	{
+		slug: "arctic-frost-theme",
+		manifest: {
+			name: "Arctic Frost",
+			description: "Icy frost cyan accents over deep polar navy glass with soft rounded geometry.",
+			accentColor: "#0ea5e9",
+			bgColor: "#0b1524",
+			surfaceColor: "#122238",
+			textColor: "#f0f9ff",
+			borderColor: "#1e3a5f",
+			mutedTextColor: "#94a3b8",
+			glassBlur: 18,
+			cornerRadius: "rounded",
+			iconPack: "default",
+			windowShadow: "soft",
+			fontFamily: "rounded",
+			wallpaperName: "Glacial Dawn",
+			wallpaperCss: "linear-gradient(135deg, #0b1524 0%, #0c4a6e 50%, #082f49 100%)",
+		},
+	},
+	{
+		slug: "crimson-obsidian-theme",
+		manifest: {
+			name: "Crimson Obsidian",
+			description: "Deep obsidian black surfaces with sharp crimson accents and dramatic deep window shadows.",
+			accentColor: "#ef4444",
+			bgColor: "#09090b",
+			surfaceColor: "#18181b",
+			textColor: "#fafafa",
+			borderColor: "#27272a",
+			mutedTextColor: "#a1a1aa",
+			windowTitlebarColor: "#0f0f12",
+			glassBlur: 12,
+			cornerRadius: "sharp",
+			iconPack: "vibrant",
+			windowShadow: "deep",
+			wallpaperName: "Obsidian Ember",
+			wallpaperCss: "radial-gradient(circle at 75% 20%, #7f1d1d 0%, #09090b 55%, #000000 100%)",
+		},
+	},
+	{
+		slug: "synthwave-retro-theme",
+		manifest: {
+			name: "Synthwave Retro",
+			description: "Electric neon magenta on deep ultraviolet with pill windows and live synthwave horizon.",
+			accentColor: "#ec4899",
+			bgColor: "#13092b",
+			surfaceColor: "#211145",
+			textColor: "#fdf4ff",
+			borderColor: "#4c1d95",
+			mutedTextColor: "#d8b4fe",
+			shelfBgColor: "#160b33",
+			glassBlur: 14,
+			cornerRadius: "pill",
+			iconPack: "vibrant",
+			animatedWallpaper: "synthwave",
+			wallpaperName: "Synthwave Horizon",
+			wallpaperCss: "linear-gradient(135deg, #13092b 0%, #581c87 50%, #be185d 100%)",
+		},
+	},
+	{
+		slug: "forest-sage-theme",
+		manifest: {
+			name: "Forest Sage",
+			description: "Calming sage emerald tones on deep woodland slate with friendly rounded typography.",
+			accentColor: "#10b981",
+			bgColor: "#081712",
+			surfaceColor: "#0f2920",
+			textColor: "#ecfdf5",
+			borderColor: "#14532d",
+			mutedTextColor: "#6ee7b7",
+			glassBlur: 12,
+			cornerRadius: "rounded",
+			iconPack: "default",
+			windowShadow: "soft",
+			fontFamily: "rounded",
+			wallpaperName: "Misty Pines",
+			wallpaperCss: "linear-gradient(145deg, #081712 0%, #064e3b 55%, #042f2e 100%)",
+		},
+	},
 ];
 
 function buildThemeTemplateFiles(tpl) {
@@ -3445,6 +3525,47 @@ function getServerBuildId() {
 			return sendJson(res, 400, { error: "iconPack must be default, monochrome, or vibrant." });
 		}
 
+		const optionalHex = (val) => (typeof val === "string" ? val.trim() : "");
+		const borderColor = optionalHex(body?.borderColor);
+		const mutedTextColor = optionalHex(body?.mutedTextColor);
+		const shelfBgColor = optionalHex(body?.shelfBgColor);
+		const windowTitlebarColor = optionalHex(body?.windowTitlebarColor);
+		for (const [label, val] of [
+			["borderColor", borderColor],
+			["mutedTextColor", mutedTextColor],
+			["shelfBgColor", shelfBgColor],
+			["windowTitlebarColor", windowTitlebarColor],
+		]) {
+			if (val && !HEX_RE.test(val)) {
+				return sendJson(res, 400, { error: `${label} must be a valid 6-digit hex color (e.g. #8ab4f8).` });
+			}
+		}
+
+		const windowShadow = typeof body?.windowShadow === "string" && body.windowShadow.trim() ? body.windowShadow.trim() : "soft";
+		if (!["none", "soft", "deep"].includes(windowShadow)) {
+			return sendJson(res, 400, { error: "windowShadow must be none, soft, or deep." });
+		}
+
+		const rawDim = body?.wallpaperDim ?? 0;
+		const wallpaperDim = Number(rawDim);
+		if (!Number.isFinite(wallpaperDim) || wallpaperDim < 0 || wallpaperDim > 60) {
+			return sendJson(res, 400, { error: "wallpaperDim must be between 0 and 60." });
+		}
+
+		const fontFamily = typeof body?.fontFamily === "string" && body.fontFamily.trim() ? body.fontFamily.trim() : "default";
+		if (!["default", "rounded", "mono"].includes(fontFamily)) {
+			return sendJson(res, 400, { error: "fontFamily must be default, rounded, or mono." });
+		}
+
+		const VALID_ANIMATED_WALLPAPERS = [
+			"", "waves", "starfield", "sky", "aurora", "matrix",
+			"bokeh", "synthwave", "fireflies", "snowfall", "lights", "fireworks",
+		];
+		const animatedWallpaper = typeof body?.animatedWallpaper === "string" ? body.animatedWallpaper.trim() : "";
+		if (!VALID_ANIMATED_WALLPAPERS.includes(animatedWallpaper)) {
+			return sendJson(res, 400, { error: "animatedWallpaper must be empty or a valid dynamic wallpaper preset." });
+		}
+
 		let wallpaperCss = typeof body?.wallpaperCss === "string" ? body.wallpaperCss.trim().slice(0, 500) : "";
 		if (wallpaperCss) {
 			const forbidden = /[;{}<>\\]|url\s*\(|expression\s*\(|javascript:|var\s*\(|\/\*/i;
@@ -3463,9 +3584,17 @@ function getServerBuildId() {
 			bgColor,
 			surfaceColor,
 			textColor,
+			borderColor,
+			mutedTextColor,
+			shelfBgColor,
+			windowTitlebarColor,
 			glassBlur: Math.round(glassBlur),
 			cornerRadius,
 			iconPack,
+			windowShadow,
+			wallpaperDim: Math.round(wallpaperDim),
+			fontFamily,
+			animatedWallpaper,
 			wallpaperCss,
 			wallpaperName,
 			author: me.email,
@@ -3506,7 +3635,16 @@ function getServerBuildId() {
 		return sendJson(res, 200, { ok: true });
 	}
 
-	// ----- Developer Theme Template ZIP Downloads (public) -----
+	if (pathname.startsWith("/api/developers/") || pathname === "/api/themes" || pathname.startsWith("/api/themes/")) {
+		if (!isBetaUnlocked(req)) {
+			return sendJson(res, 403, { error: "Beta access required. Unlock at /beta." });
+		}
+	}
+	// ----- Developer Theme Template ZIP Downloads (beta-gated) -----
+	if (req.method === "GET" && pathname === "/api/developers/templates") {
+		return sendJson(res, 200, { templates: DEVELOPER_THEME_TEMPLATES });
+	}
+
 	if (req.method === "GET" && pathname === "/api/developers/all-templates.zip") {
 		const entries = DEVELOPER_THEME_TEMPLATES.flatMap((tpl) =>
 			buildThemeTemplateFiles(tpl).map((f) => ({
@@ -4624,7 +4762,7 @@ const server = http.createServer((req, res) => {
 		return;
 	}
 	if (req.method === "GET" && pathname === "/beta") {
-		const HAS_BETA_FEATURES = false;
+		const HAS_BETA_FEATURES = true;
 		if (!HAS_BETA_FEATURES) {
 			const emptyHtml = `<!doctype html>
 <html lang="en">
@@ -4836,11 +4974,17 @@ const server = http.createServer((req, res) => {
 		res.end();
 		return;
 	}
-	const staticPath = pathname === "/os"
-		? "/"
-		: (pathname === "/developer" || pathname === "/developer/" || pathname === "/developers/")
-			? "/developers"
-			: pathname;
+	const isDevRoute =
+		pathname === "/developers" ||
+		pathname === "/developers/" ||
+		pathname === "/developer" ||
+		pathname === "/developer/";
+	if (isDevRoute && !isBetaUnlocked(req)) {
+		res.writeHead(302, { Location: "/beta", "Cache-Control": "no-store" });
+		res.end();
+		return;
+	}
+	const staticPath = (pathname === "/os" || isDevRoute) ? "/" : pathname;
 	serveStatic(req, res, staticPath);
 });
 

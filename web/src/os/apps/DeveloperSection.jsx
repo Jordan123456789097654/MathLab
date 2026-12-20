@@ -97,26 +97,28 @@ export default function DeveloperSection() {
 				{statusMsg && <div className="os-dev-msg os-dev-msg--ok" role="status">{statusMsg}</div>}
 			</SCard>
 
-			<SCard title="Theme Creators">
-				<SRow
-					label="Community Themes &amp; Packs"
-					description="Browse, preview, and equip community themes on this device"
-					control={
-						<button type="button" className="os-sbtn" onClick={() => openApp("themes")}>
-							Open Themes
-						</button>
-					}
-				/>
-				<SRow
-					label="Theme &amp; Wallpaper Pack Developer Portal"
-					description="Download .zip theme templates, read CSS token docs, and upload themes"
-					control={
-						<button type="button" className="os-sbtn os-sbtn--primary" onClick={handleOpenDevelopers}>
-							Open /developer
-						</button>
-					}
-				/>
-			</SCard>
+			{window.__mathlabBetaUnlocked === true && (
+				<SCard title="Beta Themes">
+					<SRow
+						label="Community Themes &amp; Packs"
+						description="Browse, preview, and equip community themes on this device"
+						control={
+							<button type="button" className="os-sbtn os-sbtn--primary" onClick={() => openApp("themes")}>
+								Open Themes
+							</button>
+						}
+					/>
+					<SRow
+						label="Theme &amp; Wallpaper Pack Developer Portal"
+						description="Download .zip theme templates, read CSS token docs, and upload themes"
+						control={
+							<button type="button" className="os-sbtn" onClick={handleOpenDevelopers}>
+								Open /developers
+							</button>
+						}
+					/>
+				</SCard>
+			)}
 		</>
 	);
 }

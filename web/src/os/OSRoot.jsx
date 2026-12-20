@@ -106,14 +106,30 @@ function applyAllShellPrefs() {
 		const ct = shell.customTheme;
 		if (ct && typeof ct === "object") {
 			if (ct.accentColor) osRoot.style.setProperty("--os-accent", ct.accentColor);
+			else osRoot.style.removeProperty("--os-accent");
 			if (ct.bgColor) osRoot.style.setProperty("--os-bg", ct.bgColor);
+			else osRoot.style.removeProperty("--os-bg");
 			if (ct.surfaceColor) osRoot.style.setProperty("--os-surface", ct.surfaceColor);
+			else osRoot.style.removeProperty("--os-surface");
 			if (ct.textColor) osRoot.style.setProperty("--os-text", ct.textColor);
+			else osRoot.style.removeProperty("--os-text");
+			if (ct.borderColor) osRoot.style.setProperty("--os-border", ct.borderColor);
+			else osRoot.style.removeProperty("--os-border");
+			if (ct.mutedTextColor) osRoot.style.setProperty("--os-text-muted", ct.mutedTextColor);
+			else osRoot.style.removeProperty("--os-text-muted");
+			if (ct.shelfBgColor) osRoot.style.setProperty("--os-shelf-bg", ct.shelfBgColor);
+			else osRoot.style.removeProperty("--os-shelf-bg");
+			if (ct.windowTitlebarColor) osRoot.style.setProperty("--os-titlebar-bg", ct.windowTitlebarColor);
+			else osRoot.style.removeProperty("--os-titlebar-bg");
 		} else {
 			osRoot.style.removeProperty("--os-accent");
 			osRoot.style.removeProperty("--os-bg");
 			osRoot.style.removeProperty("--os-surface");
 			osRoot.style.removeProperty("--os-text");
+			osRoot.style.removeProperty("--os-border");
+			osRoot.style.removeProperty("--os-text-muted");
+			osRoot.style.removeProperty("--os-shelf-bg");
+			osRoot.style.removeProperty("--os-titlebar-bg");
 		}
 	}
 

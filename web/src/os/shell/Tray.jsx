@@ -730,6 +730,21 @@ export default function Tray({
 
 	return (
 		<div className="os-tray" ref={trayRef}>
+			{/* Subtle Beta badge + 1-click Exit Beta */}
+			{betaUnlocked && (
+				<div className="os-tray-beta-pill" title="MathLabOS Beta unlocked">
+					<span className="os-tray-beta-badge">BETA</span>
+					<button
+						type="button"
+						className="os-tray-beta-exit"
+						onClick={() => onExitBeta?.()}
+						title="Exit Beta"
+					>
+						Exit Beta
+					</button>
+				</div>
+			)}
+
 			{/* Subtle Focus Mode indicator */}
 			{focusState.focus.active && (
 				<button

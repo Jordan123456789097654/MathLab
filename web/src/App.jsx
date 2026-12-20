@@ -29,6 +29,7 @@ import DownloadsPage from "./browser/DownloadsPage.jsx";
 import "./browser/browser-features.css";
 import { isBlockedHostname, blockInfo, refreshBlocklist } from "./lib/blockedSites.js";
 import { getSavedCloakId, applyTabCloak, installCloakObserver, syncTabCloakFromAccount } from "./lib/tabCloak.js";
+import DevelopersPortal from "./components/DevelopersPortal.jsx";
 
 function PanicClassroomOverlay({ onRestore, mode = "classroom" }) {
 	const [answers, setAnswers] = useState({});
@@ -751,6 +752,11 @@ function MaintenanceBanner({ scheduledMaintenance }) {
 }
 
 export default function App() {
+	const devPath = window.location.pathname;
+	if (devPath === "/developers" || devPath === "/developer" || devPath === "/developers/" || devPath === "/developer/") {
+		return <DevelopersPortal />;
+	}
+
 	const embedded = new URLSearchParams(window.location.search).get("embed") === "browser";
 	const onDesktopPath = !embedded && (window.location.pathname === "/" || window.location.pathname === "/os");
 

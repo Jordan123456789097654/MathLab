@@ -18,13 +18,11 @@ import NotesApp from "./NotesApp.jsx";
 import SettingsApp from "./SettingsApp.jsx";
 import ShopApp from "./ShopApp.jsx";
 import ShopAdminApp from "./ShopAdminApp.jsx";
-import StoreApp from "./StoreApp.jsx";
 import ThemesApp from "./ThemesApp.jsx";
 import ArcadeApp from "./ArcadeApp.jsx";
 import ModeratorApp from "./ModeratorApp.jsx";
 import TaskManagerApp from "./TaskManagerApp.jsx";
 import TerminalApp from "./TerminalApp.jsx";
-import VsStudioApp from "./VsStudioApp.jsx";
 import SnakeGame from "./library/games/snake.jsx";
 import Game2048 from "./library/games/2048.jsx";
 import Minesweeper from "./library/games/minesweeper.jsx";
@@ -80,9 +78,7 @@ export const APPS = [
 	{ id: "settings", title: "Settings", icon: "settings", component: SettingsApp, pinned: true, launcher: true },
 	{ id: "taskmanager", title: "Task Manager", icon: "activity", component: TaskManagerApp, pinned: false, launcher: true },
 	{ id: "terminal", title: "Terminal", icon: "terminal", component: TerminalApp, pinned: false, launcher: true },
-	{ id: "vsstudio", title: "VS Studio", icon: "code", component: VsStudioApp, pinned: false, launcher: true },
-	{ id: "store", title: "Store", icon: "store", component: StoreApp, pinned: false, launcher: true },
-	{ id: "themes", title: "Themes", icon: "wallpaper", component: ThemesApp, pinned: false, launcher: true },
+	{ id: "themes", title: "Themes", icon: "wallpaper", component: ThemesApp, pinned: false, launcher: true, betaOnly: true },
 	{ id: "shop", title: "Shop", icon: "shop", component: ShopApp, pinned: true, launcher: true },
 	{ id: "shopAdmin", title: "Shop Admin", icon: "shopAdmin", component: ShopAdminApp, pinned: false, launcher: true, adminOnly: true },
 	{ id: "arcade", title: "Arcade & Leaderboards", icon: "sparkle", component: ArcadeApp, pinned: false, launcher: true },

@@ -711,15 +711,17 @@ function PersonalizationSection() {
 			</SettingsCard>
 
 			<SettingsCard title="Theme">
-				<SettingsRow
-					label="Community Themes &amp; Packs"
-					description="Browse, install, and publish OS color themes, wallpapers, and icon packs"
-					control={
-						<button type="button" className="os-sbtn os-sbtn--primary" onClick={() => openApp("themes")}>
-							Browse Themes
-						</button>
-					}
-				/>
+				{window.__mathlabBetaUnlocked === true && (
+					<SettingsRow
+						label="Community Themes &amp; Packs"
+						description="Browse, install, and publish OS color themes, wallpapers, and icon packs"
+						control={
+							<button type="button" className="os-sbtn os-sbtn--primary" onClick={() => openApp("themes")}>
+								Browse Themes
+							</button>
+						}
+					/>
+				)}
 				<SettingsRow
 					label="Colour scheme"
 					description="Switch between light, dark, and system default"

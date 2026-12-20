@@ -76,19 +76,32 @@ export default function ThemesApp() {
 				bgColor: t.bgColor,
 				surfaceColor: t.surfaceColor,
 				textColor: t.textColor,
+				borderColor: t.borderColor || "",
+				mutedTextColor: t.mutedTextColor || "",
+				shelfBgColor: t.shelfBgColor || "",
+				windowTitlebarColor: t.windowTitlebarColor || "",
 				wallpaperCss: t.wallpaperCss || "",
 			};
 			shell.glassBlur = Number(t.glassBlur ?? 12);
 			shell.cornerRadius = t.cornerRadius || "rounded";
 			shell.iconPack = t.iconPack || "default";
-			if (t.wallpaperCss) {
+			shell.windowShadow = t.windowShadow || "soft";
+			shell.wallpaperDim = Number(t.wallpaperDim ?? 0);
+			shell.fontFamily = t.fontFamily || "default";
+			if (t.animatedWallpaper) {
+				shell.wallpaperType = "dynamic";
+				shell.dynamicWallpaper = t.animatedWallpaper;
+				delete shell.customWallpaperCss;
+			} else if (t.wallpaperCss) {
 				shell.wallpaperType = "custom";
 				shell.customWallpaperCss = t.wallpaperCss;
 			}
 			localStorage.setItem(SHELL_KEY, JSON.stringify(shell));
 			setActiveThemeId(t.id);
 			window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: shell }));
-			if (t.wallpaperCss) {
+			if (t.animatedWallpaper) {
+				window.dispatchEvent(new CustomEvent("mathlabos-wallpaper", { detail: { type: "dynamic", preset: t.animatedWallpaper } }));
+			} else if (t.wallpaperCss) {
 				window.dispatchEvent(new CustomEvent("mathlabos-wallpaper", { detail: { type: "custom", css: t.wallpaperCss } }));
 			}
 			setStatus(`Equipped "${t.name}".`);
@@ -196,7 +209,16 @@ export default function ThemesApp() {
 										style={{ background: t.wallpaperCss || t.bgColor }}
 									>
 										<div className="thm-swatches">
-											{[t.bgColor, t.surfaceColor, t.accentColor, t.textColor].map((c, idx) => (
+											{[
+												t.bgColor,
+												t.surfaceColor,
+												t.accentColor,
+												t.textColor,
+												t.borderColor,
+												t.mutedTextColor,
+												t.shelfBgColor,
+												t.windowTitlebarColor,
+											].filter(Boolean).map((c, idx) => (
 												<span
 													key={idx}
 													className="thm-swatch"
@@ -222,6 +244,18 @@ export default function ThemesApp() {
 											<span className="thm-tag">Icons: {t.iconPack || "default"}</span>
 											<span className="thm-tag">{t.cornerRadius || "rounded"}</span>
 											<span className="thm-tag">Blur: {t.glassBlur ?? 12}px</span>
+											{t.windowShadow && t.windowShadow !== "soft" && (
+												<span className="thm-tag">Shadow: {t.windowShadow}</span>
+											)}
+											{t.fontFamily && t.fontFamily !== "default" && (
+												<span className="thm-tag">Font: {t.fontFamily}</span>
+											)}
+											{Number(t.wallpaperDim) > 0 && (
+												<span className="thm-tag">Dim: {t.wallpaperDim}%</span>
+											)}
+											{t.animatedWallpaper && (
+												<span className="thm-tag">Live: {t.animatedWallpaper}</span>
+											)}
 										</div>
 
 										<div className="thm-card-actions">
@@ -301,7 +335,16 @@ export default function ThemesApp() {
 								</span>
 							</div>
 							<div className="thm-swatches">
-								{[previewTheme.bgColor, previewTheme.surfaceColor, previewTheme.accentColor, previewTheme.textColor].map((c, idx) => (
+								{[
+									previewTheme.bgColor,
+									previewTheme.surfaceColor,
+									previewTheme.accentColor,
+									previewTheme.textColor,
+									previewTheme.borderColor,
+									previewTheme.mutedTextColor,
+									previewTheme.shelfBgColor,
+									previewTheme.windowTitlebarColor,
+								].filter(Boolean).map((c, idx) => (
 									<span key={idx} className="thm-swatch" title={c} style={{ background: c }} />
 								))}
 							</div>
@@ -316,6 +359,18 @@ export default function ThemesApp() {
 								<span className="thm-tag">Icons: {previewTheme.iconPack || "default"}</span>
 								<span className="thm-tag">Corners: {previewTheme.cornerRadius || "rounded"}</span>
 								<span className="thm-tag">Glass Blur: {previewTheme.glassBlur ?? 12}px</span>
+								{previewTheme.windowShadow && previewTheme.windowShadow !== "soft" && (
+									<span className="thm-tag">Shadow: {previewTheme.windowShadow}</span>
+								)}
+								{previewTheme.fontFamily && previewTheme.fontFamily !== "default" && (
+									<span className="thm-tag">Font: {previewTheme.fontFamily}</span>
+								)}
+								{Number(previewTheme.wallpaperDim) > 0 && (
+									<span className="thm-tag">Dim: {previewTheme.wallpaperDim}%</span>
+								)}
+								{previewTheme.animatedWallpaper && (
+									<span className="thm-tag">Live: {previewTheme.animatedWallpaper}</span>
+								)}
 							</div>
 							<div className="thm-card-actions">
 								<button type="button" className="thm-btn" onClick={() => setPreviewTheme(null)}>
