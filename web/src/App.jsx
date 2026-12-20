@@ -2374,20 +2374,88 @@ function TabPage({
 }
 
 const OPIUM_QUICK_APPS = [
-	{ title: "YouTube", url: "https://www.youtube.com", host: "youtube.com" },
-	{ title: "TikTok", url: "https://www.tiktok.com", host: "tiktok.com" },
-	{ title: "Now.gg", url: "https://now.gg", host: "now.gg" },
-	{ title: "GeForce NOW", url: "https://play.geforcenow.com", host: "nvidia.com" },
-	{ title: "Kick", url: "https://kick.com", host: "kick.com" },
-	{ title: "Twitch", url: "https://www.twitch.tv", host: "twitch.tv" },
-	{ title: "Snapchat", url: "https://web.snapchat.com", host: "snapchat.com" },
-	{ title: "Instagram", url: "https://www.instagram.com", host: "instagram.com" },
-	{ title: "Discord", url: "https://discord.com/app", host: "discord.com" },
-	{ title: "Spotify", url: "https://open.spotify.com", host: "spotify.com" },
-	{ title: "GitHub", url: "https://github.com", host: "github.com" },
+	{ title: "YouTube", url: "https://www.youtube.com", host: "youtube.com", brand: "youtube" },
+	{ title: "TikTok", url: "https://www.tiktok.com", host: "tiktok.com", brand: "tiktok" },
+	{ title: "Now.gg", url: "https://now.gg", host: "now.gg", brand: "nowgg" },
+	{ title: "Kick", url: "https://kick.com", host: "kick.com", brand: "kick" },
+	{ title: "Twitch", url: "https://www.twitch.tv", host: "twitch.tv", brand: "twitch" },
+	{ title: "Snapchat", url: "https://web.snapchat.com", host: "snapchat.com", brand: "snapchat" },
+	{ title: "Instagram", url: "https://www.instagram.com", host: "instagram.com", brand: "instagram" },
+	{ title: "Discord", url: "https://discord.com/app", host: "discord.com", brand: "discord" },
+	{ title: "Spotify", url: "https://open.spotify.com", host: "spotify.com", brand: "spotify" },
+	{ title: "GitHub", url: "https://github.com", host: "github.com", brand: "github" },
 	{ title: "Chat", internal: "chat", icon: "chat" },
 	{ title: "Games", internal: "games", icon: "starFilled" },
 ];
+
+const OPIUM_BRAND_SVGS = {
+	youtube: (
+		<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+			<path fill="#FF0000" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8z" />
+			<path fill="#FFF" d="M9.6 15.6V8.4l6.3 3.6-6.3 3.6z" />
+		</svg>
+	),
+	tiktok: (
+		<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+			<path fill="#25F4EE" d="M16.6 5.8A4.8 4.8 0 0 1 14 2h-3.2v13.2a2.8 2.8 0 1 1-2-2.7V9.2a6 6 0 1 0 5.2 6V8.5a8 8 0 0 0 4.6 1.5V6.8a4.8 4.8 0 0 1-2-.9z" />
+			<path fill="#FE2C55" d="M17.4 6.5a4.8 4.8 0 0 1-2.6-3.8h-1.2v13.2a2.8 2.8 0 1 1-2-2.7v-1a6 6 0 1 0 4.8 5.9V9.2a8 8 0 0 0 4.6 1.5V7.5a4.8 4.8 0 0 1-3.6-1z" />
+			<path fill="#FFF" d="M16.6 6.2a4.8 4.8 0 0 1-2.6-3.8h-2.4v13.2a2.8 2.8 0 1 1-2-2.7V9.6a5.6 5.6 0 1 0 4.8 5.6V8.8a8 8 0 0 0 4.6 1.5V7.2a4.8 4.8 0 0 1-2.4-1z" />
+		</svg>
+	),
+	nowgg: (
+		<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+			<rect x="2" y="4" width="20" height="16" rx="4" fill="#FF3E7F" />
+			<path fill="#FFF" d="M7.5 16V8h2.1l3.3 4.8V8h2.1v8h-2.1l-3.3-4.8V16H7.5z" />
+		</svg>
+	),
+	kick: (
+		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+			<path fill="#53FC18" d="M4 3h5v6l5-6h6l-6 7.5L20 21h-6l-5-6.5V21H4V3z" />
+		</svg>
+	),
+	twitch: (
+		<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+			<path fill="#9146FF" d="M4.3 2 2 5.6v14.2h5.2V22h2.8l2.6-2.2h3.8L22 14.2V2H4.3zm15.5 11.2-3 3H12l-2.6 2.2v-2.2H5.8V4.2h14v9z" />
+			<path fill="#FFF" d="M11 7.2h2v5h-2zm5 0h2v5h-2z" />
+		</svg>
+	),
+	snapchat: (
+		<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+			<rect x="2" y="2" width="20" height="20" rx="5" fill="#FFFC00" />
+			<path fill="#FFF" stroke="#000" strokeWidth="1.2" d="M12 5.5c-2.5 0-4.2 1.8-4.2 4.3 0 .8.1 1.4.2 1.9-.4.2-.8.3-1.2.2-.3 0-.5.2-.5.4 0 .4.6.8 1.4 1.1.3.1.4.4.3.7-.3.8-1.2 1.6-2.3 1.9-.3.1-.4.4-.2.6.5.5 1.5.9 2.6 1 .2.4.5.9 1.1 1.1.6.2 1.3.1 2.8.1s2.2.1 2.8-.1c.6-.2.9-.7 1.1-1.1 1.1-.1 2.1-.5 2.6-1 .2-.2.1-.5-.2-.6-1.1-.3-2-1.1-2.3-1.9-.1-.3 0-.6.3-.7.8-.3 1.4-.7 1.4-1.1 0-.2-.2-.4-.5-.4-.4.1-.8 0-1.2-.2.1-.5.2-1.1.2-1.9 0-2.5-1.7-4.3-4.2-4.3z" />
+		</svg>
+	),
+	instagram: (
+		<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+			<defs>
+				<linearGradient id="igGrad" x1="0" y1="1" x2="1" y2="0">
+					<stop offset="0%" stopColor="#F58529" />
+					<stop offset="50%" stopColor="#DD2A7B" />
+					<stop offset="100%" stopColor="#8134AF" />
+				</linearGradient>
+			</defs>
+			<rect x="2" y="2" width="20" height="20" rx="6" fill="url(#igGrad)" />
+			<circle cx="12" cy="12" r="4.2" fill="none" stroke="#FFF" strokeWidth="1.8" />
+			<circle cx="17.2" cy="6.8" r="1.2" fill="#FFF" />
+		</svg>
+	),
+	discord: (
+		<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+			<path fill="#5865F2" d="M20.3 4.4A18.5 18.5 0 0 0 15.7 3l-.6 1.3a17 17 0 0 0-6.2 0L8.3 3A18.5 18.5 0 0 0 3.7 4.4C.8 8.8 0 13 .4 17.2a18.7 18.7 0 0 0 5.6 2.8l1.2-1.9a12 12 0 0 1-1.9-.9l.5-.4c3.8 1.8 8 1.8 11.8 0l.5.4a12 12 0 0 1-1.9.9l1.2 1.9a18.7 18.7 0 0 0 5.6-2.8c.5-4.8-.8-9-2.7-12.8zM8.7 14.5c-1.1 0-2-1-2-2.2s.9-2.2 2-2.2c1.1 0 2 1 2 2.2s-.9 2.2-2 2.2zm6.6 0c-1.1 0-2-1-2-2.2s.9-2.2 2-2.2c1.1 0 2 1 2 2.2s-.9 2.2-2 2.2z" />
+		</svg>
+	),
+	spotify: (
+		<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+			<circle cx="12" cy="12" r="10" fill="#1DB954" />
+			<path fill="none" stroke="#000" strokeWidth="1.8" strokeLinecap="round" d="M7.2 9.4c3.3-1 7-.8 9.9.6M7.9 12.6c2.7-.8 5.7-.6 8.1.5M8.6 15.6c2.1-.6 4.4-.5 6.3.4" />
+		</svg>
+	),
+	github: (
+		<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+			<path fill="#F0F6FC" d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.2-3.4-1.2-.5-1.1-1.1-1.4-1.1-1.4-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.6.3-1.1.6-1.3-2.2-.2-4.6-1.1-4.6-4.9 0-1.1.4-2 1-2.7-.1-.2-.4-1.2.1-2.6 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c2-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.6.6.7 1 1.6 1 2.7 0 3.8-2.4 4.7-4.6 4.9.4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z" />
+		</svg>
+	),
+};
 
 const OPIUM_STARS = Array.from({ length: 48 }, (_, i) => ({
 	left: `${(i * 37 + 13) % 100}%`,
@@ -2410,7 +2478,9 @@ function OpiumAppTile({ app, onClick }) {
 	return (
 		<button type="button" className="opium-app-tile" onClick={onClick} title={app.url || `mathlab://${app.internal}`}>
 			<div className="opium-app-icon-box">
-				{app.icon ? (
+				{app.brand && OPIUM_BRAND_SVGS[app.brand] ? (
+					OPIUM_BRAND_SVGS[app.brand]
+				) : app.icon ? (
 					<Icon name={app.icon} size={22} />
 				) : !failed && app.host ? (
 					<img
