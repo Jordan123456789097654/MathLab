@@ -357,7 +357,7 @@ export function AdminAiTab() {
 									checked={config.allowedModels.includes(modelId)}
 									onChange={() => toggleAllowedModel(modelId)}
 								/>
-								<code>{modelId}</code>
+								<span>{modelDisplayLabel(modelId)}</span>
 							</label>
 						))}
 					</div>
