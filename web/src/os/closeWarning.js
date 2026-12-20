@@ -5,9 +5,11 @@
 function readCloseWarning() {
 	try {
 		const v = localStorage.getItem("mathlabos-shell-v1");
-		return v ? !!JSON.parse(v).closeWarning : false;
+		if (!v) return true;
+		const parsed = JSON.parse(v);
+		return parsed?.closeWarning !== false;
 	} catch {
-		return false;
+		return true;
 	}
 }
 

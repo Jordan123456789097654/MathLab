@@ -1063,9 +1063,11 @@ const PRIVACY_ITEMS = [
 
 function PrivacySection() {
 	const [cloakId, setCloakId] = useState(() => getSavedCloakId());
-	const [closeWarning, setCloseWarning] = useState(() => !!readShell().closeWarning);
+	const [closeWarning, setCloseWarning] = useState(() => readShell().closeWarning !== false);
 	const [panicEnabled, setPanicEnabled] = useState(() => readShell().panicEnabled !== false);
 	const [panicShortcut, setPanicShortcut] = useState(() => readShell().panicShortcut || "ctrl+shift+x");
+	const [panicScreen, setPanicScreen] = useState(() => readShell().panicScreen || "classroom");
+	const [panicRedirectUrl, setPanicRedirectUrl] = useState(() => readShell().panicRedirectUrl || "https://classroom.google.com");
 	const [confirmed, setConfirmed] = useState(false);
 	const [signoutConfirm, setSignoutConfirm] = useState(false);
 	const [signoutMsg, setSignoutMsg] = useState(null);
@@ -1097,6 +1099,16 @@ function PrivacySection() {
 		setPanicShortcut(val);
 		writeShell({ panicShortcut: val });
 		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { panicShortcut: val } }));
+	}
+	function handlePanicScreen(val) {
+		setPanicScreen(val);
+		writeShell({ panicScreen: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { panicScreen: val } }));
+	}
+	function handlePanicRedirectUrl(val) {
+		setPanicRedirectUrl(val);
+		writeShell({ panicRedirectUrl: val });
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { panicRedirectUrl: val } }));
 	}
 
 	function handleCloseWarning(val) {
@@ -1229,9 +1241,45 @@ function PrivacySection() {
 						>
 							<option value="ctrl+shift+x">Ctrl + Shift + X</option>
 							<option value="double-esc">Double Escape</option>
+							<option value="ctrl+shift+q">Ctrl + Shift + Q</option>
+							<option value="alt+q">Alt + Q</option>
+							<option value="double-backtick">Double Backtick (``)</option>
 						</select>
 					}
 				/>
+				<SettingsRow
+					label="Panic screen style"
+					description="Choose which disguise screen or redirect opens when triggered"
+					control={
+						<select
+							className="os-sselect"
+							value={panicScreen}
+							onChange={e => handlePanicScreen(e.target.value)}
+							aria-label="Panic screen style"
+						>
+							<option value="classroom">Google Classroom (Algebra 1)</option>
+							<option value="docs">Google Docs (Essay Draft)</option>
+							<option value="canvas">Canvas Dashboard (Assignments)</option>
+							<option value="khan">Khan Academy (Linear Equations)</option>
+							<option value="redirect">Redirect to Custom URL</option>
+						</select>
+					}
+				/>
+				{panicScreen === "redirect" && (
+					<SettingsRow
+						label="Redirect URL"
+						description="Page to navigate to immediately when Panic Key is pressed"
+						control={
+							<input
+								type="url"
+								className="os-sinput-inline"
+								value={panicRedirectUrl}
+								onChange={e => handlePanicRedirectUrl(e.target.value)}
+								placeholder="https://classroom.google.com"
+							/>
+						}
+					/>
+				)}
 			</SettingsCard>
 
 			<SettingsCard title="Browser behaviour">

@@ -30,9 +30,84 @@ import "./browser/browser-features.css";
 import { isBlockedHostname, blockInfo, refreshBlocklist } from "./lib/blockedSites.js";
 import { getSavedCloakId, applyTabCloak, installCloakObserver, syncTabCloakFromAccount } from "./lib/tabCloak.js";
 
-function PanicClassroomOverlay({ onRestore }) {
+function PanicClassroomOverlay({ onRestore, mode = "classroom" }) {
 	const [answers, setAnswers] = useState({});
 	const [checked, setChecked] = useState(false);
+
+	if (mode === "docs") {
+		return (
+			<div style={{ position: "fixed", inset: 0, zIndex: 999999, background: "#f8f9fa", color: "#202124", fontFamily: "Arial, sans-serif", display: "flex", flexDirection: "column" }}>
+				<header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 20px", background: "#fff", borderBottom: "1px solid #dadce0" }}>
+					<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+						<span style={{ color: "#4285f4", fontWeight: 700, fontSize: 18 }}>Google Docs</span>
+						<span style={{ fontSize: 14, color: "#3c4043" }}>Industrial Revolution — Essay Draft</span>
+					</div>
+					<button type="button" onClick={onRestore} style={{ border: "1px solid #dadce0", background: "#f8f9fa", color: "#5f6368", borderRadius: 6, padding: "5px 10px", fontSize: 12, cursor: "pointer" }}>
+						Back
+					</button>
+				</header>
+				<main style={{ maxWidth: 740, width: "100%", margin: "28px auto", background: "#fff", padding: "48px 56px", boxShadow: "0 1px 4px rgba(0,0,0,0.12)", minHeight: 520 }}>
+					<h1 style={{ fontSize: 22, marginTop: 0 }}>The Impact of the Industrial Revolution on Urbanization</h1>
+					<p style={{ lineHeight: 1.7, fontSize: 14, color: "#3c4043" }}>
+						During the late eighteenth and nineteenth centuries, rapid technological innovation transformed agrarian societies into industrial economies. The introduction of mechanized textile manufacturing, steam power, and railway networks accelerated migration from rural communities to emerging urban centers.
+					</p>
+					<textarea
+						defaultValue="While factory production increased overall economic output, early industrial cities faced significant challenges including overcrowding, sanitation issues, and long working hours..."
+						style={{ width: "100%", minHeight: 240, border: "none", outline: "none", resize: "none", fontFamily: "inherit", fontSize: 14, lineHeight: 1.7, color: "#202124" }}
+					/>
+				</main>
+			</div>
+		);
+	}
+
+	if (mode === "canvas") {
+		return (
+			<div style={{ position: "fixed", inset: 0, zIndex: 999999, background: "#fff", color: "#2d3b45", fontFamily: "Lato, Arial, sans-serif", display: "flex", flexDirection: "column" }}>
+				<header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 24px", borderBottom: "1px solid #c7cdd1" }}>
+					<span style={{ fontSize: 20, fontWeight: 700, color: "#e13f2b" }}>Canvas · Dashboard</span>
+					<button type="button" onClick={onRestore} style={{ border: "1px solid #c7cdd1", background: "#f5f5f5", color: "#2d3b45", borderRadius: 4, padding: "5px 10px", fontSize: 12, cursor: "pointer" }}>
+						Close
+					</button>
+				</header>
+				<main style={{ maxWidth: 920, width: "100%", margin: "24px auto", padding: "0 20px", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16 }}>
+					{[
+						{ title: "Algebra I - Honors", sub: "Period 3 · Unit 4 Quiz Due Friday", color: "#0374b5" },
+						{ title: "Earth & Space Science", sub: "Period 2 · Lab Report Draft", color: "#008ee2" },
+						{ title: "World History", sub: "Period 5 · Chapter 12 Reading", color: "#8f3985" },
+						{ title: "English Language Arts", sub: "Period 1 · Argumentative Essay", color: "#0b874b" },
+					].map((c) => (
+						<div key={c.title} style={{ border: "1px solid #c7cdd1", borderRadius: 6, overflow: "hidden", boxShadow: "0 2px 4px rgba(0,0,0,0.08)" }}>
+							<div style={{ height: 96, background: c.color }} />
+							<div style={{ padding: 14 }}>
+								<div style={{ fontWeight: 700, fontSize: 15, color: c.color }}>{c.title}</div>
+								<div style={{ fontSize: 12, color: "#6b7780", marginTop: 4 }}>{c.sub}</div>
+							</div>
+						</div>
+					))}
+				</main>
+			</div>
+		);
+	}
+
+	if (mode === "khan") {
+		return (
+			<div style={{ position: "fixed", inset: 0, zIndex: 999999, background: "#f7f8fa", color: "#21242c", fontFamily: "Lato, Arial, sans-serif", display: "flex", flexDirection: "column" }}>
+				<header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 24px", background: "#0a2a66", color: "#fff" }}>
+					<span style={{ fontSize: 18, fontWeight: 700 }}>Khan Academy · Algebra 1</span>
+					<button type="button" onClick={onRestore} style={{ border: "1px solid rgba(255,255,255,0.3)", background: "transparent", color: "#fff", borderRadius: 4, padding: "5px 10px", fontSize: 12, cursor: "pointer" }}>
+						Exit
+					</button>
+				</header>
+				<main style={{ maxWidth: 680, width: "100%", margin: "32px auto", background: "#fff", border: "1px solid #d6d8da", borderRadius: 8, padding: 28 }}>
+					<h2 style={{ marginTop: 0 }}>Systems of equations with substitution</h2>
+					<p style={{ fontSize: 15 }}>Solve the system of equations:</p>
+					<pre style={{ background: "#f0f2f5", padding: 14, borderRadius: 6, fontSize: 15 }}>y = 2x - 3{"\n"}4x + y = 15</pre>
+					<input type="text" placeholder="x = ?" style={{ padding: "8px 12px", borderRadius: 4, border: "1px solid #babec2", fontSize: 14 }} />
+				</main>
+			</div>
+		);
+	}
+
 	const problems = [
 		{ id: "p1", q: "1. Solve for x:  2x + 7 = 19", ans: "6" },
 		{ id: "p2", q: "2. What is the slope of the line  y = 3x - 4?", ans: "3" },
@@ -882,7 +957,9 @@ export default function App() {
 
 	// Global Panic Key / Boss-Key Shortcut
 	const [panicActive, setPanicActive] = useState(false);
+	const [panicScreenMode, setPanicScreenMode] = useState("classroom");
 	const lastEscRef = useRef(0);
+	const lastTickRef = useRef(0);
 	const prevTitleRef = useRef("");
 	const prevVolRef = useRef(null);
 
@@ -893,10 +970,22 @@ export default function App() {
 				return {
 					enabled: s.panicEnabled !== false,
 					shortcut: s.panicShortcut || "ctrl+shift+x",
+					screen: s.panicScreen || "classroom",
+					redirectUrl: s.panicRedirectUrl || "https://classroom.google.com",
 				};
 			} catch {
-				return { enabled: true, shortcut: "ctrl+shift+x" };
+				return { enabled: true, shortcut: "ctrl+shift+x", screen: "classroom", redirectUrl: "https://classroom.google.com" };
 			}
+		}
+
+		function triggerPanic(cfg) {
+			if (cfg.screen === "redirect") {
+				const target = /^https?:\/\//i.test(cfg.redirectUrl) ? cfg.redirectUrl : "https://classroom.google.com";
+				window.location.href = target;
+				return;
+			}
+			setPanicScreenMode(cfg.screen);
+			setPanicActive((v) => !v);
 		}
 
 		function onKeyDown(e) {
@@ -908,14 +997,35 @@ export default function App() {
 					if (now - lastEscRef.current < 450) {
 						lastEscRef.current = 0;
 						e.preventDefault();
-						setPanicActive((v) => !v);
+						triggerPanic(cfg);
 					} else {
 						lastEscRef.current = now;
 					}
 				}
+			} else if (cfg.shortcut === "double-backtick") {
+				if (e.key === "`") {
+					const now = Date.now();
+					if (now - lastTickRef.current < 450) {
+						lastTickRef.current = 0;
+						e.preventDefault();
+						triggerPanic(cfg);
+					} else {
+						lastTickRef.current = now;
+					}
+				}
+			} else if (cfg.shortcut === "ctrl+shift+q") {
+				if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "q") {
+					e.preventDefault();
+					triggerPanic(cfg);
+				}
+			} else if (cfg.shortcut === "alt+q") {
+				if (e.altKey && e.key.toLowerCase() === "q") {
+					e.preventDefault();
+					triggerPanic(cfg);
+				}
 			} else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "x") {
 				e.preventDefault();
-				setPanicActive((v) => !v);
+				triggerPanic(cfg);
 			}
 		}
 
@@ -1621,14 +1731,14 @@ export default function App() {
 		return (
 			<>
 				<OSRoot account={account} isAdmin={isAdmin} onExit={signOut} />
-				{panicActive && <PanicClassroomOverlay onRestore={() => setPanicActive(false)} />}
+				{panicActive && <PanicClassroomOverlay mode={panicScreenMode} onRestore={() => setPanicActive(false)} />}
 			</>
 		);
 	}
 
 	return (
 		<>
-		{panicActive && <PanicClassroomOverlay onRestore={() => setPanicActive(false)} />}
+		{panicActive && <PanicClassroomOverlay mode={panicScreenMode} onRestore={() => setPanicActive(false)} />}
 		<div
 			id="browser"
 			className={

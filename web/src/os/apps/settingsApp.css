@@ -354,7 +354,9 @@
 .os-sseg-row {
 	display: flex;
 	flex-wrap: wrap;
+	justify-content: flex-end;
 	gap: 6px;
+	max-width: 560px;
 }
 
 .os-sinput-inline {
