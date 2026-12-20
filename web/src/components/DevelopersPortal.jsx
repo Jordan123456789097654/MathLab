@@ -2000,12 +2000,62 @@ export default function DevelopersPortal() {
 									const targetCheck = validateThemeManifest(activeTarget);
 									return (
 										<>
-											<div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+											<div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+												{zipSummary?.files?.length > 0 && (
+													<div style={{ padding: "10px 12px", borderRadius: 10, background: "rgba(15, 23, 42, 0.7)", border: "1px solid rgba(148,163,184,0.18)" }}>
+														<div style={{ fontSize: 12, fontWeight: 600, color: "#94a3b8", marginBottom: 6 }}>
+															Files included in <code>{zipSummary.filename}</code> ({zipSummary.files.length})
+														</div>
+														<div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+															{zipSummary.files.map((f) => (
+																<span key={f} style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "rgba(138,180,248,0.12)", color: "#cbd5e1", border: "1px solid rgba(138,180,248,0.22)" }}>
+																	{f}
+																</span>
+															))}
+														</div>
+													</div>
+												)}
+
+												{(Object.keys(activeTarget.customIcons || {}).length > 0 || activeTarget.wallpaperImage || activeTarget.wallpaperCss || Object.keys(activeTarget.soundUrls || {}).length > 0 || activeTarget.cursorImage) && (
+													<div style={{ padding: "10px 12px", borderRadius: 10, background: "rgba(15, 23, 42, 0.7)", border: "1px solid rgba(148,163,184,0.18)", display: "flex", flexDirection: "column", gap: 8 }}>
+														<div style={{ fontSize: 12, fontWeight: 600, color: "#94a3b8" }}>
+															Assets &amp; Media Ready to Publish
+														</div>
+														{Object.keys(activeTarget.customIcons || {}).length > 0 && (
+															<div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+																<span style={{ fontSize: 11.5, color: "#cbd5e1" }}>Icons ({Object.keys(activeTarget.customIcons).length}):</span>
+																{Object.entries(activeTarget.customIcons).map(([appId, src]) => (
+																	<span key={appId} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, padding: "3px 7px", borderRadius: 8, background: "rgba(255,255,255,0.06)" }}>
+																		<img src={src} alt={appId} style={{ width: 16, height: 16, objectFit: "contain", borderRadius: 3 }} />
+																		{appId}
+																	</span>
+																))}
+															</div>
+														)}
+														<div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", fontSize: 11.5, color: "#cbd5e1" }}>
+															{activeTarget.wallpaperImage ? (
+																<span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+																	<img src={activeTarget.wallpaperImage} alt="Wallpaper" style={{ width: 40, height: 24, objectFit: "cover", borderRadius: 4, border: "1px solid rgba(255,255,255,0.2)" }} />
+																	Custom Wallpaper Image
+																</span>
+															) : activeTarget.wallpaperCss ? (
+																<span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+																	<span style={{ width: 32, height: 18, borderRadius: 4, background: activeTarget.wallpaperCss, border: "1px solid rgba(255,255,255,0.2)" }} />
+																	Gradient Wallpaper
+																</span>
+															) : null}
+															<span>Sound Pack: <strong>{activeTarget.soundPack || "default"}</strong>{Object.keys(activeTarget.soundUrls || {}).length ? ` (+${Object.keys(activeTarget.soundUrls).length} audio files)` : ""}</span>
+															<span>Cursor: <strong>{activeTarget.cursorImage ? "Custom Image" : (activeTarget.cursorPack || "default")}</strong></span>
+															<span>Titlebar: <strong>{activeTarget.titlebarStyle || "chromeos"}</strong></span>
+														</div>
+													</div>
+												)}
+
 												<div>
 													<div style={{ fontSize: 12, fontWeight: 600, color: "#94a3b8", marginBottom: 4 }}>
 														<code>theme.config.js</code> ({publishProject ? "from uploaded .zip" : "from Studio"})
 													</div>
-													<pre className="devp-docs-pre" style={{ maxHeight: 180, overflowY: "auto", margin: 0 }}>
+													<pre className="devp-docs-pre" style={{ maxHeight: 160, overflowY: "auto", margin: 0 }}>
 														{generateThemeConfigJs(activeTarget)}
 													</pre>
 												</div>
@@ -2013,10 +2063,20 @@ export default function DevelopersPortal() {
 													<div style={{ fontSize: 12, fontWeight: 600, color: "#94a3b8", marginBottom: 4 }}>
 														<code>styles/tokens.css</code>
 													</div>
-													<pre className="devp-docs-pre" style={{ maxHeight: 160, overflowY: "auto", margin: 0 }}>
+													<pre className="devp-docs-pre" style={{ maxHeight: 140, overflowY: "auto", margin: 0 }}>
 														{generateTokensCss(activeTarget)}
 													</pre>
 												</div>
+												{activeTarget.customCss && (
+													<div>
+														<div style={{ fontSize: 12, fontWeight: 600, color: "#94a3b8", marginBottom: 4 }}>
+															<code>styles/components.css</code>
+														</div>
+														<pre className="devp-docs-pre" style={{ maxHeight: 120, overflowY: "auto", margin: 0 }}>
+															{activeTarget.customCss}
+														</pre>
+													</div>
+												)}
 											</div>
 
 											<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14, gap: 10, flexWrap: "wrap" }}>
