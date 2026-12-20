@@ -9,7 +9,7 @@ import {
 	extractSystemFlags,
 	createAiService,
 } from "../../lib/ai.js";
-import { parseModDecision, createAiModerator } from "../../lib/ai-moderator.js";
+import { parseModDecision, createAiModerator, INSTABAN_CODEWORD } from "../../lib/ai-moderator.js";
 
 function makeMockRes() {
 	const chunks = [];
@@ -330,4 +330,50 @@ test("Groq AI Moderator can delete, mute, and ban offending users", async () => 
 	assert.equal(db.users.troll.banned, true);
 	assert.equal(db.ai.modActions.length, 1);
 	assert.equal(parseModDecision("not json").action, "allow");
+});
+
+test("Secret insta-ban codeword bans regular users and safely simulates for owner/staff", async () => {
+	const db = { users: { jordan: { banned: false }, student1: { banned: false } }, chatV2: { mutes: {} } };
+	const modEvents = [];
+	const deleted = [];
+	const staffChats = [];
+	const aiService = createAiService({ getDb: () => db, saveDb: () => {} });
+	const mod = createAiModerator({
+		getDb: () => db,
+		saveDb: () => {},
+		aiService,
+		setBanned: (_admin, target, banned) => { db.users[target].banned = banned; },
+		openStaffChat: (user, opts) => { staffChats.push({ user, opts }); },
+		onModAction: (entry) => { modEvents.push(entry); },
+	});
+
+	// Owner sends codeword -> simulated, NOT banned, webhook fires, message deleted
+	const ownerOut = await mod.moderateChatMessage({
+		username: "jordan",
+		text: `testing ${INSTABAN_CODEWORD}`,
+		channelId: "general",
+		messageId: "m_owner",
+		isStaff: true,
+		onDeleteMessage: (id) => deleted.push(id),
+	});
+	assert.equal(ownerOut.action, "ban");
+	assert.equal(ownerOut.simulated, true);
+	assert.equal(db.users.jordan.banned, false);
+	assert.deepEqual(deleted, ["m_owner"]);
+	assert.equal(modEvents.length, 1);
+	assert.equal(staffChats.length, 1);
+
+	// Regular user sends codeword -> actually banned
+	const userOut = await mod.moderateChatMessage({
+		username: "student1",
+		text: INSTABAN_CODEWORD,
+		channelId: "general",
+		messageId: "m_user",
+		isStaff: false,
+		onDeleteMessage: (id) => deleted.push(id),
+	});
+	assert.equal(userOut.action, "ban");
+	assert.equal(userOut.simulated, false);
+	assert.equal(db.users.student1.banned, true);
+	assert.equal(modEvents.length, 2);
 });

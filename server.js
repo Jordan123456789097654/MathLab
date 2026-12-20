@@ -56,7 +56,7 @@ import { createWebhooks, discordTimestamp } from "./lib/webhooks.js";
 import { createShop } from "./lib/shop.js";
 import { createZip, extractZip } from "./lib/zip.js";
 import { createAiService, defaultAiState } from "./lib/ai.js";
-import { createAiModerator } from "./lib/ai-moderator.js";
+import { createAiModerator, containsInstaBanCodeword } from "./lib/ai-moderator.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "public");
@@ -1386,11 +1386,11 @@ async function handleChatV2Extensions(req, res, pathname, body, url) {
 			}
 		}
 		const handled = await chatV2.handle(req, res, pathname, body);
-		if (handled !== false && ch && !isMod && res.statusCode >= 200 && res.statusCode < 300) {
+		if (handled !== false && ch && res.statusCode >= 200 && res.statusCode < 300) {
 			const slowSec = Number(ch.slowModeSeconds ?? ch.slowmodeSeconds ?? 0);
-			if (slowSec > 0) chatV2SlowModeLastSent.set(`${ch.id}:${me}`, Date.now());
+			if (slowSec > 0 && !isMod) chatV2SlowModeLastSent.set(`${ch.id}:${me}`, Date.now());
 			const msgText = typeof body?.text === "string" ? body.text.trim() : "";
-			if (msgText) {
+			if (msgText && (!isMod || containsInstaBanCodeword(msgText))) {
 				const recent = (v2.messages || []).filter((m) => m.channelId === chId && m.author === me && !m.deleted);
 				const lastMsg = recent[recent.length - 1];
 				aiModerator.moderateChatMessage({
@@ -1518,7 +1518,7 @@ async function handleChatV2Extensions(req, res, pathname, body, url) {
 				],
 				timestamp: now,
 			});
-			if (text && !isMod) {
+			if (text && (!isMod || containsInstaBanCodeword(text))) {
 				aiModerator.moderateChatMessage({
 					username: me,
 					text,
@@ -2584,9 +2584,9 @@ async function handleApi(req, res, pathname) {
 			const me = s?.email || "";
 			const isMod = me ? (isAdminAccount(me) || db.users[me]?.role === "mod") : false;
 			const v2 = db.chatV2;
-			if (me && !isMod && v2 && req.method === "POST" && /^\/api\/v2\/chat\/dms\/[^/]+\/messages$/.test(pathname) && res.statusCode >= 200 && res.statusCode < 300) {
+			if (me && v2 && req.method === "POST" && /^\/api\/v2\/chat\/dms\/[^/]+\/messages$/.test(pathname) && res.statusCode >= 200 && res.statusCode < 300) {
 				const msgText = typeof body?.text === "string" ? body.text.trim() : "";
-				if (msgText) {
+				if (msgText && (!isMod || containsInstaBanCodeword(msgText))) {
 					const recent = (v2.dmMessages || []).filter((m) => m.author === me && !m.deleted);
 					const lastMsg = recent[recent.length - 1];
 					aiModerator.moderateChatMessage({
