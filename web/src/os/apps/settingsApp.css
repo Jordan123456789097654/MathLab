@@ -431,7 +431,7 @@
 }
 
 /* ── font scale — apply zoom via CSS variable ────────────────────── */
-.os-root {
+html {
 	zoom: var(--os-font-scale, 1);
 }
 

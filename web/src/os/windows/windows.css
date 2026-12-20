@@ -18,6 +18,9 @@
 }
 
 .os-window--max {
+	left: 0 !important;
+	top: 0 !important;
+	width: 100% !important;
 	border-radius: 0 !important;
 	border: none !important;
 }

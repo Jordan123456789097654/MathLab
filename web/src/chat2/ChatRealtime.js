@@ -9,6 +9,7 @@ class ChatRealtimeClient {
 		this._delay = 1000;
 		this._closed = true;
 		this._refs = 0;
+		this._lastPresence = null;
 	}
 
 	isConnected() {
@@ -54,6 +55,9 @@ class ChatRealtimeClient {
 		ws.onmessage = (e) => {
 			try {
 				const data = JSON.parse(e.data);
+				if (data?.type === "presence" && Array.isArray(data.online)) {
+					this._lastPresence = data.online;
+				}
 				this._emit(data);
 			} catch {}
 		};
@@ -81,6 +85,12 @@ class ChatRealtimeClient {
 
 	subscribe(fn) {
 		this._listeners.add(fn);
+		if (this.isConnected()) {
+			try { fn({ type: "connected" }); } catch {}
+			if (Array.isArray(this._lastPresence)) {
+				try { fn({ type: "presence", online: this._lastPresence }); } catch {}
+			}
+		}
 		return () => this._listeners.delete(fn);
 	}
 

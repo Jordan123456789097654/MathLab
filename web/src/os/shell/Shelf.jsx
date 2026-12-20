@@ -469,50 +469,6 @@ export default function Shelf({
 
 			<div className="os-shelf-spacer" />
 
-			{/* Virtual Desks Switcher */}
-			<div className="os-desk-switcher" role="group" aria-label="Virtual desktops">
-				{desks.map((d) => {
-					const active = d.id === activeDeskId;
-					const count = windows.filter((w) => (w.deskId || "desk-1") === d.id).length;
-					return (
-						<div key={d.id} className={"os-desk-pill" + (active ? " active" : "")}>
-							<button
-								type="button"
-								className="os-desk-pill-btn"
-								onClick={() => switchDesk?.(d.id)}
-								title={`${d.name}${count ? ` (${count} window${count === 1 ? "" : "s"})` : ""}`}
-								aria-pressed={active}
-							>
-								<span className="os-desk-pill-name">{d.name}</span>
-								{count > 0 && <span className="os-desk-pill-count">{count}</span>}
-							</button>
-							{desks.length > 1 && (
-								<button
-									type="button"
-									className="os-desk-pill-close"
-									onClick={(e) => { e.stopPropagation(); removeDesk?.(d.id); }}
-									aria-label={`Close ${d.name}`}
-									title={`Close ${d.name}`}
-								>
-									×
-								</button>
-							)}
-						</div>
-					);
-				})}
-				{desks.length < 4 && (
-					<button
-						type="button"
-						className="os-desk-add-btn"
-						onClick={() => addDesk?.()}
-						title="New Desk (Ctrl+Shift+])"
-						aria-label="New Desk"
-					>
-						+
-					</button>
-				)}
-			</div>
-
 			{/* Bell Schedule Pill */}
 			<div className="os-bell-shelf-wrap" ref={bellWrapRef}>
 				<button
