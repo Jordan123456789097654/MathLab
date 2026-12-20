@@ -912,6 +912,26 @@ function generateTokensCss(t) {
 		`}\n`;
 }
 
+function CopyCodeBtn({ getText, label = "Copy" }) {
+	const [copied, setCopied] = useState(false);
+	return (
+		<button
+			type="button"
+			className="devp-btn devp-btn--ghost"
+			style={{ padding: "4px 10px", fontSize: 11.5 }}
+			onClick={() => {
+				const txt = typeof getText === "function" ? getText() : String(getText || "");
+				navigator.clipboard?.writeText?.(txt).then(() => {
+					setCopied(true);
+					setTimeout(() => setCopied(false), 1600);
+				}).catch(() => {});
+			}}
+		>
+			{copied ? "Copied!" : label}
+		</button>
+	);
+}
+
 export default function DevelopersPortal() {
 	const [tab, setTab] = useState("studio");
 	const [me, setMe] = useState({ loading: true, user: null, signedOut: false });
@@ -946,6 +966,17 @@ export default function DevelopersPortal() {
 
 	// Docs tab state
 	const [docSection, setDocSection] = useState("quickstart");
+	const [docsCopied, setDocsCopied] = useState("");
+	const docsContentRef = useRef(null);
+
+	function copyCurrentDocSection() {
+		const txt = docsContentRef.current?.innerText || "";
+		if (!txt) return;
+		navigator.clipboard?.writeText?.(txt).then(() => {
+			setDocsCopied("section");
+			setTimeout(() => setDocsCopied(""), 1800);
+		}).catch(() => {});
+	}
 
 	useEffect(() => {
 		let cancelled = false;
@@ -2044,7 +2075,25 @@ export default function DevelopersPortal() {
 							))}
 						</aside>
 
-						<div className="devp-docs-content">
+						<div className="devp-docs-content" ref={docsContentRef}>
+							<div className="devp-docs-toolbar">
+								<span className="devp-hint" style={{ margin: 0 }}>
+									Select any text or use the Copy buttons below to paste into your theme project.
+								</span>
+								<div style={{ display: "flex", gap: 8 }}>
+									<button type="button" className="devp-btn devp-btn--ghost" onClick={copyCurrentDocSection}>
+										{docsCopied === "section" ? "Copied Section!" : "Copy This Section"}
+									</button>
+									<CopyCodeBtn
+										label="Copy theme.config.js"
+										getText={() => generateThemeConfigJs(studio)}
+									/>
+									<CopyCodeBtn
+										label="Copy tokens.css"
+										getText={() => generateTokensCss(studio)}
+									/>
+								</div>
+							</div>
 							{docSection === "quickstart" && (
 								<div>
 									<h2>Quickstart &amp; Multi-Folder Code Project</h2>
