@@ -11,10 +11,19 @@ export function isShelfAutoHidden() {
 	}
 }
 
+export function getOsScale() {
+	try {
+		const val = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--os-font-scale"));
+		if (Number.isFinite(val) && val >= 0.5 && val <= 2) return val;
+	} catch {}
+	return 1;
+}
+
 export function workArea() {
+	const scale = getOsScale();
 	const shelfReserve = isShelfAutoHidden() ? 0 : SHELF_H;
 	return {
-		w: globalThis.innerWidth || 1280,
-		h: Math.max(200, (globalThis.innerHeight || 800) - shelfReserve),
+		w: Math.round((globalThis.innerWidth || 1280) / scale),
+		h: Math.max(200, Math.round((globalThis.innerHeight || 800) / scale) - shelfReserve),
 	};
 }
