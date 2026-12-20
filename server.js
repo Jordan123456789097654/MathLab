@@ -3747,13 +3747,7 @@ function getServerBuildId() {
 		return sendJson(res, 201, { ok: true, report });
 	}
 
-	if (pathname.startsWith("/api/developers/") || pathname === "/api/themes" || pathname.startsWith("/api/themes/")) {
-		if (!isBetaUnlocked(req)) {
-			return sendJson(res, 403, { error: "Beta access required. Unlock at /beta." });
-		}
-	}
-
-	// ----- Community Themes & Icon Packs (beta-gated) -----
+	// ----- Community Themes & Icon Packs -----
 	if (req.method === "GET" && pathname === "/api/themes") {
 		const me = sessionFor(req);
 		if (!me) return sendJson(res, 401, { error: "Not signed in." });
@@ -5516,7 +5510,7 @@ const server = http.createServer((req, res) => {
 		return;
 	}
 	if (req.method === "GET" && pathname === "/beta") {
-		const HAS_BETA_FEATURES = true;
+		const HAS_BETA_FEATURES = false;
 		if (!HAS_BETA_FEATURES) {
 			const emptyHtml = `<!doctype html>
 <html lang="en">
@@ -5733,11 +5727,6 @@ const server = http.createServer((req, res) => {
 		pathname === "/developers/" ||
 		pathname === "/developer" ||
 		pathname === "/developer/";
-	if (isDevRoute && !isBetaUnlocked(req)) {
-		res.writeHead(302, { Location: "/beta", "Cache-Control": "no-store" });
-		res.end();
-		return;
-	}
 	const staticPath = (pathname === "/os" || isDevRoute) ? "/" : pathname;
 	serveStatic(req, res, staticPath);
 });

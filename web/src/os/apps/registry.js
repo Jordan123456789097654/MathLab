@@ -78,7 +78,7 @@ export const APPS = [
 	{ id: "settings", title: "Settings", icon: "settings", component: SettingsApp, pinned: true, launcher: true },
 	{ id: "taskmanager", title: "Task Manager", icon: "activity", component: TaskManagerApp, pinned: false, launcher: true },
 	{ id: "terminal", title: "Terminal", icon: "terminal", component: TerminalApp, pinned: false, launcher: true },
-	{ id: "themes", title: "Themes", icon: "wallpaper", component: ThemesApp, pinned: false, launcher: true, betaOnly: true },
+	{ id: "themes", title: "Themes", icon: "wallpaper", component: ThemesApp, pinned: false, launcher: true },
 	{ id: "shop", title: "Shop", icon: "shop", component: ShopApp, pinned: true, launcher: true },
 	{ id: "shopAdmin", title: "Shop Admin", icon: "shopAdmin", component: ShopAdminApp, pinned: false, launcher: true, adminOnly: true },
 	{ id: "arcade", title: "Arcade & Leaderboards", icon: "sparkle", component: ArcadeApp, pinned: false, launcher: true },

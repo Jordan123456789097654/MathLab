@@ -4,7 +4,10 @@ export const CHANGELOG = [
 		version: "2.3",
 		date: "2026-12-20",
 		changes: [
-			"Shop & MathPoints Economy: Added the new Shop App and Shop Admin App with MathPoints currency, purchasable profile flair, cosmetics, and admin catalog management.",
+			"Themes App: Added a dedicated Themes app to browse, search, preview, and equip community theme packs with live color tokens, custom app icons, wallpapers, sounds, cursors, and window styles.",
+			"Developers Portal (`/developers`): Launched the Theme & Wallpaper Pack Developer Portal with a Live Studio, 9 downloadable multi-folder code `.zip` templates (`theme.config.js`, `styles/tokens.css`, `styles/components.css`, SVG icons & `wallpaper.svg`), `.zip` theme publishing, and copyable documentation.",
+			"Music Player: Added an embedded Music Player app for Spotify and YouTube Music running through the built-in proxy with Always-on-Top pin and compact mode.",
+			"Shop & MathPoints Economy: Added the new Shop App and Shop Admin App with MathPoints currency, purchasable IRL items, order fulfillment, and admin catalog management.",
 			"Daily Sign-In Streaks: Added daily sign-in streak tracking with escalating MathPoints rewards for consecutive days.",
 			"8-Hour Lucky Wheel: Added an interactive Lucky Wheel spin every 8 hours for bonus MathPoints and prizes.",
 			"Raffles: Added community Raffles in the Shop where students can spend MathPoints on raffle tickets for featured rewards.",
