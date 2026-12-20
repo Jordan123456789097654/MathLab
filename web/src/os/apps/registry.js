@@ -126,7 +126,7 @@ export const APPS = [
 	{ id: "mental", title: "Mental Maths", icon: "mental", component: MentalApp, pinned: false, launcher: true },
 	{ id: "equations", title: "Equations", icon: "equations", component: EquationsApp, pinned: false, launcher: true },
 	{ id: "periodic", title: "Periodic Table", icon: "periodic", component: PeriodicApp, pinned: false, launcher: true },
-	{ id: "musicplayer", title: "Music Player", icon: "music", component: MusicPlayerApp, pinned: false, launcher: true, betaOnly: true, defaultSize: { w: 420, h: 620 } },
+	{ id: "musicplayer", title: "Music Player", icon: "music", component: MusicPlayerApp, pinned: false, launcher: true, defaultSize: { w: 420, h: 620 } },
 ];
 
 // Viewer state set by OSRoot. The server enforces admin and safe-mode rules on every request;

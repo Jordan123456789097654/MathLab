@@ -1107,32 +1107,8 @@ function ThemesView() {
 }
 
 export default function StoreApp() {
-	const { openApp } = useWindows();
-	const [copied, setCopied] = useState(false);
-	const [betaUnlocked, setBetaUnlocked] = useState(() => window.__mathlabBetaUnlocked === true);
-
-	useEffect(() => {
-		if (window.__mathlabBetaUnlocked === true) {
-			setBetaUnlocked(true);
-			return;
-		}
-		api("GET", "/api/config")
-			.then((cfg) => {
-				if (cfg?.betaUnlocked === true) setBetaUnlocked(true);
-			})
-			.catch(() => {});
-	}, []);
-
-	if (betaUnlocked || window.__mathlabBetaUnlocked === true) {
-		return <DisabledStoreAppLegacy betaUnlocked />;
-	}
-
-	return (
-		<div
-			className="st-root"
-			style={{
-				display: "flex",
-				alignItems: "center",
+	return <DisabledStoreAppLegacy betaUnlocked />;
+}
 				justifyContent: "center",
 				height: "100%",
 				padding: 24,
