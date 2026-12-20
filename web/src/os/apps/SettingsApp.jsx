@@ -118,9 +118,9 @@ function groupMatches(group, q) {
 }
 
 // ── reusable components ───────────────────────────────────────────
-function SettingsRow({ label, description, control }) {
+function SettingsRow({ label, description, control, column = false }) {
 	return (
-		<div className="os-srow">
+		<div className={"os-srow" + (column ? " os-srow--column" : "")}>
 			<div className="os-srow-text">
 				<span className="os-srow-label">{label}</span>
 				{description && <span className="os-srow-desc">{description}</span>}
@@ -384,7 +384,7 @@ function DeviceSection() {
 				)}
 			</SettingsCard>
 
-			<SettingsCard title="Power">
+			<SettingsCard title="Power &amp; Lock">
 				<SettingsRow
 					label="Performance mode"
 					description="Low: disables animations and pauses inactive windows. Balanced: default. High: all effects enabled."
@@ -397,6 +397,27 @@ function DeviceSection() {
 							<option value="low">Low</option>
 							<option value="balanced">Balanced</option>
 							<option value="high">High</option>
+						</select>
+					}
+				/>
+				<SettingsRow
+					label="Auto-lock after inactivity"
+					description="Automatically lock the desktop when idle"
+					control={
+						<select
+							className="os-sselect"
+							defaultValue={String(readShell().autoLockMin ?? 10)}
+							onChange={e => {
+								const min = Number(e.target.value);
+								writeShell({ autoLockMin: min });
+								window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { autoLockMin: min } }));
+							}}
+						>
+							<option value="0">Off</option>
+							<option value="5">5 minutes</option>
+							<option value="10">10 minutes</option>
+							<option value="15">15 minutes</option>
+							<option value="30">30 minutes</option>
 						</select>
 					}
 				/>
@@ -439,6 +460,17 @@ function PersonalizationSection() {
 	const [showSec, setShowSec] = useState(() => !!readShell().showSeconds);
 	const [use24h,  setUse24h]  = useState(() => !!readShell().use24h);
 	const [dateFmtPref, setDateFmtPref] = useState(() => readShell().dateFormat ?? "browser");
+	const [wallpaperDim, setWallpaperDim] = useState(() => Number(readShell().wallpaperDim ?? 0));
+	const [showDesktopIcons, setShowDesktopIcons] = useState(() => !readShell().hideDesktopIcons);
+	const [desktopIconSize, setDesktopIconSize] = useState(() => readShell().desktopIconSize ?? "md");
+	const [showWidgets, setShowWidgets] = useState(() => !readShell().hideWidgets);
+	const [windowShadow, setWindowShadow] = useState(() => readShell().windowShadow ?? "soft");
+	const [fontFamily, setFontFamily] = useState(() => readShell().fontFamily ?? "default");
+
+	function updateShellSetting(patch) {
+		writeShell(patch);
+		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: patch }));
+	}
 	function handleDateFmtPref(val) {
 		setDateFmtPref(val);
 		writeShell({ dateFormat: val });
@@ -540,6 +572,7 @@ function PersonalizationSection() {
 				<SettingsRow
 					label="Live animated wallpaper"
 					description="Use an animated canvas or time-of-day sky wallpaper"
+					column
 					control={
 						<div className="os-sseg-row">
 							{DYNAMIC_WALLPAPERS.map(dw => (
@@ -553,6 +586,125 @@ function PersonalizationSection() {
 								</button>
 							))}
 						</div>
+					}
+				/>
+				<SettingsRow
+					label="Wallpaper dimming"
+					description={`${wallpaperDim}% — darken bright wallpapers so desktop icons stay readable`}
+					control={
+						<input
+							type="range"
+							className="os-sslider"
+							min={0}
+							max={60}
+							step={5}
+							value={wallpaperDim}
+							onChange={e => {
+								const v = Number(e.target.value);
+								setWallpaperDim(v);
+								updateShellSetting({ wallpaperDim: v });
+							}}
+							aria-label="Wallpaper dimming"
+						/>
+					}
+				/>
+			</SettingsCard>
+
+			<SettingsCard title="Desktop &amp; Windows">
+				<SettingsRow
+					label="Show desktop icons"
+					description="Display shortcut icons on the desktop background"
+					control={
+						<Toggle
+							id="pers-desktop-icons"
+							checked={showDesktopIcons}
+							onChange={val => {
+								setShowDesktopIcons(val);
+								updateShellSetting({ hideDesktopIcons: !val });
+							}}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="Desktop icon size"
+					description="Adjust the size of icons on the desktop"
+					control={
+						<div className="os-sseg-row">
+							{[
+								{ id: "sm", label: "Small" },
+								{ id: "md", label: "Medium" },
+								{ id: "lg", label: "Large" },
+							].map(opt => (
+								<button
+									key={opt.id}
+									type="button"
+									className={"os-sbtn" + (desktopIconSize === opt.id ? " os-sbtn--primary" : "")}
+									onClick={() => {
+										setDesktopIconSize(opt.id);
+										updateShellSetting({ desktopIconSize: opt.id });
+									}}
+								>
+									{opt.label}
+								</button>
+							))}
+						</div>
+					}
+				/>
+				<SettingsRow
+					label="Show desktop widgets"
+					description="Display Bell Schedule, System Monitor, and Verse of the Day widgets"
+					control={
+						<Toggle
+							id="pers-desktop-widgets"
+							checked={showWidgets}
+							onChange={val => {
+								setShowWidgets(val);
+								updateShellSetting({ hideWidgets: !val });
+							}}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="Window shadow depth"
+					description="Choose how strongly floating windows cast shadows"
+					control={
+						<div className="os-sseg-row">
+							{[
+								{ id: "none", label: "None" },
+								{ id: "soft", label: "Soft" },
+								{ id: "deep", label: "Deep" },
+							].map(opt => (
+								<button
+									key={opt.id}
+									type="button"
+									className={"os-sbtn" + (windowShadow === opt.id ? " os-sbtn--primary" : "")}
+									onClick={() => {
+										setWindowShadow(opt.id);
+										updateShellSetting({ windowShadow: opt.id });
+									}}
+								>
+									{opt.label}
+								</button>
+							))}
+						</div>
+					}
+				/>
+				<SettingsRow
+					label="Interface font"
+					description="Change the primary typeface across MathLabOS"
+					control={
+						<select
+							className="os-sselect"
+							value={fontFamily}
+							onChange={e => {
+								setFontFamily(e.target.value);
+								updateShellSetting({ fontFamily: e.target.value });
+							}}
+						>
+							<option value="default">Google Sans (Default)</option>
+							<option value="rounded">Rounded</option>
+							<option value="mono">Monospace</option>
+						</select>
 					}
 				/>
 			</SettingsCard>
@@ -985,6 +1137,8 @@ function NotificationsSection() {
 function ShelfSection() {
 	const [autoHide,    setAutoHide]    = useState(() => !!readShell().autoHide);
 	const [showRunning, setShowRunning] = useState(() => readShell().showRunning !== false);
+	const [shelfSize,   setShelfSize]   = useState(() => readShell().shelfSize ?? "default");
+	const [showBell,    setShowBell]    = useState(() => !readShell().hideBellPill);
 
 	function handleAutoHide(val) {
 		setAutoHide(val);
@@ -1020,6 +1174,47 @@ function ShelfSection() {
 							id="shelf-show-running"
 							checked={showRunning}
 							onChange={handleShowRunning}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="Shelf size"
+					description="Adjust the height of the bottom shelf"
+					control={
+						<div className="os-sseg-row">
+							{[
+								{ id: "compact", label: "Compact" },
+								{ id: "default", label: "Default" },
+								{ id: "large", label: "Large" },
+							].map(opt => (
+								<button
+									key={opt.id}
+									type="button"
+									className={"os-sbtn" + (shelfSize === opt.id ? " os-sbtn--primary" : "")}
+									onClick={() => {
+										setShelfSize(opt.id);
+										writeShell({ shelfSize: opt.id });
+										window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { shelfSize: opt.id } }));
+									}}
+								>
+									{opt.label}
+								</button>
+							))}
+						</div>
+					}
+				/>
+				<SettingsRow
+					label="Show bell schedule on shelf"
+					description="Display the live period countdown pill on the shelf"
+					control={
+						<Toggle
+							id="shelf-show-bell"
+							checked={showBell}
+							onChange={val => {
+								setShowBell(val);
+								writeShell({ hideBellPill: !val });
+								window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { hideBellPill: !val } }));
+							}}
 						/>
 					}
 				/>
@@ -1282,7 +1477,7 @@ function PrivacySection() {
 				)}
 			</SettingsCard>
 
-			<SettingsCard title="Browser behaviour">
+			<SettingsCard title="Browser behaviour &amp; Onboarding">
 				<SettingsRow
 					label="Warn before closing"
 					description="Shows a prompt each time you close MathLab"
@@ -1292,6 +1487,19 @@ function PrivacySection() {
 							checked={closeWarning}
 							onChange={handleCloseWarning}
 						/>
+					}
+				/>
+				<SettingsRow
+					label="Welcome tutorial"
+					description="Replay the interactive MathLabOS walkthrough"
+					control={
+						<button
+							type="button"
+							className="os-sbtn"
+							onClick={() => window.dispatchEvent(new CustomEvent("mathlabos-replay-tour"))}
+						>
+							Replay tutorial
+						</button>
 					}
 				/>
 			</SettingsCard>
@@ -1475,6 +1683,9 @@ function AccessibilitySection() {
 		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { screenReaderHints: val } }));
 	}
 
+	const [strongFocus, setStrongFocus] = useState(() => !!readShell().strongFocus);
+	const [grayscale, setGrayscale] = useState(() => !!readShell().grayscale);
+
 	return (
 		<>
 			<SettingsCard title="Display">
@@ -1497,6 +1708,36 @@ function AccessibilitySection() {
 							id="a11y-high-contrast"
 							checked={highContrast}
 							onChange={handleHighContrast}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="Strong keyboard focus rings"
+					description="Show high-visibility focus outlines when navigating with Tab"
+					control={
+						<Toggle
+							id="a11y-strong-focus"
+							checked={strongFocus}
+							onChange={val => {
+								setStrongFocus(val);
+								writeShell({ strongFocus: val });
+								window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { strongFocus: val } }));
+							}}
+						/>
+					}
+				/>
+				<SettingsRow
+					label="Grayscale display"
+					description="Remove all colour saturation across the desktop"
+					control={
+						<Toggle
+							id="a11y-grayscale"
+							checked={grayscale}
+							onChange={val => {
+								setGrayscale(val);
+								writeShell({ grayscale: val });
+								window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { grayscale: val } }));
+							}}
 						/>
 					}
 				/>

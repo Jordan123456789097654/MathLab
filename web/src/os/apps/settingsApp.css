@@ -134,6 +134,7 @@
 .os-srow {
 	display: flex;
 	align-items: center;
+	flex-wrap: wrap;
 	gap: 12px;
 	padding: 12px 16px;
 	border-top: 1px solid var(--os-border);
@@ -141,13 +142,29 @@
 	box-sizing: border-box;
 }
 
+.os-srow--column {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 10px;
+}
+
+.os-srow--column .os-srow-control {
+	flex-shrink: 1;
+	width: 100%;
+}
+
+.os-srow--column .os-sseg-row {
+	justify-content: flex-start;
+	max-width: none;
+}
+
 .os-scard-body > .os-srow:first-child {
 	border-top: none;
 }
 
 .os-srow-text {
-	flex: 1;
-	min-width: 0;
+	flex: 1 1 200px;
+	min-width: 160px;
 	display: flex;
 	flex-direction: column;
 	gap: 2px;

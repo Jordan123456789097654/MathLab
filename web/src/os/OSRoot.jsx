@@ -25,6 +25,7 @@ import OsErrorBoundary from "./shell/OsErrorBoundary.jsx";
 import { autoUpdateInstalledApps } from "./apps/autoUpdate.js";
 import { initCloseWarning } from "./closeWarning.js";
 import { applyTabCloak, getSavedCloakId, installCloakObserver, syncTabCloakFromAccount } from "../lib/tabCloak.js";
+import { api } from "../lib/api.js";
 import { chatRealtime } from "../chat2/ChatRealtime.js";
 
 // Safe mode starts on request (?safe=1) or after three crashes in a row.
@@ -144,6 +145,40 @@ function applyAllShellPrefs() {
 
 	const iconPack = shell.iconPack || "default";
 	root.setAttribute("data-icon-pack", iconPack);
+
+	if (shell.hideDesktopIcons) root.setAttribute("data-hide-desktop-icons", "1");
+	else root.removeAttribute("data-hide-desktop-icons");
+
+	if (shell.hideWidgets) root.setAttribute("data-hide-widgets", "1");
+	else root.removeAttribute("data-hide-widgets");
+
+	if (shell.hideBellPill) root.setAttribute("data-hide-bell", "1");
+	else root.removeAttribute("data-hide-bell");
+
+	if (shell.desktopIconSize) root.setAttribute("data-desktop-icon-size", String(shell.desktopIconSize));
+	else root.removeAttribute("data-desktop-icon-size");
+
+	if (shell.windowShadow) root.setAttribute("data-window-shadow", String(shell.windowShadow));
+	else root.removeAttribute("data-window-shadow");
+
+	const dimPct = Math.max(0, Math.min(60, Number(shell.wallpaperDim ?? 0)));
+	root.style.setProperty("--os-wallpaper-dim", (dimPct / 100).toFixed(2));
+
+	const shelfHMap = { compact: "44px", default: "56px", large: "68px" };
+	root.style.setProperty("--os-shelf-h", shelfHMap[shell.shelfSize] || "56px");
+
+	const fontFamilyMap = {
+		default: '"Google Sans", "Segoe UI", system-ui, sans-serif',
+		rounded: 'ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif',
+		mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+	};
+	root.style.setProperty("--os-font-family", fontFamilyMap[shell.fontFamily] || fontFamilyMap.default);
+
+	if (shell.strongFocus) root.setAttribute("data-strong-focus", "1");
+	else root.removeAttribute("data-strong-focus");
+
+	if (shell.grayscale) root.setAttribute("data-grayscale", "1");
+	else root.removeAttribute("data-grayscale");
 
 	let a11y = {};
 	try { a11y = JSON.parse(localStorage.getItem("mathlabos-a11y-v1") ?? "{}") || {}; } catch {}
@@ -468,7 +503,12 @@ function DesktopLayer({ account, onLock, onExit, hidden }) {
 				}
 			})
 			.catch(() => {});
-		return () => { cancelled = true; };
+		const onReplayTour = () => setTourOpen(true);
+		window.addEventListener("mathlabos-replay-tour", onReplayTour);
+		return () => {
+			cancelled = true;
+			window.removeEventListener("mathlabos-replay-tour", onReplayTour);
+		};
 	}, [account]);
 	const [overviewOpen, setOverviewOpen] = useState(false);
 	const [wallpaper, setWallpaper] = useState(loadWallpaper);
@@ -747,18 +787,27 @@ function OSRootInner({ account, isAdmin, onExit }) {
 		};
 	}, []);
 
-	// Idle auto-lock: after 10 minutes with no mouse, keyboard or touch input, the desktop locks.
+	// Idle auto-lock: configurable in Settings (defaults to 10 minutes; 0 = Off).
 	useEffect(() => {
 		if (phase !== "desktop") return undefined;
-		const IDLE_MS = 10 * 60 * 1000;
+		let idleMin = 10;
+		try {
+			const s = JSON.parse(localStorage.getItem("mathlabos-shell-v1") ?? "{}");
+			if (typeof s.autoLockMin === "number") idleMin = s.autoLockMin;
+		} catch {}
+		const onShell = (e) => {
+			if (typeof e.detail?.autoLockMin === "number") idleMin = e.detail.autoLockMin;
+		};
+		window.addEventListener("mathlabos-shell", onShell);
 		let last = Date.now();
 		const bump = () => { last = Date.now(); };
 		const events = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
 		for (const e of events) window.addEventListener(e, bump, { passive: true });
 		const timer = setInterval(() => {
-			if (Date.now() - last >= IDLE_MS) setPhase("lock");
+			if (idleMin > 0 && Date.now() - last >= idleMin * 60 * 1000) setPhase("lock");
 		}, 15 * 1000);
 		return () => {
+			window.removeEventListener("mathlabos-shell", onShell);
 			for (const e of events) window.removeEventListener(e, bump);
 			clearInterval(timer);
 		};
