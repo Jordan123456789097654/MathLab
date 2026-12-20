@@ -126,11 +126,18 @@ export function SafetyTab() {
 	const [error, setError] = useState("");
 	const [showResolved, setShowResolved] = useState(false);
 	const [busyId, setBusyId] = useState("");
+	const [appeals, setAppeals] = useState([]);
+	const [appealBusyId, setAppealBusyId] = useState("");
 
 	const load = useCallback(async () => {
 		setError("");
 		try {
-			setData(await api("GET", "/api/ai/admin"));
+			const [aiData, appealData] = await Promise.all([
+				api("GET", "/api/ai/admin"),
+				api("GET", "/api/admin/ban-appeals").catch(() => ({ appeals: [] })),
+			]);
+			setData(aiData);
+			setAppeals(Array.isArray(appealData?.appeals) ? appealData.appeals : []);
 		} catch (err) {
 			setError(err.message);
 		}
@@ -216,6 +223,63 @@ export function SafetyTab() {
 
 			<h3>Blocked topics</h3>
 			<BlockedEditor blocked={data.blocked} onChange={(list) => setData({ ...data, blocked: list })} setError={setError} />
+
+			<h3>Ban Appeals</h3>
+			{appeals.length === 0 ? (
+				<p className="os-adminOs-muted">No ban appeals submitted.</p>
+			) : (
+				<ul className="os-adminOs-list">
+					{appeals.map((a) => (
+						<li key={a.id} className="os-adminOs-card">
+							<div className="os-adminOs-row">
+								<strong>{a.username}</strong>
+								<span className="os-adminOs-muted">{a.status.toUpperCase()}</span>
+								<span className="os-adminOs-muted">Ban reason: {a.banReason || "-"}</span>
+								<span className="os-adminOs-muted">{timeAgo(a.createdAt)}</span>
+								{a.status === "pending" && (
+									<>
+										<button
+											className="os-adminOs-btn os-adminOs-btn-sm os-adminOs-btn-primary"
+											disabled={appealBusyId === a.id}
+											onClick={async () => {
+												setAppealBusyId(a.id);
+												try {
+													await api("POST", `/api/admin/ban-appeals/${encodeURIComponent(a.id)}/review`, { decision: "approved", note: "Appeal approved" });
+													load();
+												} catch (err) {
+													setError(err.message);
+												} finally {
+													setAppealBusyId("");
+												}
+											}}
+										>
+											Approve &amp; Unban
+										</button>
+										<button
+											className="os-adminOs-btn os-adminOs-btn-sm os-adminOs-btn-danger"
+											disabled={appealBusyId === a.id}
+											onClick={async () => {
+												setAppealBusyId(a.id);
+												try {
+													await api("POST", `/api/admin/ban-appeals/${encodeURIComponent(a.id)}/review`, { decision: "denied", note: "Appeal denied" });
+													load();
+												} catch (err) {
+													setError(err.message);
+												} finally {
+													setAppealBusyId("");
+												}
+											}}
+										>
+											Deny
+										</button>
+									</>
+								)}
+							</div>
+							<pre className="os-adminStore-code">{a.message}</pre>
+						</li>
+					))}
+				</ul>
+			)}
 		</div>
 	);
 }

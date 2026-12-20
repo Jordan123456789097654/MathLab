@@ -65,6 +65,16 @@ function normalizeAdminData(data) {
 		logs: Array.isArray(data?.logs) ? data.logs : [],
 		blockedTopics: Array.isArray(data?.blockedTopics) ? data.blockedTopics : [],
 		resources: data?.resources && typeof data.resources === "object" ? data.resources : {},
+		chatModeration: data?.chatModeration && typeof data.chatModeration === "object"
+			? {
+				enabled: data.chatModeration.enabled !== false,
+				model: data.chatModeration.model || "llama-3.1-8b-instant",
+				autoDelete: data.chatModeration.autoDelete !== false,
+				autoMute: data.chatModeration.autoMute !== false,
+				autoBan: data.chatModeration.autoBan !== false,
+			}
+			: { enabled: true, model: "llama-3.1-8b-instant", autoDelete: true, autoMute: true, autoBan: true },
+		modActions: Array.isArray(data?.modActions) ? data.modActions : [],
 	};
 }
 
@@ -103,6 +113,8 @@ export function AdminAiTab() {
 	const [newTopic, setNewTopic] = useState("");
 	const [logFilter, setLogFilter] = useState("all");
 	const [safetyBusy, setSafetyBusy] = useState(false);
+	const [chatMod, setChatMod] = useState({ enabled: true, model: "llama-3.1-8b-instant", autoDelete: true, autoMute: true, autoBan: true });
+	const [modActions, setModActions] = useState([]);
 
 	const load = useCallback(async () => {
 		setLoading(true);
@@ -118,6 +130,8 @@ export function AdminAiTab() {
 			setLogs(norm.logs);
 			setBlockedTopics(norm.blockedTopics);
 			setResourceText(norm.resources?.default || "");
+			setChatMod(norm.chatModeration);
+			setModActions(norm.modActions);
 		} catch (e) {
 			setErr(e.message || "Failed to load AI configuration");
 		} finally {
@@ -144,6 +158,7 @@ export function AdminAiTab() {
 				maxTokens: Number(nextCfg.maxTokens) || 2048,
 				allowScreenshare: Boolean(nextCfg.allowScreenshare),
 				allowImages: Boolean(nextCfg.allowImages),
+				chatModeration: chatMod,
 			};
 			const res = await api("POST", "/api/admin/ai/config", payload);
 			if (res?.config || res?.allowedModels) {
@@ -697,6 +712,87 @@ export function AdminAiTab() {
 										</tr>
 									);
 								})}
+							</tbody>
+						</table>
+					</div>
+				)}
+			</section>
+
+			{/* Groq AI Chat Moderator */}
+			<section className="os-adminOs-card">
+				<div className="os-adminOs-card-head">
+					<div>
+						<h3 className="os-adminOs-card-title">Groq AI Chat Moderator</h3>
+						<p className="os-adminOs-card-desc">
+							Automatically evaluates chat messages with Groq and can warn, delete, mute, or ban rule-breakers.
+						</p>
+					</div>
+					<label className="os-adminOs-checkbox">
+						<input
+							type="checkbox"
+							checked={chatMod.enabled}
+							onChange={(e) => setChatMod((p) => ({ ...p, enabled: e.target.checked }))}
+						/>
+						<strong>Enable AI Chat Mod</strong>
+					</label>
+				</div>
+
+				<div className="os-adminOs-row" style={{ flexWrap: "wrap", gap: 14 }}>
+					<label className="os-adminOs-field" style={{ minWidth: 200 }}>
+						<span>Moderator Model</span>
+						<select
+							className="os-adminOs-input"
+							value={chatMod.model}
+							onChange={(e) => setChatMod((p) => ({ ...p, model: e.target.value }))}
+						>
+							{availableModels.map((m) => (
+								<option key={m} value={m}>{modelDisplayLabel(m)}</option>
+							))}
+						</select>
+					</label>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={chatMod.autoDelete} onChange={(e) => setChatMod((p) => ({ ...p, autoDelete: e.target.checked }))} />
+						<span>Auto-Delete</span>
+					</label>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={chatMod.autoMute} onChange={(e) => setChatMod((p) => ({ ...p, autoMute: e.target.checked }))} />
+						<span>Auto-Mute</span>
+					</label>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={chatMod.autoBan} onChange={(e) => setChatMod((p) => ({ ...p, autoBan: e.target.checked }))} />
+						<span>Auto-Ban</span>
+					</label>
+					<button type="button" className="os-adminOs-btn os-adminOs-btn-primary os-adminOs-btn-sm" disabled={savingConfig} onClick={() => saveConfig(config)}>
+						Save Mod Settings
+					</button>
+				</div>
+
+				{modActions.length === 0 ? (
+					<p className="os-adminOs-empty">No AI Moderator actions taken yet.</p>
+				) : (
+					<div style={{ maxHeight: 220, overflowY: "auto" }}>
+						<table className="os-adminOs-table">
+							<thead>
+								<tr>
+									<th>Time</th>
+									<th>User</th>
+									<th>Action</th>
+									<th>Category</th>
+									<th>Reason</th>
+									<th>Message</th>
+								</tr>
+							</thead>
+							<tbody>
+								{modActions.slice(0, 50).map((a) => (
+									<tr key={a.id}>
+										<td style={{ whiteSpace: "nowrap" }}>{a.at ? new Date(a.at).toLocaleString() : "-"}</td>
+										<td>{a.user}</td>
+										<td><strong style={{ color: a.action === "ban" ? "#ef4444" : "#f59e0b", textTransform: "uppercase" }}>{a.action}</strong></td>
+										<td>{a.category}</td>
+										<td>{a.reason}</td>
+										<td style={{ maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={a.excerpt}>{a.excerpt}</td>
+									</tr>
+								))}
 							</tbody>
 						</table>
 					</div>

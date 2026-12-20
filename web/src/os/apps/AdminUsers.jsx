@@ -371,6 +371,28 @@ function Detail({ user, onChanged, onClose, setNotice }) {
 						>
 							Revoke All Sessions
 						</button>
+						<ActionForm
+							label="Open Staff Chat (opens tab in user's OS)"
+							name={user.username}
+							busy={busy}
+							onRun={async (reason) => {
+								setBusy(true);
+								setError("");
+								setNotice("");
+								try {
+									await api("POST", "/api/admin/support-chats", {
+										username: user.username,
+										reason,
+										message: reason,
+									});
+									setNotice(`Opened Staff Chat with ${user.username}. It will pop open on their desktop.`);
+								} catch (e) {
+									setError(e.message || "Failed to open Staff Chat");
+								} finally {
+									setBusy(false);
+								}
+							}}
+						/>
 						<ActionForm label="Reset password" name={user.username} busy={busy} onRun={(reason) => run("reset-password", reason)} />
 						<ActionForm label="Sign out everywhere" name={user.username} busy={busy} onRun={(reason) => run("sign-out", reason)} />
 						{user.banned ? (

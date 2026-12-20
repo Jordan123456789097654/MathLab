@@ -99,6 +99,9 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [nextPassword, setNextPassword] = useState("");
 	const [nextConfirm, setNextConfirm] = useState("");
+	const [bannedInfo, setBannedInfo] = useState(null);
+	const [appealText, setAppealText] = useState("");
+	const [appealBusy, setAppealBusy] = useState(false);
 
 	useEffect(() => {
 		if (!open) return;
@@ -156,8 +159,25 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 		if (busy) return;
 		setBusy(true);
 		setError("");
+		setBannedInfo(null);
 		try {
-			const data = await api("POST", "/api/auth/login", { username: username.trim(), password });
+			const resp = await fetch("/api/auth/login", {
+				method: "POST",
+				credentials: "same-origin",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ username: username.trim(), password }),
+			});
+			const data = await resp.json().catch(() => ({}));
+			if (!resp.ok) {
+				if (data?.banned) {
+					setBannedInfo({
+						username: username.trim().toLowerCase(),
+						banReason: data.banReason || "Violation of MathLabOS rules.",
+						appeal: data.appeal || null,
+					});
+				}
+				throw new Error(data?.error || `Sign in failed (${resp.status})`);
+			}
 			setPassword("");
 			onSignedIn(
 				data.username ?? data.email,
@@ -171,6 +191,28 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 			setError(err.message);
 		} finally {
 			setBusy(false);
+		}
+	}
+
+	async function submitBanAppeal(event) {
+		event.preventDefault();
+		if (!bannedInfo || !appealText.trim() || appealBusy) return;
+		setAppealBusy(true);
+		setError("");
+		setNotice("");
+		try {
+			const res = await api("POST", "/api/ban-appeals", {
+				username: bannedInfo.username,
+				password,
+				message: appealText.trim(),
+			});
+			setBannedInfo((prev) => (prev ? { ...prev, appeal: res.appeal } : prev));
+			setAppealText("");
+			setNotice("Ban appeal submitted! An administrator will review it.");
+		} catch (err) {
+			setError(err.message || "Failed to submit appeal");
+		} finally {
+			setAppealBusy(false);
 		}
 	}
 
@@ -459,7 +501,39 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 									</button>
 								</div>
 								<p className="error" role="alert">{error}</p>
+								{notice && <p className="notice">{notice}</p>}
 							</form>
+						)}
+
+						{mode === "signin" && bannedInfo && (
+							<div className="stack" style={{ marginTop: 12, padding: 12, borderRadius: 10, border: "1px solid rgba(239,68,68,0.45)", background: "rgba(127,29,29,0.2)" }}>
+								<strong>Account Banned</strong>
+								<p style={{ margin: 0, fontSize: "0.86rem" }}>Reason: {bannedInfo.banReason}</p>
+								{bannedInfo.appeal ? (
+									<div style={{ fontSize: "0.85rem" }}>
+										<p style={{ margin: "4px 0" }}>
+											<strong>Appeal Status:</strong> {bannedInfo.appeal.status.toUpperCase()}
+										</p>
+										{bannedInfo.appeal.adminNote && (
+											<p style={{ margin: "4px 0" }}><strong>Staff Note:</strong> {bannedInfo.appeal.adminNote}</p>
+										)}
+									</div>
+								) : (
+									<form className="stack" onSubmit={submitBanAppeal}>
+										<textarea
+											rows={3}
+											maxLength={1500}
+											placeholder="Explain why your ban should be lifted…"
+											value={appealText}
+											onChange={(e) => setAppealText(e.target.value)}
+											required
+										/>
+										<button type="submit" className="primary" disabled={appealBusy || !appealText.trim()}>
+											{appealBusy ? "Submitting…" : "Submit Ban Appeal"}
+										</button>
+									</form>
+								)}
+							</div>
 						)}
 
 						{mode === "signup" && (
@@ -484,7 +558,39 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 									</button>
 								</div>
 								<p className="error" role="alert">{error}</p>
+								{notice && <p className="notice">{notice}</p>}
 							</form>
+						)}
+
+						{mode === "signin" && bannedInfo && (
+							<div className="stack" style={{ marginTop: 12, padding: 12, borderRadius: 10, border: "1px solid rgba(239,68,68,0.45)", background: "rgba(127,29,29,0.2)" }}>
+								<strong>Account Banned</strong>
+								<p style={{ margin: 0, fontSize: "0.86rem" }}>Reason: {bannedInfo.banReason}</p>
+								{bannedInfo.appeal ? (
+									<div style={{ fontSize: "0.85rem" }}>
+										<p style={{ margin: "4px 0" }}>
+											<strong>Appeal Status:</strong> {bannedInfo.appeal.status.toUpperCase()}
+										</p>
+										{bannedInfo.appeal.adminNote && (
+											<p style={{ margin: "4px 0" }}><strong>Staff Note:</strong> {bannedInfo.appeal.adminNote}</p>
+										)}
+									</div>
+								) : (
+									<form className="stack" onSubmit={submitBanAppeal}>
+										<textarea
+											rows={3}
+											maxLength={1500}
+											placeholder="Explain why your ban should be lifted…"
+											value={appealText}
+											onChange={(e) => setAppealText(e.target.value)}
+											required
+										/>
+										<button type="submit" className="primary" disabled={appealBusy || !appealText.trim()}>
+											{appealBusy ? "Submitting…" : "Submit Ban Appeal"}
+										</button>
+									</form>
+								)}
+							</div>
 						)}
 
 						{mode === "recover" && (
@@ -519,7 +625,39 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 									</button>
 								</div>
 								<p className="error" role="alert">{error}</p>
+								{notice && <p className="notice">{notice}</p>}
 							</form>
+						)}
+
+						{mode === "signin" && bannedInfo && (
+							<div className="stack" style={{ marginTop: 12, padding: 12, borderRadius: 10, border: "1px solid rgba(239,68,68,0.45)", background: "rgba(127,29,29,0.2)" }}>
+								<strong>Account Banned</strong>
+								<p style={{ margin: 0, fontSize: "0.86rem" }}>Reason: {bannedInfo.banReason}</p>
+								{bannedInfo.appeal ? (
+									<div style={{ fontSize: "0.85rem" }}>
+										<p style={{ margin: "4px 0" }}>
+											<strong>Appeal Status:</strong> {bannedInfo.appeal.status.toUpperCase()}
+										</p>
+										{bannedInfo.appeal.adminNote && (
+											<p style={{ margin: "4px 0" }}><strong>Staff Note:</strong> {bannedInfo.appeal.adminNote}</p>
+										)}
+									</div>
+								) : (
+									<form className="stack" onSubmit={submitBanAppeal}>
+										<textarea
+											rows={3}
+											maxLength={1500}
+											placeholder="Explain why your ban should be lifted…"
+											value={appealText}
+											onChange={(e) => setAppealText(e.target.value)}
+											required
+										/>
+										<button type="submit" className="primary" disabled={appealBusy || !appealText.trim()}>
+											{appealBusy ? "Submitting…" : "Submit Ban Appeal"}
+										</button>
+									</form>
+								)}
+							</div>
 						)}
 
 						{mode === "contact" && (

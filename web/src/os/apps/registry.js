@@ -56,6 +56,7 @@ import MentalApp from "./library/math/mental.jsx";
 import EquationsApp from "./library/math/equations.jsx";
 import PeriodicApp from "./library/math/periodic.jsx";
 import MusicPlayerApp from "./MusicPlayerApp.jsx";
+import StaffChatApp from "./StaffChatApp.jsx";
 import "./library/library-polish.css";
 import "./comingSoon.css";
 
@@ -74,6 +75,7 @@ export const APPS = [
 	{ id: "files", title: "Files", icon: "folder", component: FilesApp, pinned: true, launcher: true },
 	{ id: "camera", title: "Camera", icon: "camera", component: CameraApp, pinned: false, launcher: true },
 	{ id: "chat", title: "Chat", icon: "chat", component: ChatApp, pinned: true, launcher: true },
+	{ id: "staffchat", title: "Staff Chat", icon: "chat", component: StaffChatApp, pinned: false, launcher: true, defaultSize: { w: 760, h: 520 } },
 	{ id: "notes", title: "Notes", icon: "notes", component: NotesApp, pinned: false, launcher: true },
 	{ id: "calculator", title: "Calculator", icon: "calc", component: CalculatorApp, pinned: false, launcher: true },
 	{ id: "clock", title: "Clock", icon: "clock", component: ClockApp, pinned: false, launcher: true },

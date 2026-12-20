@@ -508,6 +508,26 @@ function DesktopLayer({ account, onLock, onExit, hidden, betaUnlocked, onExitBet
 					try { localStorage.setItem("mathlabos-seen-notices-v1", JSON.stringify([...seenSet].slice(-200))); } catch {}
 				}
 
+				if (meRes && Array.isArray(meRes.pendingSupportChats) && meRes.pendingSupportChats.length > 0) {
+					for (const sc of meRes.pendingSupportChats) {
+						if (!sc?.id || !sc.openRequestedForUser) continue;
+						const seenKey = "staffchat-open:" + sc.id + ":" + (sc.updatedAt || "");
+						if (seenChatsRef.current.has(seenKey)) continue;
+						seenChatsRef.current.add(seenKey);
+						openApp("staffchat", { chatId: sc.id, autoOpened: true });
+						notify({
+							title: `Staff message from ${sc.admin || "Admin"}`,
+							body: sc.reason || "An administrator opened a live chat with you.",
+							appId: "staffchat",
+							action: { appId: "staffchat", label: "Open Staff Chat" },
+						});
+						fetch(`/api/support-chats/${encodeURIComponent(sc.id)}/ack-open`, {
+							method: "POST",
+							credentials: "same-origin",
+						}).catch(() => {});
+					}
+				}
+
 				if (chatRes && typeof chatRes === "object" && !isFocusModeActive()) {
 					const friendReqs = Array.isArray(chatRes.friendRequests)
 						? chatRes.friendRequests

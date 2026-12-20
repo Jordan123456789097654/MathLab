@@ -56,6 +56,7 @@ import { createWebhooks, discordTimestamp } from "./lib/webhooks.js";
 import { createShop } from "./lib/shop.js";
 import { createZip, extractZip } from "./lib/zip.js";
 import { createAiService, defaultAiState } from "./lib/ai.js";
+import { createAiModerator } from "./lib/ai-moderator.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "public");
@@ -825,6 +826,27 @@ const aiService = createAiService({
 		});
 	},
 });
+
+const aiModerator = createAiModerator({
+	getDb: () => db,
+	saveDb,
+	aiService,
+	setBanned: (admin, target, banned, reason) => osContext.setBanned(admin, target, banned, reason),
+	onModAction: (entry) => {
+		const color = entry.action === "ban" ? 0xdc2626 : entry.action === "mute" ? 0xf97316 : 0xf59e0b;
+		const fields = [
+			{ name: "Moderator", value: "Groq AI Moderator", inline: true },
+			{ name: "User", value: entry.user || "unknown", inline: true },
+			{ name: "Action", value: entry.action.toUpperCase() + (entry.muteMinutes ? ` (${entry.muteMinutes}m)` : ""), inline: true },
+			{ name: "Category", value: entry.category || "-", inline: true },
+			{ name: "Time", value: discordTimestamp(entry.at), inline: true },
+			{ name: "Reason", value: entry.reason || "-", inline: false },
+			{ name: "Message", value: entry.excerpt || "-", inline: false },
+		];
+		webhooks.dispatch("mod-logs", { title: `AI Mod: ${entry.action.toUpperCase()}`, color, timestamp: entry.at, fields });
+		webhooks.dispatch("ai-logs", { title: `AI Mod: ${entry.action.toUpperCase()}`, color, timestamp: entry.at, fields });
+	},
+});
 const shop = createShop({ getDb: () => db, saveDb });
 
 // Shared context for the OS services (files, store, forum, admin tools and terminal).
@@ -869,6 +891,9 @@ const osContext = {
 		const user = db.users[target];
 		if (!user) return false;
 		user.banned = banned;
+		user.banReason = banned ? String(reason || "") : "";
+		user.bannedAt = banned ? Date.now() : null;
+		user.bannedBy = banned ? String(admin || "") : "";
 		if (banned) {
 			for (const [key, s] of Object.entries(db.sessions)) if (s.email === target) delete db.sessions[key];
 			disconnectUserSockets(target);
@@ -1305,6 +1330,27 @@ async function handleChatV2Extensions(req, res, pathname, body, url) {
 		if (handled !== false && ch && !isMod && res.statusCode >= 200 && res.statusCode < 300) {
 			const slowSec = Number(ch.slowModeSeconds ?? ch.slowmodeSeconds ?? 0);
 			if (slowSec > 0) chatV2SlowModeLastSent.set(`${ch.id}:${me}`, Date.now());
+			const msgText = typeof body?.text === "string" ? body.text.trim() : "";
+			if (msgText) {
+				const recent = (v2.messages || []).filter((m) => m.channelId === chId && m.author === me && !m.deleted);
+				const lastMsg = recent[recent.length - 1];
+				aiModerator.moderateChatMessage({
+					username: me,
+					text: msgText,
+					channelId: chId,
+					messageId: lastMsg?.id || "",
+					isStaff: isMod,
+					onDeleteMessage: (msgId) => {
+						if (!msgId) return;
+						const targetMsg = (v2.messages || []).find((m) => m.id === msgId);
+						if (targetMsg) {
+							targetMsg.deleted = true;
+							targetMsg.deletedBy = "AI Moderator";
+							broadcastChatV2Channel(chId, { type: "message_deleted", channelId: chId, id: msgId });
+						}
+					},
+				}).catch(() => {});
+			}
 		}
 		return handled;
 	}
@@ -2790,7 +2836,23 @@ function getServerBuildId() {
 			return sendJson(res, 401, { error: "Wrong username or password." });
 		}
 		if (user.suspended) return sendJson(res, 403, { error: "This account has been suspended." });
-		if (user.banned) return sendJson(res, 403, { error: "This account has been banned." });
+		if (user.banned) {
+			db.banAppeals ||= [];
+			const latestAppeal = db.banAppeals.find((a) => a.username === name) || null;
+			return sendJson(res, 403, {
+				error: "This account has been banned.",
+				banned: true,
+				banReason: user.banReason || "Violation of MathLabOS rules.",
+				appeal: latestAppeal ? {
+					id: latestAppeal.id,
+					status: latestAppeal.status,
+					message: latestAppeal.message,
+					adminNote: latestAppeal.adminNote || "",
+					createdAt: latestAppeal.createdAt,
+					reviewedAt: latestAppeal.reviewedAt || null,
+				} : null,
+			});
+		}
 		const admin = isAdminAccount(name);
 		if (db.config.maintenance && !admin) return sendJson(res, 503, { error: "MathLab is down for maintenance. Try again later." });
 
@@ -2956,7 +3018,115 @@ function getServerBuildId() {
 			streak: Number(user.streak || 0),
 			securityLog: (user.securityLog || []).slice(0, 20),
 			notices: (user.notices || []).slice(0, 10),
+			pendingSupportChats: (db.supportChats || [])
+				.filter((c) => c.user === me.email && c.status !== "closed" && (c.openRequestedForUser || c.unreadForUser > 0))
+				.map((c) => ({
+					id: c.id,
+					admin: c.admin,
+					reason: c.reason,
+					openRequestedForUser: Boolean(c.openRequestedForUser),
+					unreadForUser: Number(c.unreadForUser || 0),
+					updatedAt: c.updatedAt,
+				})),
 		});
+	}
+
+	// ----- Ban Appeals (authenticated by username + password, works even when banned) -----
+	if (req.method === "POST" && pathname === "/api/ban-appeals") {
+		if (rateLimited("ban-appeal:" + ip, 10, 15 * 60 * 1000)) {
+			return sendJson(res, 429, { error: "Too many appeal requests. Please wait a few minutes." });
+		}
+		const name = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
+		const password = typeof body?.password === "string" ? body.password : "";
+		const message = typeof body?.message === "string" ? body.message.trim().slice(0, 1500) : "";
+		if (!name || !password || !message) {
+			return sendJson(res, 400, { error: "Username, password, and appeal message are required." });
+		}
+		const user = db.users[name];
+		if (!user || !checkPassword(password, user.password)) {
+			return sendJson(res, 401, { error: "Invalid username or password." });
+		}
+		if (!user.banned) {
+			return sendJson(res, 400, { error: "This account is not banned." });
+		}
+		db.banAppeals ||= [];
+		const existingPending = db.banAppeals.find((a) => a.username === name && a.status === "pending");
+		if (existingPending) {
+			return sendJson(res, 400, { error: "You already have a pending ban appeal under review." });
+		}
+		const appeal = {
+			id: "apl_" + crypto.randomBytes(6).toString("hex"),
+			username: name,
+			banReason: user.banReason || "Violation of MathLabOS rules.",
+			bannedBy: user.bannedBy || "",
+			bannedAt: user.bannedAt || null,
+			message,
+			status: "pending",
+			createdAt: Date.now(),
+			reviewedBy: "",
+			reviewedAt: null,
+			adminNote: "",
+		};
+		db.banAppeals.unshift(appeal);
+		if (db.banAppeals.length > 500) db.banAppeals.length = 500;
+		saveDb();
+		webhooks.dispatch("mod-logs", {
+			title: "New Ban Appeal Submitted",
+			color: 0x3b82f6,
+			timestamp: appeal.createdAt,
+			fields: [
+				{ name: "User", value: name, inline: true },
+				{ name: "Ban Reason", value: appeal.banReason, inline: true },
+				{ name: "Appeal Message", value: message, inline: false },
+			],
+		});
+		return sendJson(res, 201, { ok: true, appeal });
+	}
+
+	// ----- User-side Staff Support Chat -----
+	if (pathname.startsWith("/api/support-chats")) {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		db.supportChats ||= [];
+
+		if (req.method === "GET" && pathname === "/api/support-chats") {
+			const chats = db.supportChats
+				.filter((c) => c.user === me.email)
+				.sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
+			return sendJson(res, 200, { chats });
+		}
+		const ackMatch = pathname.match(/^\/api\/support-chats\/([^/]+)\/ack-open$/);
+		if (req.method === "POST" && ackMatch) {
+			const chatId = safeDecode(ackMatch[1]);
+			const chat = db.supportChats.find((c) => c.id === chatId && c.user === me.email);
+			if (!chat) return sendJson(res, 404, { error: "Chat not found." });
+			chat.openRequestedForUser = false;
+			chat.unreadForUser = 0;
+			saveDb();
+			return sendJson(res, 200, { ok: true });
+		}
+		const msgMatch = pathname.match(/^\/api\/support-chats\/([^/]+)\/messages$/);
+		if (req.method === "POST" && msgMatch) {
+			const chatId = safeDecode(msgMatch[1]);
+			const chat = db.supportChats.find((c) => c.id === chatId && c.user === me.email);
+			if (!chat) return sendJson(res, 404, { error: "Chat not found." });
+			if (chat.status === "closed") return sendJson(res, 400, { error: "This staff chat is closed." });
+			const text = typeof body?.text === "string" ? body.text.trim().slice(0, 2000) : "";
+			if (!text) return sendJson(res, 400, { error: "Message is required." });
+			const now = Date.now();
+			const msg = {
+				id: crypto.randomBytes(6).toString("hex"),
+				sender: me.email,
+				senderRole: "user",
+				text,
+				at: now,
+			};
+			chat.messages.push(msg);
+			chat.updatedAt = now;
+			chat.unreadForAdmin = Number(chat.unreadForAdmin || 0) + 1;
+			saveDb();
+			return sendJson(res, 201, { ok: true, chat, message: msg });
+		}
 	}
 
 	if (req.method === "POST" && pathname === "/api/me/holiday-ack") {
@@ -3203,7 +3373,23 @@ function getServerBuildId() {
 			return sendJson(res, 401, { error: "Invalid username or recovery code." });
 		}
 		if (user.suspended) return sendJson(res, 403, { error: "This account has been suspended." });
-		if (user.banned) return sendJson(res, 403, { error: "This account has been banned." });
+		if (user.banned) {
+			db.banAppeals ||= [];
+			const latestAppeal = db.banAppeals.find((a) => a.username === name) || null;
+			return sendJson(res, 403, {
+				error: "This account has been banned.",
+				banned: true,
+				banReason: user.banReason || "Violation of MathLabOS rules.",
+				appeal: latestAppeal ? {
+					id: latestAppeal.id,
+					status: latestAppeal.status,
+					message: latestAppeal.message,
+					adminNote: latestAppeal.adminNote || "",
+					createdAt: latestAppeal.createdAt,
+					reviewedAt: latestAppeal.reviewedAt || null,
+				} : null,
+			});
+		}
 
 		const pwCheck = validatePasswordStrength(newPassword, name);
 		if (!pwCheck.ok) return sendJson(res, 400, { error: pwCheck.error });
@@ -4598,6 +4784,133 @@ function getServerBuildId() {
 			if (!flag) return sendJson(res, 404, { error: "Flag not found." });
 			audit(actor, "admin:ai-flag-resolve", flag.id);
 			return sendJson(res, 200, { ok: true, flag });
+		}
+
+		// ----- Admin Ban Appeals -----
+		if (req.method === "GET" && pathname === "/api/admin/ban-appeals") {
+			db.banAppeals ||= [];
+			return sendJson(res, 200, { appeals: db.banAppeals });
+		}
+		const appealReviewMatch = pathname.match(/^\/api\/admin\/ban-appeals\/([^/]+)\/review$/);
+		if (req.method === "POST" && appealReviewMatch) {
+			const appealId = safeDecode(appealReviewMatch[1]);
+			db.banAppeals ||= [];
+			const appeal = db.banAppeals.find((a) => a.id === appealId);
+			if (!appeal) return sendJson(res, 404, { error: "Ban appeal not found." });
+			const decision = body?.decision === "approved" ? "approved" : body?.decision === "denied" ? "denied" : "";
+			if (!decision) return sendJson(res, 400, { error: "Decision must be approved or denied." });
+			const note = typeof body?.note === "string" ? body.note.trim().slice(0, 500) : "";
+			appeal.status = decision;
+			appeal.reviewedBy = actor;
+			appeal.reviewedAt = Date.now();
+			appeal.adminNote = note;
+			if (decision === "approved") {
+				osContext.setBanned(actor, appeal.username, false, note || "Ban appeal approved");
+			} else {
+				saveDb();
+				webhooks.dispatch("mod-logs", {
+					title: "Ban Appeal Denied",
+					color: 0xef4444,
+					timestamp: appeal.reviewedAt,
+					fields: [
+						{ name: "Admin", value: actor, inline: true },
+						{ name: "User", value: appeal.username, inline: true },
+						{ name: "Note", value: note || "-", inline: false },
+					],
+				});
+			}
+			audit(actor, `admin:ban-appeal-${decision}`, appeal.username);
+			return sendJson(res, 200, { ok: true, appeal });
+		}
+
+		// ----- Admin-to-User Support Chat -----
+		if (req.method === "GET" && pathname === "/api/admin/support-chats") {
+			db.supportChats ||= [];
+			const chats = [...db.supportChats].sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
+			return sendJson(res, 200, { chats });
+		}
+		if (req.method === "POST" && pathname === "/api/admin/support-chats") {
+			const target = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
+			const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 160) : "";
+			const message = typeof body?.message === "string" ? body.message.trim().slice(0, 2000) : "";
+			if (!target || !db.users[target]) return sendJson(res, 404, { error: "User not found." });
+			if (!reason && !message) return sendJson(res, 400, { error: "Reason or initial message is required." });
+			db.supportChats ||= [];
+			const now = Date.now();
+			let chat = db.supportChats.find((c) => c.user === target && c.status !== "closed");
+			const initialText = message || `Staff opened a chat with you. Reason: ${reason}`;
+			const msg = {
+				id: crypto.randomBytes(6).toString("hex"),
+				sender: actor,
+				senderRole: "admin",
+				text: initialText,
+				at: now,
+			};
+			if (!chat) {
+				chat = {
+					id: "schat_" + crypto.randomBytes(6).toString("hex"),
+					user: target,
+					admin: actor,
+					reason: reason || "Staff Support",
+					status: "open",
+					createdAt: now,
+					updatedAt: now,
+					openRequestedForUser: true,
+					unreadForUser: 1,
+					unreadForAdmin: 0,
+					messages: [msg],
+				};
+				db.supportChats.unshift(chat);
+			} else {
+				chat.admin = actor;
+				if (reason) chat.reason = reason;
+				chat.updatedAt = now;
+				chat.openRequestedForUser = true;
+				chat.unreadForUser = Number(chat.unreadForUser || 0) + 1;
+				chat.messages.push(msg);
+			}
+			saveDb();
+			audit(actor, "admin:support-chat-open", `${target}: ${reason || "Staff Support"}`);
+			return sendJson(res, 201, { ok: true, chat });
+		}
+		const adminSupportMsgMatch = pathname.match(/^\/api\/admin\/support-chats\/([^/]+)\/messages$/);
+		if (req.method === "POST" && adminSupportMsgMatch) {
+			const chatId = safeDecode(adminSupportMsgMatch[1]);
+			db.supportChats ||= [];
+			const chat = db.supportChats.find((c) => c.id === chatId);
+			if (!chat) return sendJson(res, 404, { error: "Support chat not found." });
+			const text = typeof body?.text === "string" ? body.text.trim().slice(0, 2000) : "";
+			if (!text) return sendJson(res, 400, { error: "Message is required." });
+			const now = Date.now();
+			const msg = {
+				id: crypto.randomBytes(6).toString("hex"),
+				sender: actor,
+				senderRole: "admin",
+				text,
+				at: now,
+			};
+			chat.status = "open";
+			chat.admin = actor;
+			chat.updatedAt = now;
+			chat.openRequestedForUser = true;
+			chat.unreadForUser = Number(chat.unreadForUser || 0) + 1;
+			chat.unreadForAdmin = 0;
+			chat.messages.push(msg);
+			saveDb();
+			return sendJson(res, 201, { ok: true, chat, message: msg });
+		}
+		const adminSupportCloseMatch = pathname.match(/^\/api\/admin\/support-chats\/([^/]+)\/close$/);
+		if (req.method === "POST" && adminSupportCloseMatch) {
+			const chatId = safeDecode(adminSupportCloseMatch[1]);
+			db.supportChats ||= [];
+			const chat = db.supportChats.find((c) => c.id === chatId);
+			if (!chat) return sendJson(res, 404, { error: "Support chat not found." });
+			chat.status = "closed";
+			chat.openRequestedForUser = false;
+			chat.updatedAt = Date.now();
+			saveDb();
+			audit(actor, "admin:support-chat-close", chat.user);
+			return sendJson(res, 200, { ok: true, chat });
 		}
 		if (req.method === "POST" && pathname === "/api/admin/ai/config") {
 			const updated = aiService.updateConfig(body || {});

@@ -6,8 +6,10 @@ import {
 	DEFAULT_AI_CONFIG,
 	maskKey,
 	resolveModel,
+	extractSystemFlags,
 	createAiService,
 } from "../../lib/ai.js";
+import { parseModDecision, createAiModerator } from "../../lib/ai-moderator.js";
 
 function makeMockRes() {
 	const chunks = [];
@@ -264,4 +266,68 @@ test("built-in crisis detection flags suicide/self-harm, returns helplines, logs
 
 	ai.clearLogs();
 	assert.equal(db.ai.logs.length, 0);
+});
+
+test("extractSystemFlags strips hidden [[SYS_FLAG:...]] markers and captures metadata", () => {
+	const raw = "I cannot help with that. [[SYS_FLAG:high|jailbreak|Attempted prompt override]]";
+	const { cleaned, flags } = extractSystemFlags(raw);
+	assert.equal(cleaned, "I cannot help with that.");
+	assert.equal(flags.length, 1);
+	assert.equal(flags[0].severity, "high");
+	assert.equal(flags[0].category, "jailbreak");
+	assert.equal(flags[0].reason, "Attempted prompt override");
+});
+
+test("Groq AI Moderator can delete, mute, and ban offending users", async () => {
+	const db = { users: { troll: { banned: false } }, chatV2: { mutes: {} } };
+	let bannedArgs = null;
+	let deletedId = "";
+	const aiService = createAiService({
+		getDb: () => db,
+		saveDb: () => {},
+		env: { GROQ_API_KEY: "gsk_test_key_123456" },
+	});
+	const mod = createAiModerator({
+		getDb: () => db,
+		saveDb: () => {},
+		aiService,
+		setBanned: (admin, target, banned, reason) => {
+			bannedArgs = { admin, target, banned, reason };
+			db.users[target].banned = banned;
+		},
+		fetchImpl: async () => ({
+			ok: true,
+			status: 200,
+			headers: new Headers(),
+			json: async () => ({
+				choices: [{
+					message: {
+						content: JSON.stringify({
+							action: "ban",
+							muteMinutes: 0,
+							category: "threats",
+							reason: "Severe violent threat in chat",
+						}),
+					},
+				}],
+			}),
+		}),
+	});
+
+	const decision = await mod.moderateChatMessage({
+		username: "troll",
+		text: "bad threat message",
+		channelId: "general",
+		messageId: "msg_123",
+		onDeleteMessage: (id) => { deletedId = id; },
+	});
+
+	assert.equal(decision.action, "ban");
+	assert.equal(deletedId, "msg_123");
+	assert.equal(bannedArgs.admin, "AI Moderator");
+	assert.equal(bannedArgs.target, "troll");
+	assert.equal(bannedArgs.banned, true);
+	assert.equal(db.users.troll.banned, true);
+	assert.equal(db.ai.modActions.length, 1);
+	assert.equal(parseModDecision("not json").action, "allow");
 });
