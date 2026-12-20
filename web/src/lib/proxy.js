@@ -18,9 +18,9 @@ export function startController() {
 			const wispUrl = (location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + "/wisp/";
 			let transport;
 			try {
-				transport = new EpoxyTransport({ wisp: wispUrl });
-			} catch {
 				transport = new LibcurlClient({ wisp: wispUrl });
+			} catch {
+				transport = new EpoxyTransport({ wisp: wispUrl });
 			}
 			const controller = new Controller({
 				serviceworker: sw,

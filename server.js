@@ -4372,6 +4372,79 @@ const server = http.createServer((req, res) => {
 		return;
 	}
 	if (req.method === "GET" && pathname === "/beta") {
+		const HAS_BETA_FEATURES = false;
+		if (!HAS_BETA_FEATURES) {
+			const emptyHtml = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>MathLabOS Beta</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: radial-gradient(circle at 20% 20%, #162238 0%, #0b0f17 60%, #070a10 100%);
+    color: #e8eaed;
+    font-family: "Google Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+    padding: 20px;
+  }
+  .card {
+    width: 100%;
+    max-width: 400px;
+    background: rgba(24, 29, 39, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 18px;
+    padding: 28px 24px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(16px);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #8ab4f8;
+    background: rgba(138, 180, 248, 0.14);
+    border: 1px solid rgba(138, 180, 248, 0.3);
+    margin-bottom: 14px;
+  }
+  h1 { font-size: 21px; font-weight: 600; margin-bottom: 8px; }
+  p { font-size: 13.5px; color: #9aa0a6; line-height: 1.55; margin-bottom: 20px; }
+  a.btn {
+    display: inline-block;
+    width: 100%;
+    text-align: center;
+    padding: 11px 16px;
+    border-radius: 10px;
+    background: #8ab4f8;
+    color: #0b101b;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  a.btn:hover { filter: brightness(1.06); }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge">Beta Preview</div>
+    <h1>Nothing in Beta right now</h1>
+    <p>There is nothing to test at the moment — all recent features are already live on the main site. Check back later!</p>
+    <a class="btn" href="/">Back to MathLabOS</a>
+  </main>
+</body>
+</html>`;
+			res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+			res.end(emptyHtml);
+			return;
+		}
 		if (isBetaUnlocked(req)) {
 			res.writeHead(302, { Location: "/", "Cache-Control": "no-store" });
 			res.end();
