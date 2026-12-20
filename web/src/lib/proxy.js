@@ -1,4 +1,5 @@
 // Starts the Scramjet controller once, and hands back the same instance to every caller.
+import EpoxyTransport from "@mercuryworkshop/epoxy-transport";
 import LibcurlClient from "@mercuryworkshop/libcurl-transport";
 import { isAdOrTrackerUrl, recordAdBlocked } from "./adblock.js";
 
@@ -15,9 +16,15 @@ export function startController() {
 			const Controller = window.$scramjetController?.Controller;
 			if (!Controller || !window.$scramjet) throw new Error("Scramjet proxy scripts failed to load.");
 			const wispUrl = (location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + "/wisp/";
+			let transport;
+			try {
+				transport = new EpoxyTransport({ wisp: wispUrl });
+			} catch {
+				transport = new LibcurlClient({ wisp: wispUrl });
+			}
 			const controller = new Controller({
 				serviceworker: sw,
-				transport: new LibcurlClient({ wisp: wispUrl }),
+				transport,
 				scramjetConfig: window.$scramjet.defaultConfig ?? window.$scramjet.defaultConfigDev,
 			});
 			await controller.wait();

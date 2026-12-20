@@ -28,6 +28,7 @@ import Maintenance from "./os/shell/Maintenance.jsx";
 import DownloadsPage from "./browser/DownloadsPage.jsx";
 import "./browser/browser-features.css";
 import { isBlockedHostname, blockInfo, refreshBlocklist } from "./lib/blockedSites.js";
+import { getSavedCloakId, applyTabCloak, installCloakObserver, syncTabCloakFromAccount } from "./lib/tabCloak.js";
 
 function PanicClassroomOverlay({ onRestore }) {
 	const [answers, setAnswers] = useState({});
@@ -238,12 +239,42 @@ const GLOBE = (
 	</svg>
 );
 
+const SEARCH_ENGINE_TEMPLATES = {
+	ddg: "https://duckduckgo.com/?q=%s",
+	duckduckgo: "https://duckduckgo.com/?q=%s",
+	brave: "https://search.brave.com/search?q=%s",
+	google: "https://www.google.com/search?q=%s",
+	startpage: "https://www.startpage.com/sp/search?query=%s",
+	bing: "https://www.bing.com/search?q=%s",
+};
+
+function resolveSearchOrUrl(input, engineKey) {
+	const value = input.trim();
+	if (!value) return "";
+	const lower = value.toLowerCase();
+	if (lower.startsWith("!yt ")) return "https://www.youtube.com/results?search_query=" + encodeURIComponent(value.slice(4).trim());
+	if (lower.startsWith("!w ")) return "https://en.wikipedia.org/w/index.php?search=" + encodeURIComponent(value.slice(3).trim());
+	if (lower.startsWith("!g ")) return "https://www.google.com/search?q=" + encodeURIComponent(value.slice(3).trim());
+	if (lower.startsWith("!now ")) {
+		const q = value.slice(5).trim();
+		return q ? "https://now.gg/search?q=" + encodeURIComponent(q) : "https://now.gg";
+	}
+	const resolved = toUrl(value, engineKey);
+	// If toUrl fell back to duckduckgo because engineKey is an alias like "ddg" or "startpage", apply our template map.
+	if (!/^https?:\/\//i.test(value) && !/^localhost(:\d+)?([/?#]\S*)?$/i.test(value) && !/^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)(:\d+)?([/?#]\S*)?$/.test(value) && !/^(?:[\w-]+\.)+[a-z]{2,}(:\d+)?([/?#]\S*)?$/i.test(value)) {
+		const tpl = SEARCH_ENGINE_TEMPLATES[engineKey] || SEARCH_ENGINE_TEMPLATES.ddg;
+		return tpl.replace("%s", encodeURIComponent(value));
+	}
+	return resolved;
+}
+
 function makeTab(id, url = "", incognito = false) {
-	return { id, url, title: url || NEW_TAB, loading: false, pinned: false, incognito, favicon: "", group: null, navSeq: 0 };
+	return { id, url, title: url || NEW_TAB, loading: false, pinned: false, incognito, favicon: "", group: null, navSeq: 0, lastActiveAt: Date.now(), hibernated: false };
 }
 
 function tabsReducer(state, action) {
 	const index = (id) => state.tabs.findIndex((t) => t.id === id);
+	const now = Date.now();
 	switch (action.type) {
 		case "open": {
 			const tab = makeTab(state.nextId, action.url, action.incognito);
@@ -262,18 +293,34 @@ function tabsReducer(state, action) {
 			return { ...state, tabs, activeId };
 		}
 		case "activate":
-			return { ...state, activeId: action.id };
+			return {
+				...state,
+				activeId: action.id,
+				tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, lastActiveAt: now } : t)),
+			};
 		case "navigate": {
 			const isWeb = !!action.url && !action.url.startsWith("mathlab://") && !blockedHostOf(action.url);
 			return {
 				...state,
 				tabs: state.tabs.map((t) =>
 					t.id === action.id
-						? { ...t, url: action.url, title: action.title || action.url || NEW_TAB, loading: isWeb, favicon: "", navSeq: (t.navSeq || 0) + 1 }
+						? { ...t, url: action.url, title: action.title || action.url || NEW_TAB, loading: isWeb, favicon: "", hibernated: false, lastActiveAt: now, navSeq: (t.navSeq || 0) + 1 }
 						: t
 				),
 			};
 		}
+		case "hibernate":
+			return {
+				...state,
+				tabs: state.tabs.map((t) => (t.id === action.id && t.id !== state.activeId ? { ...t, hibernated: true, loading: false } : t)),
+			};
+		case "wake":
+			return {
+				...state,
+				tabs: state.tabs.map((t) =>
+					t.id === action.id ? { ...t, hibernated: false, lastActiveAt: now, loading: !!t.url && !t.url.startsWith("mathlab://"), navSeq: (t.navSeq || 0) + 1 } : t
+				),
+			};
 		case "loaded":
 			return {
 				...state,
@@ -695,6 +742,15 @@ export default function App() {
 	const [wsOpen, setWsOpen] = useState(false);
 	const [newWsName, setNewWsName] = useState("");
 	const [annotator, setAnnotator] = useState({ open: false, capture: null });
+	const [sidePanelOpen, setSidePanelOpen] = useState(false);
+	const [sidePanelTab, setSidePanelTab] = useState("bookmarks");
+	const [downloadsList, setDownloadsList] = useState(() => {
+		try {
+			return JSON.parse(localStorage.getItem("mathlabos-browser-downloads-v1") || "[]");
+		} catch {
+			return [];
+		}
+	});
 
 	const workspaces = state.workspaces?.length ? state.workspaces : DEFAULT_WORKSPACES;
 	const activeWorkspace = workspaces.find((w) => w.id === state.activeWorkspace) ?? workspaces[0];
@@ -755,9 +811,50 @@ export default function App() {
 	}, [activeTab?.url, tabs.activeId]);
 
 	useEffect(() => {
-		// The window title always says New Tab, so a site's own title never shows.
-		document.title = NEW_TAB;
+		const savedCloak = getSavedCloakId();
+		if (savedCloak && savedCloak !== "off") {
+			applyTabCloak(savedCloak, { syncServer: false });
+		}
+		syncTabCloakFromAccount();
+		const stopObserver = installCloakObserver();
+		return () => {
+			if (typeof stopObserver === "function") stopObserver();
+		};
 	}, []);
+
+	useEffect(() => {
+		const refreshDownloads = () => {
+			try {
+				setDownloadsList(JSON.parse(localStorage.getItem("mathlabos-browser-downloads-v1") || "[]"));
+			} catch {
+				setDownloadsList([]);
+			}
+		};
+		window.addEventListener("mathlab-downloads-changed", refreshDownloads);
+		return () => window.removeEventListener("mathlab-downloads-changed", refreshDownloads);
+	}, []);
+
+	useEffect(() => {
+		const minutes = Number(state.settings.hibernateMinutes || 0);
+		if (!minutes || minutes <= 0) return;
+		const threshold = minutes * 60 * 1000;
+		const timer = setInterval(() => {
+			const now = Date.now();
+			for (const t of tabs.tabs) {
+				if (
+					t.id !== tabs.activeId &&
+					t.url &&
+					!t.url.startsWith("mathlab://") &&
+					!t.hibernated &&
+					!t.pinned &&
+					now - (t.lastActiveAt || now) >= threshold
+				) {
+					dispatch({ type: "hibernate", id: t.id });
+				}
+			}
+		}, 15000);
+		return () => clearInterval(timer);
+	}, [state.settings.hibernateMinutes, tabs.tabs, tabs.activeId]);
 
 	// Load admin-made pages and refresh the blocklist once authenticated.
 	useEffect(() => {
@@ -1093,7 +1190,7 @@ export default function App() {
 			dispatch({ type: "navigate", id, url: "mathlab://" + page, title: customPages[page]?.title || INTERNAL[page] });
 			return;
 		}
-		const targetUrl = toUrl(value, stateRef.current.settings.searchEngine);
+		const targetUrl = resolveSearchOrUrl(value, stateRef.current.settings.searchEngine);
 		if (stateRef.current.settings.adBlock !== false && isAdOrTrackerUrl(targetUrl)) {
 			const count = recordAdBlocked();
 			setAdBlockCount(count);
@@ -1532,7 +1629,14 @@ export default function App() {
 	return (
 		<>
 		{panicActive && <PanicClassroomOverlay onRestore={() => setPanicActive(false)} />}
-		<div id="browser" onClick={() => { setMenu(null); setSiteOpen(false); setWsOpen(false); }}>
+		<div
+			id="browser"
+			className={
+				(activeTab?.incognito ? "incognito-mode" : "") +
+				(state.settings.compactTabs ? " compact-tabs" : "")
+			}
+			onClick={() => { setMenu(null); setSiteOpen(false); setWsOpen(false); }}
+		>
 			<MaintenanceBanner scheduledMaintenance={site?.scheduledMaintenance} />
 			<div id="tabstrip">
 				<div className="workspace-picker" onClick={(e) => e.stopPropagation()}>
@@ -1592,8 +1696,10 @@ export default function App() {
 										(tab.id === tabs.activeId ? " active" : "") +
 										(tab.pinned ? " pinned" : "") +
 										(tab.incognito ? " incognito" : "") +
-										(tab.group ? " grouped" : "")
+										(tab.group ? " grouped" : "") +
+										(tab.hibernated ? " hibernated" : "")
 									}
+									title={tab.hibernated ? `${tab.title || tab.url} (Sleeping to save memory)` : undefined}
 									style={tab.group ? { "--group": tab.group.color } : undefined}
 									role="tab"
 										draggable
@@ -1754,6 +1860,17 @@ export default function App() {
 									{adBlockCount > 0 && <span>{adBlockCount}</span>}
 								</span>
 							)}
+							<button
+								id="force-dark-btn"
+								type="button"
+								className={"icon-btn" + (state.settings.forceDark ? " on" : "")}
+								title={state.settings.forceDark ? "Force Dark Mode: On" : "Force Dark Mode: Off"}
+								onClick={() => change((draft) => { draft.settings.forceDark = !draft.settings.forceDark; })}
+							>
+								<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+									<path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z" />
+								</svg>
+							</button>
 							{activeKind === "web" && currentZoom !== 1 && (
 								<button
 									id="zoom-chip"
@@ -1770,17 +1887,6 @@ export default function App() {
 							</button>
 							<button id="reader-btn" type="button" className={"icon-btn" + (readerMode !== null ? " on" : "")} title="Reader mode" disabled={activeKind !== "web"} onClick={(e) => { e.preventDefault(); toggleReaderMode(); }}>
 								<Icon name="reader" size={18} />
-							</button>
-							<button
-								id="incognito-btn"
-								type="button"
-								className={"icon-btn" + (activeTab?.incognito ? " on" : "")}
-								title="New Incognito Tab"
-								onClick={() => dispatch({ type: "open", url: "", incognito: true })}
-							>
-								<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-									<path d="M12 4C9.5 4 7.5 5.5 6.8 7.6L4 11h16l-2.8-3.4C16.5 5.5 14.5 4 12 4zM3 12v2h18v-2H3zm4.5 3a3.5 3.5 0 1 0 3.3 4.6h2.4a3.5 3.5 0 1 0 3.3-4.6 3.49 3.49 0 0 0-3.2 2.1h-2.6A3.49 3.49 0 0 0 7.5 15z"/>
-								</svg>
 							</button>
 							{activeKind === "web" && activeTab?.url && (
 								<button
@@ -1885,23 +1991,65 @@ export default function App() {
 						<path d="M4 5h4l2-2h4l2 2h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm8 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6z" />
 					</svg>
 				</button>
-				<button className="icon-btn" title="Extensions" onClick={() => openInternal("extensions")}>
-					<Icon name="extension" />
+				<button
+					id="side-panel-btn"
+					type="button"
+					className={"icon-btn" + (sidePanelOpen ? " on" : "")}
+					title="Show side panel"
+					onClick={() => setSidePanelOpen((v) => !v)}
+				>
+					<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+						<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 16H5V5h9v14zm5 0h-3V5h3v14z" />
+					</svg>
 				</button>
 				<button className="icon-btn" title="Downloads" onClick={() => openInternal("downloads")}>
 					<Icon name="download" />
 				</button>
-				<button className="icon-btn" title="Bookmarks manager" onClick={() => openInternal("bookmarks")}>
-					<Icon name="book" />
+				<button className="icon-btn" title="Extensions" onClick={() => openInternal("extensions")}>
+					<Icon name="extension" />
 				</button>
-				<button className="icon-btn" title="History (Ctrl+H)" onClick={() => openInternal("history")}>
-					<Icon name="history" />
-				</button>
-				<button className="icon-btn" title="Settings (Ctrl+,)" onClick={() => openInternal("settings")}>
-					<Icon name="settings" />
+				<button
+					id="incognito-btn"
+					type="button"
+					className={"icon-btn" + (activeTab?.incognito ? " on" : "")}
+					title="New Incognito Tab"
+					onClick={() => dispatch({ type: "open", url: "", incognito: true })}
+				>
+					<Icon name="incognito" size={18} />
 				</button>
 				<button id="avatar" className={"avatar" + (account ? " signed-in" : "")} title={account ?? "Not signed in"} onClick={() => setAccountOpen(true)}>
 					{account ? avatarLabel : <Icon name="person" size={18} />}
+				</button>
+				<button
+					id="chrome-menu-btn"
+					type="button"
+					className="icon-btn"
+					title="Customize and control Chrome"
+					onClick={(e) => {
+						e.stopPropagation();
+						const r = e.currentTarget.getBoundingClientRect();
+						setMenu({
+							x: Math.max(8, r.right - 220),
+							y: r.bottom + 6,
+							items: [
+								{ label: "New tab", shortcut: "Ctrl+T", run: () => dispatch({ type: "open" }) },
+								{ label: "New Incognito tab", run: () => dispatch({ type: "open", url: "", incognito: true }) },
+								"sep",
+								{ label: "Bookmarks", run: () => openInternal("bookmarks") },
+								{ label: "History", shortcut: "Ctrl+H", run: () => openInternal("history") },
+								{ label: "Downloads", run: () => openInternal("downloads") },
+								{ label: "Extensions", run: () => openInternal("extensions") },
+								{ label: sidePanelOpen ? "Hide side panel" : "Show side panel", run: () => setSidePanelOpen((v) => !v) },
+								"sep",
+								{ label: state.settings.forceDark ? "Force Dark Mode: On" : "Force Dark Mode: Off", run: () => change((d) => { d.settings.forceDark = !d.settings.forceDark; }) },
+								{ label: state.settings.compactTabs ? "Compact Tabs: On" : "Compact Tabs: Off", run: () => change((d) => { d.settings.compactTabs = !d.settings.compactTabs; }) },
+								"sep",
+								{ label: "Settings", shortcut: "Ctrl+,", run: () => openInternal("settings") },
+							],
+						});
+					}}
+				>
+					<Icon name="more" size={18} />
 				</button>
 			</div>
 
@@ -1916,6 +2064,7 @@ export default function App() {
 				onChat={() => openInternal("chat")}
 			/>
 
+			<div id="browser-body">
 			<main id="views" className={splitTab ? "split-active" : ""}>
 				{activeTab && blockedHostOf(activeTab.url) && (
 					<BlockedPage
@@ -2049,6 +2198,10 @@ export default function App() {
 									onDeleteAccount={deleteAccount}
 									onOpenAdmin={() => openInternal("admin")}
 									onOpenHistoryUrl={(url) => go(tab.id, url)}
+									onWake={() => dispatch({ type: "wake", id: tab.id })}
+									forceDark={!!state.settings.forceDark}
+									newTabStyle={state.settings.newTabStyle || "opium"}
+									bookmarks={state.bookmarks}
 								/>
 							</div>
 						</div>
@@ -2074,6 +2227,103 @@ export default function App() {
 					</div>
 				)}
 			</main>
+
+			{sidePanelOpen && (
+				<aside id="side-panel" aria-label="Chrome Side Panel">
+					<div className="side-panel-header">
+						<div className="side-panel-tabs" role="tablist">
+							{[
+								{ id: "bookmarks", label: "Bookmarks" },
+								{ id: "history", label: "History" },
+								{ id: "downloads", label: "Downloads" },
+							].map((item) => (
+								<button
+									key={item.id}
+									type="button"
+									role="tab"
+									aria-selected={sidePanelTab === item.id}
+									className={"side-panel-tab" + (sidePanelTab === item.id ? " active" : "")}
+									onClick={() => setSidePanelTab(item.id)}
+								>
+									{item.label}
+								</button>
+							))}
+						</div>
+						<button type="button" className="icon-btn" title="Close side panel" onClick={() => setSidePanelOpen(false)}>
+							<Icon name="close" size={16} />
+						</button>
+					</div>
+					<div className="side-panel-body">
+						{sidePanelTab === "bookmarks" && (
+							state.bookmarks.length === 0 ? (
+								<div className="side-panel-empty">No bookmarks yet. Click the star in the address bar to save a page.</div>
+							) : (
+								<div className="side-panel-list">
+									{state.bookmarks.map((b, idx) => (
+										<button
+											key={`${b.url}-${idx}`}
+											type="button"
+											className="side-panel-item"
+											onClick={() => activeTab && go(activeTab.id, b.url)}
+										>
+											<Icon name="starFilled" size={14} />
+											<span className="side-panel-item-text">
+												<strong>{b.title || hostOf(b.url) || b.url}</strong>
+												<small>{b.url}</small>
+											</span>
+										</button>
+									))}
+								</div>
+							)
+						)}
+						{sidePanelTab === "history" && (
+							state.history.length === 0 ? (
+								<div className="side-panel-empty">No browsing history yet.</div>
+							) : (
+								<div className="side-panel-list">
+									{state.history.slice(0, 60).map((h, idx) => (
+										<button
+											key={`${h.url}-${idx}`}
+											type="button"
+											className="side-panel-item"
+											onClick={() => activeTab && go(activeTab.id, h.url)}
+										>
+											<Icon name="history" size={14} />
+											<span className="side-panel-item-text">
+												<strong>{h.title || hostOf(h.url) || h.url}</strong>
+												<small>{h.url}</small>
+											</span>
+										</button>
+									))}
+								</div>
+							)
+						)}
+						{sidePanelTab === "downloads" && (
+							downloadsList.length === 0 ? (
+								<div className="side-panel-empty">No recent downloads.</div>
+							) : (
+								<div className="side-panel-list">
+									{downloadsList.map((d, idx) => (
+										<button
+											key={`${d.id || d.url}-${idx}`}
+											type="button"
+											className="side-panel-item"
+											onClick={() => activeTab && d.url && go(activeTab.id, d.url)}
+										>
+											<Icon name="download" size={14} />
+											<span className="side-panel-item-text">
+												<strong>{d.name || "Download"}</strong>
+												<small>{d.url || ""}</small>
+											</span>
+										</button>
+									))}
+								</div>
+							)
+						)}
+					</div>
+				</aside>
+			)}
+			</div>
 
 			{menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
 
@@ -2184,6 +2434,10 @@ function TabPage({
 	onDeleteAccount,
 	onOpenAdmin,
 	onOpenHistoryUrl,
+	onWake,
+	forceDark,
+	newTabStyle,
+	bookmarks,
 }) {
 	const iframeRef = useRef(null);
 	const frameCreatedRef = useRef(false);
@@ -2229,13 +2483,39 @@ function TabPage({
 
 	// Load the tab's web address whenever it changes or navSeq bumps.
 	useEffect(() => {
+		if (tab.hibernated) {
+			lastUrl.current = "";
+			try {
+				if (iframeRef.current && iframeRef.current.src !== "about:blank") {
+					iframeRef.current.src = "about:blank";
+				}
+			} catch {}
+			return;
+		}
 		if (!frame || !tab.url || isInternal || blockedHostOf(tab.url)) return;
 		if (lastUrl.current === tab.url && lastNavSeq.current === tab.navSeq) return;
 		lastUrl.current = tab.url;
 		lastNavSeq.current = tab.navSeq;
 		setPageError(null);
 		navigateFrame(frame, tab.url, { adBlock: state.settings.adBlock !== false });
-	}, [frame, tab.url, tab.navSeq, isInternal, state.settings.adBlock]);
+	}, [frame, tab.url, tab.navSeq, tab.hibernated, isInternal, state.settings.adBlock]);
+
+	// Apply or remove Force Dark Mode immediately when toggled.
+	useEffect(() => {
+		try {
+			const doc = iframeRef.current?.contentDocument;
+			if (!doc) return;
+			const existing = doc.getElementById("ml-force-dark");
+			if (!forceDark) {
+				if (existing) existing.remove();
+			} else if (!existing) {
+				const style = doc.createElement("style");
+				style.id = "ml-force-dark";
+				style.textContent = "html { filter: invert(0.92) hue-rotate(180deg); background: #fff; } img, video, canvas, picture, svg { filter: invert(1) hue-rotate(180deg); }";
+				(doc.head || doc.documentElement)?.appendChild(style);
+			}
+		} catch {}
+	}, [forceDark]);
 
 	// Apply per-host zoom whenever zoom changes.
 	useEffect(() => {
@@ -2277,6 +2557,15 @@ function TabPage({
 			const pageHost = hostOf(url);
 			const pageZoom = pageHost ? (state.zoom[pageHost] ?? 1) : 1;
 			if (doc.documentElement) doc.documentElement.style.zoom = pageZoom === 1 ? "" : String(pageZoom);
+			const existingDark = doc.getElementById("ml-force-dark");
+			if (forceDark && !existingDark) {
+				const style = doc.createElement("style");
+				style.id = "ml-force-dark";
+				style.textContent = "html { filter: invert(0.92) hue-rotate(180deg); background: #fff; } img, video, canvas, picture, svg { filter: invert(1) hue-rotate(180deg); }";
+				(doc.head || doc.documentElement)?.appendChild(style);
+			} else if (!forceDark && existingDark) {
+				existingDark.remove();
+			}
 		} catch {}
 		onLoaded(tab.id, url, title, favicon);
 		runExtensions({ iframe: iframeRef.current, url, state, onError: (msg) => console.error(msg) });
@@ -2305,7 +2594,8 @@ function TabPage({
 		} catch {}
 	}
 
-	const showWeb = active && !!tab.url && !isInternal;
+	const showWeb = active && !!tab.url && !isInternal && !tab.hibernated;
+	const showHibernated = active && !!tab.url && !isInternal && !!tab.hibernated;
 	const showNewTab = active && !tab.url;
 	const showInternal = active && isInternal;
 
@@ -2319,6 +2609,22 @@ function TabPage({
 				allow="fullscreen *; autoplay *; gamepad *; clipboard-read *; clipboard-write *; microphone *; camera *; display-capture *; accelerometer *; gyroscope *"
 				className={showWeb ? "active" : ""}
 			/>
+			{showHibernated && (
+				<div className="hibernated-view" onClick={onWake} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onWake(); }}>
+					<div className="hibernated-card">
+						<div className="hibernated-icon">
+							<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" aria-hidden="true">
+								<path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z" />
+							</svg>
+						</div>
+						<h2>Tab sleeping to save memory</h2>
+						<p>{tab.title || tab.url}</p>
+						<button type="button" className="button primary" onClick={(e) => { e.stopPropagation(); onWake(); }}>
+							Click to wake
+						</button>
+					</div>
+				</div>
+			)}
 			{showWeb && pageError && (
 				<PageErrorScreen
 					detail={pageError}
@@ -2335,6 +2641,8 @@ function TabPage({
 					shortcuts={shortcuts}
 					onNavigate={onNavigate}
 					onOpenInternal={onOpenInternal}
+					newTabStyle={newTabStyle}
+					bookmarks={bookmarks}
 				/>
 			)}
 			{showInternal && (
@@ -2497,71 +2805,57 @@ function OpiumAppTile({ app, onClick }) {
 	);
 }
 
-const CLOAK_PRESETS = [
-	{ id: "off", label: "Off (MathLabOS)", title: "MathLabOS", icon: "/favicon.svg" },
-	{ id: "canvas", label: "Canvas (Dashboard)", title: "Dashboard", icon: "/cloaks/canvas.png" },
-	{ id: "classlink", label: "ClassLink (FCS)", title: "FCS", icon: "/cloaks/classlink.png" },
-	{ id: "campus", label: "Infinite Campus", title: "Student Profile | Home | Infinite Campus", icon: "/cloaks/infinite-campus.png" },
-	{
-		id: "classroom",
-		label: "Google Classroom",
-		title: "Home - Google Classroom",
-		icon: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2" fill="#1E8E3E"/><rect x="4" y="6" width="16" height="12" fill="#188038"/><circle cx="12" cy="10.5" r="2" fill="#FFF"/><path d="M8.5 15.5c0-1.5 1.6-2.5 3.5-2.5s3.5 1 3.5 2.5" fill="#FFF"/></svg>'),
-	},
-	{
-		id: "docs",
-		label: "Google Docs",
-		title: "Untitled document - Google Docs",
-		icon: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#4285F4" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path fill="#A1C2FA" d="M14 2v6h6z"/><path fill="#FFF" d="M7 11h10v1.5H7zm0 3h10v1.5H7zm0 3h7v1.5H7z"/></svg>'),
-	},
-	{
-		id: "drive",
-		label: "Google Drive",
-		title: "My Drive - Google Drive",
-		icon: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#0F9D58" d="M7.7 4h4.6l-5.6 9.7H2.1z"/><path fill="#FFCD40" d="M12.3 4h4.6l5.6 9.7h-4.6z"/><path fill="#4285F4" d="M4.4 15h15.2l-2.3 4H6.7z"/></svg>'),
-	},
-	{
-		id: "clever",
-		label: "Clever",
-		title: "Clever | Portal",
-		icon: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="#4267B2"/><text x="12" y="16.5" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="13" fill="#FFF">C</text></svg>'),
-	},
-];
-
-function applyTabCloak(presetId) {
-	const preset = CLOAK_PRESETS.find((p) => p.id === presetId) || CLOAK_PRESETS[0];
-	try {
-		localStorage.setItem("mathlab-tab-cloak-v1", preset.id);
-	} catch {}
-	const setDoc = (doc) => {
-		if (!doc) return;
-		doc.title = preset.id === "off" && doc !== window.top?.document ? "MathLab" : preset.title;
-		let link = doc.querySelector('link[rel="icon"]') || doc.querySelector('link[rel~="icon"]');
-		if (!link && doc.head) {
-			link = doc.createElement("link");
-			link.rel = "icon";
-			doc.head.appendChild(link);
+function getBellScheduleStatus(now = new Date()) {
+	const day = now.getDay();
+	if (day === 0 || day === 6) {
+		return { period: "Weekend", detail: "No school schedule today", next: "Monday 8:00 AM" };
+	}
+	const mins = now.getHours() * 60 + now.getMinutes();
+	const periods = [
+		{ start: 480, end: 530, name: "Period 1", detail: "8:00 AM – 8:50 AM" },
+		{ start: 535, end: 585, name: "Period 2", detail: "8:55 AM – 9:45 AM" },
+		{ start: 590, end: 640, name: "Period 3", detail: "9:50 AM – 10:40 AM" },
+		{ start: 645, end: 695, name: "Period 4", detail: "10:45 AM – 11:35 AM" },
+		{ start: 695, end: 730, name: "Lunch", detail: "11:35 AM – 12:10 PM" },
+		{ start: 735, end: 785, name: "Period 5", detail: "12:15 PM – 1:05 PM" },
+		{ start: 790, end: 840, name: "Period 6", detail: "1:10 PM – 2:00 PM" },
+		{ start: 845, end: 895, name: "Period 7", detail: "2:05 PM – 2:55 PM" },
+	];
+	if (mins < 480) return { period: "Before School", detail: "First bell at 8:00 AM", next: "Period 1" };
+	if (mins >= 895) return { period: "After School", detail: "Dismissal complete", next: "Tomorrow 8:00 AM" };
+	for (let i = 0; i < periods.length; i++) {
+		const p = periods[i];
+		if (mins >= p.start && mins < p.end) {
+			const left = p.end - mins;
+			return {
+				period: p.name,
+				detail: `${p.detail} · ${left}m left`,
+				next: periods[i + 1] ? periods[i + 1].name : "Dismissal",
+			};
 		}
-		if (link) link.href = preset.icon;
-	};
-	try { setDoc(document); } catch {}
-	try { if (window.top && window.top.document && window.top.document !== document) setDoc(window.top.document); } catch {}
-	return preset.id;
+		if (i + 1 < periods.length && mins >= p.end && mins < periods[i + 1].start) {
+			return {
+				period: "Passing Period",
+				detail: `${periods[i + 1].start - mins}m until ${periods[i + 1].name}`,
+				next: periods[i + 1].name,
+			};
+		}
+	}
+	return { period: "In Session", detail: "Regular Bell Schedule", next: "" };
 }
 
-function OpiumLanding({ query, setQuery, shortcuts, onNavigate, onOpenInternal }) {
+function OpiumLanding({ query, setQuery, shortcuts, onNavigate, onOpenInternal, newTabStyle = "opium", bookmarks = [] }) {
 	const [effectsOn, setEffectsOn] = useState(() => {
 		try { return localStorage.getItem("mathlab-opium-effects") !== "0"; } catch { return true; }
 	});
-	const [cloakId, setCloakId] = useState(() => {
-		try { return localStorage.getItem("mathlab-tab-cloak-v1") || "off"; } catch { return "off"; }
-	});
-	const [cloakOpen, setCloakOpen] = useState(false);
 	const [pingMs, setPingMs] = useState(null);
+	const [now, setNow] = useState(() => new Date());
 
 	useEffect(() => {
-		if (cloakId && cloakId !== "off") applyTabCloak(cloakId);
-	}, [cloakId]);
+		if (newTabStyle !== "dashboard") return;
+		const id = setInterval(() => setNow(new Date()), 30000);
+		return () => clearInterval(id);
+	}, [newTabStyle]);
 
 	useEffect(() => {
 		let alive = true;
@@ -2585,18 +2879,153 @@ function OpiumLanding({ query, setQuery, shortcuts, onNavigate, onOpenInternal }
 		});
 	};
 
-	const selectCloak = (id) => {
-		const applied = applyTabCloak(id);
-		setCloakId(applied);
-		setCloakOpen(false);
-	};
-
 	const extraApps = (shortcuts || [])
 		.slice(0, 6)
 		.map((s) => ({ title: s.title || hostOf(s.url), url: s.url, host: hostOf(s.url) }));
 	const tiles = extraApps.length > 0
 		? [...OPIUM_QUICK_APPS.slice(0, 12 - Math.min(4, extraApps.length)), ...extraApps.slice(0, 4)]
 		: OPIUM_QUICK_APPS;
+
+	if (newTabStyle === "minimal") {
+		const minimalShortcuts = tiles.slice(0, 8);
+		return (
+			<div className="chrome-ntp minimal-ntp active">
+				<div className="chrome-ntp-center">
+					<div className="chrome-ntp-logo" aria-label="MathLab">MathLab</div>
+					<form
+						className="chrome-ntp-search"
+						autoComplete="off"
+						onSubmit={(e) => {
+							e.preventDefault();
+							if (query.trim()) onNavigate(query);
+						}}
+					>
+						<Icon name="search" size={18} />
+						<input
+							type="text"
+							placeholder="Search Google or type a URL"
+							spellCheck={false}
+							value={query}
+							onChange={(e) => setQuery(e.target.value)}
+							aria-label="Search Google or type a URL"
+						/>
+						<button type="submit" className="chrome-ntp-go" aria-label="Go">
+							<Icon name="forward" size={16} />
+						</button>
+					</form>
+					<div className="chrome-ntp-shortcuts">
+						{minimalShortcuts.map((app, i) => (
+							<button
+								key={`${app.title}-${i}`}
+								type="button"
+								className="chrome-ntp-tile"
+								onClick={() => (app.internal ? onOpenInternal(app.internal) : onNavigate(app.url))}
+							>
+								<span className="chrome-ntp-circle">
+									<OpiumBrandIcon brand={app.brand} />
+									{!app.brand && (
+										app.host ? (
+											<img
+												src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(app.host)}&sz=64`}
+												alt=""
+												onError={(e) => { e.currentTarget.style.display = "none"; }}
+											/>
+										) : (
+											<span>{(app.title || "?").charAt(0).toUpperCase()}</span>
+										)
+									)}
+								</span>
+								<span className="chrome-ntp-label">{app.title}</span>
+							</button>
+						))}
+					</div>
+				</div>
+			</div>
+		);
+	}
+
+	if (newTabStyle === "dashboard") {
+		const bell = getBellScheduleStatus(now);
+		const dateStr = now.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+		const timeStr = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+		return (
+			<div className="chrome-ntp dashboard-ntp active">
+				<div className="dashboard-ntp-inner">
+					<header className="dashboard-ntp-header">
+						<div>
+							<div className="dashboard-ntp-date">{dateStr}</div>
+							<h1 className="dashboard-ntp-time">{timeStr}</h1>
+						</div>
+						<form
+							className="chrome-ntp-search"
+							autoComplete="off"
+							onSubmit={(e) => {
+								e.preventDefault();
+								if (query.trim()) onNavigate(query);
+							}}
+						>
+							<Icon name="search" size={18} />
+							<input
+								type="text"
+								placeholder="Search or enter URL"
+								spellCheck={false}
+								value={query}
+								onChange={(e) => setQuery(e.target.value)}
+								aria-label="Search or enter URL"
+							/>
+						</form>
+					</header>
+
+					<div className="dashboard-ntp-grid">
+						<section className="dashboard-card bell-card">
+							<div className="dashboard-card-title">Bell Schedule</div>
+							<div className="bell-period">{bell.period}</div>
+							<div className="bell-detail">{bell.detail}</div>
+							{bell.next && <div className="bell-next">Next: {bell.next}</div>}
+						</section>
+
+						<section className="dashboard-card">
+							<div className="dashboard-card-title">Quick Apps</div>
+							<div className="dashboard-apps">
+								{OPIUM_QUICK_APPS.slice(0, 8).map((app, i) => (
+									<button
+										key={`${app.title}-${i}`}
+										type="button"
+										className="dashboard-app-btn"
+										onClick={() => (app.internal ? onOpenInternal(app.internal) : onNavigate(app.url))}
+									>
+										<OpiumBrandIcon brand={app.brand} />
+										<span>{app.title}</span>
+									</button>
+								))}
+							</div>
+						</section>
+
+						<section className="dashboard-card">
+							<div className="dashboard-card-title">Bookmarks</div>
+							{bookmarks.length === 0 ? (
+								<div className="dashboard-empty">No bookmarks saved yet.</div>
+							) : (
+								<div className="dashboard-bookmarks">
+									{bookmarks.slice(0, 8).map((b, idx) => (
+										<button
+											key={`${b.url}-${idx}`}
+											type="button"
+											className="dashboard-bookmark-row"
+											onClick={() => onNavigate(b.url)}
+										>
+											<Icon name="starFilled" size={14} />
+											<span>{b.title || hostOf(b.url) || b.url}</span>
+										</button>
+									))}
+								</div>
+							)}
+						</section>
+					</div>
+				</div>
+			</div>
+		);
+	}
 
 	return (
 		<div className="opium-landing active">
@@ -2674,59 +3103,6 @@ function OpiumLanding({ query, setQuery, shortcuts, onNavigate, onOpenInternal }
 						<Icon name="starOutline" size={16} />
 						<span>Effects</span>
 					</button>
-					<div style={{ position: "relative" }}>
-						<button type="button" className={`opium-dock-btn${cloakId !== "off" ? " active" : ""}`} onClick={() => setCloakOpen((v) => !v)}>
-							<Icon name="incognito" size={16} />
-							<span>{cloakId !== "off" ? `Cloaked: ${CLOAK_PRESETS.find((p) => p.id === cloakId)?.title || "On"}` : "Cloak"}</span>
-						</button>
-						{cloakOpen && (
-							<div
-								style={{
-									position: "absolute",
-									bottom: "calc(100% + 10px)",
-									right: 0,
-									width: 220,
-									background: "rgba(22, 24, 34, 0.96)",
-									border: "1px solid rgba(255,255,255,0.14)",
-									borderRadius: 12,
-									padding: 6,
-									boxShadow: "0 12px 32px rgba(0,0,0,0.55)",
-									backdropFilter: "blur(16px)",
-									display: "flex",
-									flexDirection: "column",
-									gap: 3,
-									zIndex: 50,
-								}}
-							>
-								<div style={{ fontSize: 11, fontWeight: 700, color: "#9aa0a6", padding: "4px 8px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-									Tab Cloak
-								</div>
-								{CLOAK_PRESETS.map((p) => (
-									<button
-										key={p.id}
-										type="button"
-										onClick={() => selectCloak(p.id)}
-										style={{
-											display: "flex",
-											alignItems: "center",
-											gap: 8,
-											padding: "6px 8px",
-											borderRadius: 8,
-											border: "none",
-											background: cloakId === p.id ? "rgba(138, 180, 248, 0.2)" : "transparent",
-											color: "#e8eaed",
-											fontSize: 12,
-											cursor: "pointer",
-											textAlign: "left",
-										}}
-									>
-										<img src={p.icon} alt="" width={16} height={16} style={{ borderRadius: 3, objectFit: "contain", flexShrink: 0 }} />
-										<span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.label}</span>
-									</button>
-								))}
-							</div>
-						)}
-					</div>
 					<button type="button" className="opium-dock-btn" onClick={() => onOpenInternal("settings")}>
 						<Icon name="settings" size={16} />
 						<span>Settings</span>

@@ -2115,6 +2115,7 @@ function getServerBuildId() {
 			migratedAt: user.migratedAt || null,
 			achievements: user.achievements || [],
 			acknowledgedHolidays: Array.isArray(user.acknowledgedHolidays) ? user.acknowledgedHolidays : [],
+			tabCloak: user.tabCloak || "off",
 			securityLog: (user.securityLog || []).slice(0, 20),
 			notices: (user.notices || []).slice(0, 10),
 		});
@@ -2134,6 +2135,18 @@ function getServerBuildId() {
 			saveDb();
 		}
 		return sendJson(res, 200, { ok: true, acknowledgedHolidays: user.acknowledgedHolidays });
+	}
+
+	if (req.method === "POST" && pathname === "/api/me/tab-cloak") {
+		const me = sessionFor(req);
+		if (!me) return sendJson(res, 401, { error: "Not signed in." });
+		const id = typeof body?.id === "string" ? body.id.trim() : "";
+		if (!id || id.length > 32) return sendJson(res, 400, { error: "Invalid tab cloak id." });
+		const user = db.users[me.email];
+		if (!user) return sendJson(res, 404, { error: "User not found." });
+		user.tabCloak = id;
+		saveDb();
+		return sendJson(res, 200, { ok: true, tabCloak: user.tabCloak });
 	}
 
 	if (req.method === "POST" && pathname === "/api/auth/logout") {

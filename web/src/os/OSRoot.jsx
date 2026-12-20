@@ -24,6 +24,7 @@ import "./chrome-v2.css";
 import OsErrorBoundary from "./shell/OsErrorBoundary.jsx";
 import { autoUpdateInstalledApps } from "./apps/autoUpdate.js";
 import { initCloseWarning } from "./closeWarning.js";
+import { applyTabCloak, getSavedCloakId, installCloakObserver, syncTabCloakFromAccount } from "../lib/tabCloak.js";
 import { chatRealtime } from "../chat2/ChatRealtime.js";
 
 // Safe mode starts on request (?safe=1) or after three crashes in a row.
@@ -628,6 +629,11 @@ function DesktopLayer({ account, onLock, onExit, hidden }) {
 function OSRootInner({ account, isAdmin, onExit }) {
 	useEffect(() => { autoUpdateInstalledApps().catch(() => {}); }, []);
 	useEffect(() => initCloseWarning(), []);
+	useEffect(() => {
+		applyTabCloak(getSavedCloakId(), { syncServer: false });
+		syncTabCloakFromAccount();
+		return installCloakObserver();
+	}, []);
 	const [safeNeeded] = useState(() => new URLSearchParams(window.location.search).get("safe") === "1" || crashCount() >= CRASH_LIMIT);
 	const [phase, setPhase] = useState(() => (safeNeeded ? "safe" : "boot")); // "safe" | "boot" | "lock" | "desktop"
 	const [effectiveTheme, setEffectiveTheme] = useState(() => applyAllShellPrefs());

@@ -5,10 +5,11 @@ export const LOCAL_KEY = "scramjet-state-v1";
 export const MAX_HISTORY = 2000;
 
 export const SEARCH_ENGINES = {
-	duckduckgo: { name: "DuckDuckGo", template: "https://duckduckgo.com/?q=%s" },
-	bing: { name: "Bing", template: "https://www.bing.com/search?q=%s" },
+	ddg: { name: "DuckDuckGo", template: "https://duckduckgo.com/?q=%s" },
 	brave: { name: "Brave Search", template: "https://search.brave.com/search?q=%s" },
-	wikipedia: { name: "Wikipedia", template: "https://en.wikipedia.org/w/index.php?search=%s" },
+	google: { name: "Google", template: "https://www.google.com/search?q=%s" },
+	startpage: { name: "Startpage", template: "https://www.startpage.com/sp/search?query=%s" },
+	bing: { name: "Bing", template: "https://www.bing.com/search?q=%s" },
 };
 
 export const ACCENTS = {
@@ -33,7 +34,11 @@ export const DEFAULT_WORKSPACES = [
 ];
 
 export const DEFAULT_SETTINGS = {
-	searchEngine: "duckduckgo",
+	searchEngine: "ddg",
+	newTabStyle: "opium",
+	hibernateMinutes: 0,
+	forceDark: false,
+	compactTabs: false,
 	homepage: "",
 	showBookmarksBar: true,
 	showHomeButton: true,
@@ -46,11 +51,12 @@ export const DEFAULT_SETTINGS = {
 	adBlock: true,
 	dnsProvider: "cloudflare",
 	customBlockDomains: [],
+	customAdBlockDomains: [],
 };
 
 export function defaultState() {
 	return {
-		settings: { ...DEFAULT_SETTINGS, customBlockDomains: [] },
+		settings: { ...DEFAULT_SETTINGS, customBlockDomains: [], customAdBlockDomains: [] },
 		bookmarks: [],
 		history: [],
 		session: [],
@@ -87,12 +93,20 @@ export function mergeState(raw) {
 	if (!raw || typeof raw !== "object") return base;
 	const obj = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
 	const rawSettings = obj(raw.settings);
+	const normalizeDomains = (arr) =>
+		Array.isArray(arr) ? arr.map((d) => String(d).trim().toLowerCase()).filter(Boolean) : [];
+	const customAdBlockDomains = normalizeDomains(
+		rawSettings.customAdBlockDomains ?? rawSettings.customBlockDomains
+	);
+	const customBlockDomains = normalizeDomains(
+		rawSettings.customBlockDomains ?? rawSettings.customAdBlockDomains
+	);
 	const settings = {
 		...base.settings,
 		...rawSettings,
-		customBlockDomains: Array.isArray(rawSettings.customBlockDomains)
-			? rawSettings.customBlockDomains.map((d) => String(d).trim().toLowerCase()).filter(Boolean)
-			: [],
+		searchEngine: rawSettings.searchEngine === "duckduckgo" ? "ddg" : (rawSettings.searchEngine || base.settings.searchEngine),
+		customBlockDomains,
+		customAdBlockDomains,
 	};
 	const workspaces = normalizeWorkspaces(raw.workspaces);
 	const activeWorkspace =
@@ -201,7 +215,12 @@ export function toUrl(input, engineKey) {
 	const value = input.trim();
 	if (/^https?:\/\//i.test(value)) return value;
 	if (LOCALHOST_RE.test(value) || IPV4_RE.test(value) || DOMAIN_RE.test(value)) return "https://" + value;
-	const engine = SEARCH_ENGINES[engineKey] ?? SEARCH_ENGINES.duckduckgo;
+	const engine =
+		engineKey === "duckduckgo"
+			? SEARCH_ENGINES.ddg
+			: engineKey === "wikipedia"
+				? { template: "https://en.wikipedia.org/w/index.php?search=%s" }
+				: (SEARCH_ENGINES[engineKey] ?? SEARCH_ENGINES.ddg);
 	return engine.template.replace("%s", encodeURIComponent(value));
 }
 
@@ -213,10 +232,15 @@ export function hostOf(url) {
 	}
 }
 
-// Applies the chosen theme: "light", "dark", or "system" (follow the operating system).
+// Applies the chosen theme: "light", "dark", "midnight", or "system" (follow the operating system).
 export function applyTheme(theme) {
-	const dark = theme === "dark" || (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+	const dark = theme === "dark" || theme === "midnight" || (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
 	document.documentElement.dataset.theme = dark ? "dark" : "light";
+	if (theme === "midnight") {
+		document.documentElement.dataset.themeVariant = "midnight";
+	} else {
+		delete document.documentElement.dataset.themeVariant;
+	}
 }
 
 // Applies both theme and accent color variables from settings.

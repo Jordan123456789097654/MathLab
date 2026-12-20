@@ -3487,3 +3487,244 @@ a.button { text-decoration: none; display: inline-flex; align-items: center; }
 	color: var(--muted);
 	font-size: 12px;
 }
+
+/* ============================================================
+   2026 Chrome Material You Upgrades: Incognito, Compact Tabs,
+   Side Panel, Force Dark Toggle, Hibernated Tab View
+   ============================================================ */
+
+#browser:not([data-theme="light"]) {
+	--frame: #202124;
+	--toolbar: #35363a;
+	--omnibox: #202124;
+	--omnibox-focus: #1b1c1f;
+}
+
+#browser.incognito-mode {
+	--frame: #1e162e;
+	--toolbar: #2a203d;
+	--omnibox: #1b1429;
+	--omnibox-focus: #140f20;
+	--tab-hover: rgba(197, 138, 249, 0.14);
+	--hover: rgba(197, 138, 249, 0.12);
+	--accent: #c58af9;
+	--text: #f3e8ff;
+	--muted: #bfa9dc;
+}
+
+#browser.compact-tabs #tabstrip {
+	height: 34px;
+	padding: 4px 8px 0 8px;
+}
+
+#browser.compact-tabs .tab {
+	height: 28px;
+	padding: 0 6px 0 10px;
+}
+
+#browser.compact-tabs #toolbar {
+	height: 40px;
+}
+
+#browser.compact-tabs #omnibox {
+	height: 30px;
+}
+
+.tab.hibernated {
+	opacity: 0.62;
+}
+
+.tab.hibernated .title::before {
+	content: "☾ ";
+	opacity: 0.8;
+}
+
+#force-dark-btn.on,
+#side-panel-btn.on {
+	color: var(--accent);
+	background: rgba(138, 180, 248, 0.16);
+}
+
+#browser-body {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: row;
+	overflow: hidden;
+}
+
+#browser-body > #views {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+}
+
+#side-panel {
+	width: 320px;
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	background: var(--toolbar);
+	border-left: 1px solid var(--border);
+	color: var(--text);
+	animation: sidePanelSlideIn 160ms ease-out;
+}
+
+@keyframes sidePanelSlideIn {
+	from { opacity: 0; transform: translateX(18px); }
+	to { opacity: 1; transform: translateX(0); }
+}
+
+.side-panel-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 10px 10px 8px 12px;
+	border-bottom: 1px solid var(--border);
+}
+
+.side-panel-tabs {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.side-panel-tab {
+	padding: 5px 10px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--muted);
+	background: transparent;
+	border: 0;
+	cursor: pointer;
+	transition: background-color 120ms ease, color 120ms ease;
+}
+
+.side-panel-tab:hover {
+	background: var(--hover);
+	color: var(--text);
+}
+
+.side-panel-tab.active {
+	background: rgba(138, 180, 248, 0.18);
+	color: var(--accent);
+}
+
+.side-panel-body {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 8px;
+}
+
+.side-panel-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.side-panel-item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	padding: 8px 10px;
+	border-radius: 10px;
+	border: 0;
+	background: transparent;
+	color: var(--text);
+	text-align: left;
+	cursor: pointer;
+	transition: background-color 120ms ease;
+}
+
+.side-panel-item:hover {
+	background: var(--hover);
+}
+
+.side-panel-item svg {
+	flex: none;
+	color: var(--muted);
+}
+
+.side-panel-item-text {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.side-panel-item-text strong {
+	font-size: 12.5px;
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.side-panel-item-text small {
+	font-size: 11px;
+	color: var(--muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.side-panel-empty {
+	padding: 28px 14px;
+	text-align: center;
+	font-size: 12.5px;
+	color: var(--muted);
+	line-height: 1.5;
+}
+
+.hibernated-view {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	background: var(--frame);
+	color: var(--text);
+	cursor: pointer;
+	z-index: 2;
+}
+
+.hibernated-card {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	text-align: center;
+	gap: 10px;
+	max-width: 420px;
+	padding: 28px 32px;
+	border-radius: 18px;
+	background: var(--toolbar);
+	border: 1px solid var(--border);
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.hibernated-icon {
+	width: 56px;
+	height: 56px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	background: rgba(138, 180, 248, 0.14);
+	color: var(--accent);
+}
+
+.hibernated-card h2 {
+	margin: 0;
+	font-size: 17px;
+	font-weight: 600;
+}
+
+.hibernated-card p {
+	margin: 0 0 6px;
+	font-size: 12.5px;
+	color: var(--muted);
+	word-break: break-all;
+}

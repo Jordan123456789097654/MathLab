@@ -6,6 +6,7 @@ import { APPS } from "./registry.js";
 import { useWindows } from "../windows/WindowManager.jsx";
 import { WALLPAPER_NAMES, DYNAMIC_WALLPAPERS } from "../shell/Desktop.jsx";
 import { SOUND_PACKS, SOUND_NAMES, getSoundSettings, saveSoundSettings, playSound } from "../sounds.js";
+import { CLOAK_PRESETS, getSavedCloakId, applyTabCloak } from "../../lib/tabCloak.js";
 import "./settingsApp.css";
 
 // ── storage helpers ───────────────────────────────────────────────
@@ -103,7 +104,7 @@ export const GROUPS = [
 	{ id: "sound",             label: "Sound",                keywords: "sound audio volume mute notification system master" },
 	{ id: "notifications",     label: "Notifications",        keywords: "notifications dnd do not disturb toast groups alerts bell focus study blocker" },
 	{ id: "shelf",             label: "Shelf",                keywords: "shelf taskbar dock auto-hide autohide pinned running apps position bottom" },
-	{ id: "privacy",           label: "Security and Privacy", keywords: "privacy security clear data local storage delete sign out every device sessions close warning panic key boss shortcut" },
+	{ id: "privacy",           label: "Security and Privacy", keywords: "privacy security clear data local storage delete sign out every device sessions close warning panic key boss shortcut tab cloak disguise title favicon" },
 	{ id: "apps",              label: "Apps",                 keywords: "apps launcher visibility show hide applications store adblock ad block ads" },
 	{ id: "accessibility",     label: "Accessibility",        keywords: "motion contrast font text scale a11y accessibility reduce larger cursor sticky shelf screen reader" },
 	{ id: "advanced",          label: "Advanced",             keywords: "advanced developer debug developer-mode sideload reset" },
@@ -1061,12 +1062,30 @@ const PRIVACY_ITEMS = [
 ];
 
 function PrivacySection() {
+	const [cloakId, setCloakId] = useState(() => getSavedCloakId());
 	const [closeWarning, setCloseWarning] = useState(() => !!readShell().closeWarning);
 	const [panicEnabled, setPanicEnabled] = useState(() => readShell().panicEnabled !== false);
 	const [panicShortcut, setPanicShortcut] = useState(() => readShell().panicShortcut || "ctrl+shift+x");
 	const [confirmed, setConfirmed] = useState(false);
 	const [signoutConfirm, setSignoutConfirm] = useState(false);
 	const [signoutMsg, setSignoutMsg] = useState(null);
+
+	useEffect(() => {
+		function syncCloak() {
+			setCloakId(getSavedCloakId());
+		}
+		window.addEventListener("mathlab-tab-cloak", syncCloak);
+		window.addEventListener("storage", syncCloak);
+		return () => {
+			window.removeEventListener("mathlab-tab-cloak", syncCloak);
+			window.removeEventListener("storage", syncCloak);
+		};
+	}, []);
+
+	function handleSelectCloak(presetId) {
+		setCloakId(presetId);
+		applyTabCloak(presetId);
+	}
 
 	function handlePanicEnabled(val) {
 		setPanicEnabled(val);
@@ -1123,6 +1142,69 @@ function PrivacySection() {
 
 	return (
 		<>
+			<SettingsCard title="Tab Cloak">
+				<SettingsRow
+					label="Browser tab disguise"
+					description="Change the browser tab title and icon across all pages and routes"
+				/>
+				<div
+					style={{
+						display: "grid",
+						gridTemplateColumns: "repeat(auto-fill, minmax(185px, 1fr))",
+						gap: "8px",
+						padding: "4px 16px 14px",
+					}}
+				>
+					{CLOAK_PRESETS.map(preset => {
+						const active = cloakId === preset.id;
+						return (
+							<button
+								key={preset.id}
+								type="button"
+								onClick={() => handleSelectCloak(preset.id)}
+								aria-pressed={active}
+								style={{
+									display: "flex",
+									alignItems: "center",
+									gap: "10px",
+									padding: "9px 12px",
+									borderRadius: "10px",
+									border: active
+										? "1.5px solid var(--os-accent, #8ab4f8)"
+										: "1px solid rgba(255, 255, 255, 0.1)",
+									background: active
+										? "color-mix(in srgb, var(--os-accent, #8ab4f8) 16%, var(--os-surface2))"
+										: "var(--os-surface2)",
+									color: "var(--os-text, inherit)",
+									fontSize: "13px",
+									fontWeight: active ? 600 : 500,
+									textAlign: "left",
+									cursor: "pointer",
+									transition: "border-color 0.15s ease, background 0.15s ease",
+								}}
+							>
+								<img
+									src={preset.icon}
+									alt=""
+									width={18}
+									height={18}
+									style={{
+										width: 18,
+										height: 18,
+										objectFit: "contain",
+										borderRadius: "3px",
+										flexShrink: 0,
+									}}
+								/>
+								<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+									{preset.label}
+								</span>
+							</button>
+						);
+					})}
+				</div>
+			</SettingsCard>
+
 			<SettingsCard title="Panic Key (Boss Key)">
 				<SettingsRow
 					label="Enable Panic Key"
