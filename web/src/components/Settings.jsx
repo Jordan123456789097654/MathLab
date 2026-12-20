@@ -859,9 +859,9 @@ export default function Settings({
 									</SettingRow>
 									<SettingRow label="Legal" hint="The rules and policies that apply to MathLab.">
 										<div className="row-actions">
-											<a className="button" href="/terms.html" target="_blank" rel="noreferrer">Terms of Service</a>
-											<a className="button" href="/privacy.html" target="_blank" rel="noreferrer">Privacy Policy</a>
-											<a className="button" href="/acceptable-use.html" target="_blank" rel="noreferrer">Acceptable Use</a>
+											<a className="button" href="/terms" target="_blank" rel="noreferrer">Terms of Service</a>
+											<a className="button" href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a>
+											<a className="button" href="/acceptable-use" target="_blank" rel="noreferrer">Acceptable Use</a>
 										</div>
 									</SettingRow>
 								</div>

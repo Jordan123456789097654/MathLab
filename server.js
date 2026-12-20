@@ -3785,12 +3785,8 @@ function serveStatic(req, res, pathname) {
 		res.writeHead(403).end();
 		return;
 	}
-	fs.stat(file, (statErr, stat) => {
-		if (statErr || !stat.isFile()) {
-			res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
-			return;
-		}
-		const ext = path.extname(file).toLowerCase();
+	const serveResolved = (resolvedFile, stat) => {
+		const ext = path.extname(resolvedFile).toLowerCase();
 		const contentType = TYPES[ext] || "application/octet-stream";
 		const cacheControl = cacheControlFor(pathname);
 		const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
@@ -3813,7 +3809,7 @@ function serveStatic(req, res, pathname) {
 		};
 		if (compressible) headers.Vary = "Accept-Encoding";
 		if (encoding) {
-			const cacheKey = `${file}:${stat.mtimeMs}:${encoding}`;
+			const cacheKey = `${resolvedFile}:${stat.mtimeMs}:${encoding}`;
 			const cached = STATIC_COMPRESS_CACHE.get(cacheKey);
 			if (cached) {
 				headers["Content-Encoding"] = encoding;
@@ -3822,14 +3818,14 @@ function serveStatic(req, res, pathname) {
 				return;
 			}
 		}
-		fs.readFile(file, (err, data) => {
+		fs.readFile(resolvedFile, (err, data) => {
 			if (err) {
 				res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
 				return;
 			}
 			let body = data;
 			if (encoding) {
-				const cacheKey = `${file}:${stat.mtimeMs}:${encoding}`;
+				const cacheKey = `${resolvedFile}:${stat.mtimeMs}:${encoding}`;
 				body = encoding === "br" ? zlib.brotliCompressSync(data) : zlib.gzipSync(data);
 				cacheCompressed(cacheKey, body);
 				headers["Content-Encoding"] = encoding;
@@ -3837,6 +3833,24 @@ function serveStatic(req, res, pathname) {
 			res.writeHead(200, headers);
 			res.end(req.method === "HEAD" ? undefined : body);
 		});
+	};
+	fs.stat(file, (statErr, stat) => {
+		if (!statErr && stat.isFile()) {
+			serveResolved(file, stat);
+			return;
+		}
+		if (!path.extname(file)) {
+			const htmlFile = file + ".html";
+			fs.stat(htmlFile, (htmlErr, htmlStat) => {
+				if (!htmlErr && htmlStat.isFile()) {
+					serveResolved(htmlFile, htmlStat);
+					return;
+				}
+				res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
+			});
+			return;
+		}
+		res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
 	});
 }
 

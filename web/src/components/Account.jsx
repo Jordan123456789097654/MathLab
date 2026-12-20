@@ -545,8 +545,8 @@ export default function Account({ open, account, isAdmin, onClose, onSignedIn, o
 
 						<p className="muted legal-note">
 							By creating an account or signing in you agree to the{" "}
-							<a href="/terms.html" target="_blank" rel="noreferrer">Terms</a>, the <a href="/privacy.html" target="_blank" rel="noreferrer">Privacy Policy</a> and the{" "}
-							<a href="/acceptable-use.html" target="_blank" rel="noreferrer">Acceptable Use Policy</a>.
+							<a href="/terms" target="_blank" rel="noreferrer">Terms</a>, the <a href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a> and the{" "}
+							<a href="/acceptable-use" target="_blank" rel="noreferrer">Acceptable Use Policy</a>.
 							{mode !== "contact" && (
 								<>
 									{" · "}

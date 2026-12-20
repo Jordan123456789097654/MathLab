@@ -116,9 +116,9 @@ export default function AboutSection() {
 
 			<h3>Legal</h3>
 			<p className="os-about-muted">
-				<a href="/terms.html" target="_blank" rel="noreferrer noopener">Terms of Service</a> ·{" "}
-				<a href="/privacy.html" target="_blank" rel="noreferrer noopener">Privacy Policy</a> ·{" "}
-				<a href="/acceptable-use.html" target="_blank" rel="noreferrer noopener">Acceptable Use Policy</a>
+				<a href="/terms" target="_blank" rel="noreferrer noopener">Terms of Service</a> ·{" "}
+				<a href="/privacy" target="_blank" rel="noreferrer noopener">Privacy Policy</a> ·{" "}
+				<a href="/acceptable-use" target="_blank" rel="noreferrer noopener">Acceptable Use Policy</a>
 			</p>
 			<p className="os-about-muted">The libraries above are used under their own open-source licences. See each project for its licence.</p>
 
