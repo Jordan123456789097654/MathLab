@@ -1405,7 +1405,7 @@ async function handleChatV2Extensions(req, res, pathname, body, url) {
 						if (targetMsg) {
 							targetMsg.deleted = true;
 							targetMsg.deletedBy = "AI Moderator";
-							broadcastChatV2Channel(chId, { type: "message_deleted", channelId: chId, id: msgId });
+							broadcastChatV2Channel(chId, { type: "delete", message: { id: msgId, channelId: chId } });
 						}
 					},
 				}).catch(() => {});
@@ -2637,7 +2637,7 @@ async function handleApi(req, res, pathname) {
 							if (t) {
 								t.deleted = true;
 								t.deletedBy = "AI Moderator";
-								if (t.channelId) broadcastChatV2Channel(t.channelId, { type: "message_deleted", channelId: t.channelId, id: delId });
+								if (t.channelId) broadcastChatV2Channel(t.channelId, { type: "delete", message: { id: delId, channelId: t.channelId } });
 								saveDb();
 							}
 						},
