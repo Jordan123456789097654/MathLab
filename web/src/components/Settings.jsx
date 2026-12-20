@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BookmarkManager } from "./Bookmarks.jsx";
 import { CHANGELOG } from "../changelog.js";
+import ChangelogViewer from "./ChangelogViewer.jsx";
 import ContactThreads from "./ContactThreads.jsx";
 import ShortcutEditor from "./ShortcutEditor.jsx";
 import Account from "./Account.jsx";
@@ -847,15 +848,8 @@ export default function Settings({
 								<h2 className="bs-section-heading">About MathLab</h2>
 								<div className="bs-card">
 									<SettingRow label="MathLab Browser" hint="Version 1.0 — Created by Jordan Daniels." />
-									<SettingRow label="Changelog" hint="Recent updates and improvements." column>
-										{CHANGELOG.slice(0, 3).map((release) => (
-											<div key={release.version} className="changelog-release">
-												<div className="changelog-head">
-													<strong>Version {release.version}</strong> <span className="muted">{release.date}</span>
-												</div>
-												<ul>{release.changes.map((c) => <li key={c}>{c}</li>)}</ul>
-											</div>
-										))}
+									<SettingRow label="Changelog" hint="Searchable release history and updates." column>
+										<ChangelogViewer />
 									</SettingRow>
 									<SettingRow label="Legal" hint="The rules and policies that apply to MathLab.">
 										<div className="row-actions">

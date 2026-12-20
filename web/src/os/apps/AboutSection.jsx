@@ -1,6 +1,7 @@
 // The About page for MathLabOS: version, changelog, credits, libraries, legal links and this device.
 import { useState } from "react";
 import { CHANGELOG } from "../../changelog.js";
+import ChangelogViewer from "../../components/ChangelogViewer.jsx";
 
 // The version shown is always the newest entry in the changelog, so the two never disagree.
 const OS_VERSION = CHANGELOG[0]?.version ?? "1.0";
@@ -70,16 +71,7 @@ export default function AboutSection() {
 			<p>MathLabOS is a browser-based desktop for fun. It is not a real operating system. It runs inside your browser and keeps your files and settings on the MathLab server.</p>
 
 			<h3>What's new</h3>
-			{CHANGELOG.map((entry) => (
-				<div key={entry.version} className="os-about-release">
-					<strong>{entry.version}</strong> <span className="os-about-muted">{entry.date}</span>
-					<ul>
-						{entry.changes.map((c) => (
-							<li key={c}>{c}</li>
-						))}
-					</ul>
-				</div>
-			))}
+			<ChangelogViewer />
 
 			<h3>How MathLabOS works</h3>
 			<ul className="os-about-list">
