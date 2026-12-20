@@ -1,32 +1,21 @@
-// DeveloperSection — developer mode toggle and sideload manager.
-// Stored: developerMode in mathlabos-shell-v1
-//         sideloaded apps in mathlabos-sideload-v1 as { [id]: { id, name, version, code, permissions, sideloadedAt } }
-// NOTE: Launching sideloaded apps is handled by AppRunner. This component only manages storage.
-
-import { useState, useRef } from "react";
+// DeveloperSection — Advanced & Theme Creators settings.
+import { useState } from "react";
+import { useWindows } from "../windows/WindowManager.jsx";
 import "./developer.css";
 
-const SIDELOAD_KEY = "mathlabos-sideload-v1";
-const SHELL_KEY    = "mathlabos-shell-v1";
-const MAX_BYTES    = 300 * 1024; // 300 KB total sideload store
+const WINDOWS_KEY = "mathlabos-windows-v1";
+const SHELL_KEY = "mathlabos-shell-v1";
 
-// ── storage helpers ──────────────────────────────────────────────────
 function readShell() {
 	try { return JSON.parse(localStorage.getItem(SHELL_KEY) ?? "{}"); } catch { return {}; }
 }
+
 function writeShell(patch) {
 	const obj = readShell();
 	Object.assign(obj, patch);
 	try { localStorage.setItem(SHELL_KEY, JSON.stringify(obj)); } catch {}
 }
-function readSideloaded() {
-	try { return JSON.parse(localStorage.getItem(SIDELOAD_KEY) ?? "{}"); } catch { return {}; }
-}
-function writeSideloaded(map) {
-	try { localStorage.setItem(SIDELOAD_KEY, JSON.stringify(map)); } catch {}
-}
 
-// ── local copies of shared components (use the same class names as settingsApp.css) ─
 function SRow({ label, description, control }) {
 	return (
 		<div className="os-srow">
@@ -48,171 +37,86 @@ function SCard({ title, children }) {
 	);
 }
 
-function SToggle({ id, checked, onChange }) {
-	return (
-		<label className="os-stoggle" htmlFor={id}>
-			<input
-				id={id}
-				type="checkbox"
-				className="os-stoggle-input"
-				checked={checked}
-				onChange={e => onChange(e.target.checked)}
-			/>
-			<span className="os-stoggle-track" aria-hidden="true" />
-		</label>
-	);
-}
-
-// ── main component ───────────────────────────────────────────────────
 export default function DeveloperSection() {
-	const [devMode, setDevMode] = useState(() => !!readShell().developerMode);
-	const [apps, setApps]       = useState(() => readSideloaded());
-	const [error, setError]     = useState(null);
-	const [success, setSuccess] = useState(null);
-	const fileRef = useRef(null);
+	const { openApp } = useWindows();
+	const [statusMsg, setStatusMsg] = useState(null);
 
-	function handleDevMode(val) {
-		setDevMode(val);
-		writeShell({ developerMode: val });
-		window.dispatchEvent(new CustomEvent("mathlabos-shell", { detail: { developerMode: val } }));
-	}
-
-	function handleFileChange(e) {
-		const file = e.target.files?.[0];
-		if (fileRef.current) fileRef.current.value = "";
-		if (!file) return;
-		setError(null);
-		setSuccess(null);
-
-		if (!file.name.endsWith(".json")) {
-			setError("File must be a .json package.");
-			return;
+	function handleResetWindowLayout() {
+		try {
+			localStorage.removeItem(WINDOWS_KEY);
+			window.dispatchEvent(new Event("storage"));
+			setStatusMsg("OS window layout reset. Reopen windows to use default positions.");
+		} catch {
+			setStatusMsg("Could not reset window layout.");
 		}
-
-		const reader = new FileReader();
-		reader.onload = () => {
-			const text = typeof reader.result === "string" ? reader.result : "";
-			if (text.length > MAX_BYTES) {
-				setError(`Package exceeds 300 KB limit (${Math.round(text.length / 1024)} KB).`);
-				return;
-			}
-			let pkg;
-			try { pkg = JSON.parse(text); } catch {
-				setError("Invalid JSON — could not parse file.");
-				return;
-			}
-			if (
-				!pkg || typeof pkg !== "object" ||
-				!pkg.manifest || typeof pkg.manifest.name !== "string" ||
-				typeof pkg.code !== "string"
-			) {
-				setError("Package must have manifest.name (string) and code (string) fields.");
-				return;
-			}
-			const id = typeof crypto.randomUUID === "function"
-				? crypto.randomUUID()
-				: `app-${Date.now()}`;
-			const entry = {
-				id,
-				name: String(pkg.manifest.name),
-				version: pkg.manifest.version != null ? String(pkg.manifest.version) : "1.0",
-				code: pkg.code,
-				permissions: Array.isArray(pkg.manifest.permissions) ? pkg.manifest.permissions : [],
-				sideloadedAt: Date.now(),
-			};
-			const current = readSideloaded();
-			const proposed = { ...current, [id]: entry };
-			if (JSON.stringify(proposed).length > MAX_BYTES) {
-				setError("Total sideloaded storage would exceed 300 KB. Remove an app first.");
-				return;
-			}
-			writeSideloaded(proposed);
-			setApps({ ...proposed });
-			setSuccess(`"${entry.name}" loaded. It will appear in the launcher once the app runner supports sideloaded apps.`);
-		};
-		reader.onerror = () => setError("Could not read file.");
-		reader.readAsText(file);
 	}
 
-	function removeApp(id) {
-		const next = { ...readSideloaded() };
-		delete next[id];
-		writeSideloaded(next);
-		setApps({ ...next });
-		setSuccess(null);
-		setError(null);
+	function handleResetDesktopIcons() {
+		try {
+			writeShell({
+				sortIcons: false,
+				hideDesktopIcons: false,
+				desktopIconSize: "md",
+			});
+			document.documentElement.removeAttribute("data-hide-desktop-icons");
+			document.documentElement.setAttribute("data-desktop-icon-size", "md");
+			window.dispatchEvent(new CustomEvent("mathlabos-shell", {
+				detail: { sortIcons: false, hideDesktopIcons: false, desktopIconSize: "md" },
+			}));
+			setStatusMsg("Desktop icon positions and size reset to defaults.");
+		} catch {
+			setStatusMsg("Could not reset desktop icon positions.");
+		}
 	}
 
-	const appList = Object.values(apps);
+	function handleOpenDevelopers() {
+		window.open("/developer", "_blank", "noopener,noreferrer");
+	}
 
 	return (
 		<>
-			<SCard title="Developer">
+			<SCard title="Advanced &amp; Layout Reset">
 				<SRow
-					label="Developer mode"
-					description="Enable advanced features for app development. Allows loading app packages from files."
-					control={<SToggle id="dev-mode" checked={devMode} onChange={handleDevMode} />}
+					label="Reset OS Window Layout"
+					description="Clear saved window positions and sizes (mathlabos-windows-v1)"
+					control={
+						<button type="button" className="os-sbtn" onClick={handleResetWindowLayout}>
+							Reset Layout
+						</button>
+					}
 				/>
 				<SRow
-					label="Developer tools"
-					description="Coming soon"
+					label="Reset Desktop Icon Positions"
+					description="Restore default desktop icon order, visibility, and size"
+					control={
+						<button type="button" className="os-sbtn" onClick={handleResetDesktopIcons}>
+							Reset Icons
+						</button>
+					}
 				/>
+				{statusMsg && <div className="os-dev-msg os-dev-msg--ok" role="status">{statusMsg}</div>}
 			</SCard>
 
-			{devMode && (
-				<SCard title="Sideload apps">
-					<div className="os-dev-warning" role="alert">
-						Warning: developer mode can run code you did not check. Only sideload apps you trust.
-					</div>
-					<SRow
-						label="Sideload an app"
-						description="Load a .json package — { manifest: { name, version, permissions }, code }"
-						control={
-							<button className="os-sbtn" onClick={() => fileRef.current?.click()}>
-								Load .json
-							</button>
-						}
-					/>
-					<input
-						ref={fileRef}
-						type="file"
-						accept=".json"
-						style={{ display: "none" }}
-						onChange={handleFileChange}
-						aria-hidden="true"
-					/>
-					{error   && <div className="os-dev-msg os-dev-msg--error">{error}</div>}
-					{success && <div className="os-dev-msg os-dev-msg--ok">{success}</div>}
-					{appList.length > 0 ? (
-						<>
-							<div className="os-dev-applist">
-								{appList.map(app => (
-									<div key={app.id} className="os-dev-approw">
-										<div className="os-dev-appinfo">
-											<span className="os-dev-appname">{app.name}</span>
-											<span className="os-dev-appver">v{app.version}</span>
-										</div>
-										<button
-											className="os-sbtn os-sbtn--danger"
-											onClick={() => removeApp(app.id)}
-										>
-											Remove
-										</button>
-									</div>
-								))}
-							</div>
-							<div className="os-dev-sideload-note">
-								Sideloaded apps appear in the launcher once the app runner supports them.
-							</div>
-						</>
-					) : (
-						<SRow
-							label="No sideloaded apps"
-							description="Load a .json package above to add an app."
-						/>
-					)}
-				</SCard>
-			)}
+			<SCard title="Theme Creators">
+				<SRow
+					label="Community Themes &amp; Packs"
+					description="Browse, preview, and equip community themes on this device"
+					control={
+						<button type="button" className="os-sbtn" onClick={() => openApp("themes")}>
+							Open Themes
+						</button>
+					}
+				/>
+				<SRow
+					label="Theme &amp; Wallpaper Pack Developer Portal"
+					description="Download .zip theme templates, read CSS token docs, and upload themes"
+					control={
+						<button type="button" className="os-sbtn os-sbtn--primary" onClick={handleOpenDevelopers}>
+							Open /developer
+						</button>
+					}
+				/>
+			</SCard>
 		</>
 	);
 }

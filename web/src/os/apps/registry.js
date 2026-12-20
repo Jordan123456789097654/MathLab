@@ -9,7 +9,6 @@ import CalculatorApp from "./CalculatorApp.jsx";
 import CameraApp from "./CameraApp.jsx";
 import ChatApp from "../../chat2/ChatV2App.jsx";
 import ClockApp from "./ClockApp.jsx";
-import DevDocsApp from "./DevDocsApp.jsx";
 import FilesApp from "./FilesApp.jsx";
 import ForumApp from "./ForumApp.jsx";
 import PhotosApp from "./PhotosApp.jsx";
@@ -20,6 +19,7 @@ import SettingsApp from "./SettingsApp.jsx";
 import ShopApp from "./ShopApp.jsx";
 import ShopAdminApp from "./ShopAdminApp.jsx";
 import StoreApp from "./StoreApp.jsx";
+import ThemesApp from "./ThemesApp.jsx";
 import ArcadeApp from "./ArcadeApp.jsx";
 import ModeratorApp from "./ModeratorApp.jsx";
 import TaskManagerApp from "./TaskManagerApp.jsx";
@@ -56,7 +56,6 @@ import FractionsApp from "./library/math/fractions.jsx";
 import MentalApp from "./library/math/mental.jsx";
 import EquationsApp from "./library/math/equations.jsx";
 import PeriodicApp from "./library/math/periodic.jsx";
-import AppBuilderApp from "./AppBuilderApp.jsx";
 import MusicPlayerApp from "./MusicPlayerApp.jsx";
 import "./library/library-polish.css";
 import "./comingSoon.css";
@@ -72,7 +71,6 @@ export const APPS = [
 	{ id: "browser", title: "Browser", icon: "globe", component: BrowserApp, pinned: true, launcher: true },
 	{ id: "games", title: "Games", icon: "gamepad", component: GamesBrowserApp, pinned: true, launcher: true },
 	{ id: "bible", title: "Bible", icon: "book", component: BibleApp, pinned: false, launcher: true },
-	{ id: "appbuilder", title: "App Builder", icon: "code", component: AppBuilderApp, pinned: false, launcher: true },
 	{ id: "files", title: "Files", icon: "folder", component: FilesApp, pinned: true, launcher: true },
 	{ id: "camera", title: "Camera", icon: "camera", component: CameraApp, pinned: false, launcher: true },
 	{ id: "chat", title: "Chat", icon: "chat", component: ChatApp, pinned: true, launcher: true },
@@ -84,10 +82,10 @@ export const APPS = [
 	{ id: "terminal", title: "Terminal", icon: "terminal", component: TerminalApp, pinned: false, launcher: true },
 	{ id: "vsstudio", title: "VS Studio", icon: "code", component: VsStudioApp, pinned: false, launcher: true },
 	{ id: "store", title: "Store", icon: "store", component: StoreApp, pinned: false, launcher: true },
+	{ id: "themes", title: "Themes", icon: "wallpaper", component: ThemesApp, pinned: false, launcher: true },
 	{ id: "shop", title: "Shop", icon: "shop", component: ShopApp, pinned: true, launcher: true },
 	{ id: "shopAdmin", title: "Shop Admin", icon: "shopAdmin", component: ShopAdminApp, pinned: false, launcher: true, adminOnly: true },
 	{ id: "arcade", title: "Arcade & Leaderboards", icon: "sparkle", component: ArcadeApp, pinned: false, launcher: true },
-	{ id: "devdocs", title: "Developer Docs", icon: "book", component: DevDocsApp, pinned: false, launcher: true },
 	{ id: "screenshot", title: "Screenshot", icon: "camera", component: ScreenshotApp, pinned: false, launcher: true },
 	{ id: "photos", title: "Photos", icon: "wallpaper", component: PhotosApp, pinned: false, launcher: true },
 	{ id: "reader", title: "Reader", icon: "book", component: ReaderApp, pinned: false, launcher: true },
@@ -198,48 +196,11 @@ export function installedAppDescriptors() {
 
 // ---------------------------------------------------------------------------
 
-
-const SIDELOAD_KEY = "mathlabos-sideload-v1";
-const SHELL_KEY = "mathlabos-shell-v1";
-
-function developerModeOn() {
-	try {
-		return JSON.parse(localStorage.getItem(SHELL_KEY) || "{}").developerMode === true;
-	} catch {
-		return false;
-	}
-}
-
-/**
- * Sideloaded apps (from developer mode) appear in the launcher only while developer mode is on.
- * Their ids start with "sideload:" so they never collide with store or built-in ids.
- */
-export function sideloadedAppDescriptors() {
-	if (safeMode) return [];
-	const devMode = developerModeOn();
-	try {
-		const map = JSON.parse(localStorage.getItem(SIDELOAD_KEY) || "{}");
-		// HTML apps made in the App Builder always show; sideloaded JS apps need developer mode.
-		return Object.values(map)
-			.filter((record) => devMode || record.kind === "html" || record.kind === "project")
-			.map((record) => ({
-				id: "sideload:" + record.id,
-				title: record.name || record.id,
-				icon: record.kind === "html" || record.kind === "project" ? "code" : "code",
-				component: _getRunnerComponent("sideload:" + record.id),
-				pinned: false,
-				launcher: true,
-			}));
-	} catch {
-		return [];
-	}
-}
-
 // Apps the current viewer may see and open. Safe mode leaves out the store
 // and all installed third-party apps.
 export function visibleApps() {
 	const builtin = APPS.filter((a) => (!a.adminOnly || viewerIsAdmin) && (!a.modOnly || viewerIsAdmin || viewerIsModerator) && (!a.betaOnly || betaUnlocked) && !(safeMode && a.id === "store"));
-	return [...builtin, ...installedAppDescriptors(), ...sideloadedAppDescriptors()];
+	return [...builtin, ...installedAppDescriptors()];
 }
 
 export function appById(id) {
@@ -269,11 +230,6 @@ export function appById(id) {
 		} catch {
 			return null;
 		}
-	}
-	// Sideloaded apps (developer mode)
-	if (id.startsWith("sideload:")) {
-		const found = sideloadedAppDescriptors().find((d) => d.id === id);
-		return found ?? null;
 	}
 	return null;
 }

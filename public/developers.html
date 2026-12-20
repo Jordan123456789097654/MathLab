@@ -1,0 +1,1225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>MathLabOS Developers — Theme &amp; Wallpaper Pack Studio</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --bg-elev: #0d1424;
+    --surface: rgba(20, 29, 48, 0.78);
+    --surface-solid: #141d30;
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(138, 180, 248, 0.35);
+    --text: #e8eaed;
+    --muted: #9aa6be;
+    --accent: #8ab4f8;
+    --accent-ink: #081120;
+    --success: #34d399;
+    --danger: #f87171;
+    --radius: 16px;
+    --font: "Google Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background:
+      radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.14), transparent 38%),
+      radial-gradient(circle at 88% 15%, rgba(138, 180, 248, 0.12), transparent 40%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    line-height: 1.55;
+    min-height: 100vh;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* Top Navigation */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    backdrop-filter: blur(18px);
+    background: rgba(7, 11, 20, 0.84);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    max-width: 1220px;
+    margin: 0 auto;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 16px;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .brand-pill {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(138, 180, 248, 0.16);
+    border: 1px solid var(--border-strong);
+    color: var(--accent);
+  }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .nav-links a {
+    color: var(--muted);
+    font-size: 13.5px;
+    font-weight: 500;
+    padding: 6px 11px;
+    border-radius: 999px;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .nav-links a:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.07);
+    text-decoration: none;
+  }
+  .nav-links a.nav-cta {
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 700;
+    margin-left: 6px;
+  }
+  .nav-links a.nav-cta:hover {
+    filter: brightness(1.06);
+  }
+
+  /* Layout */
+  .container {
+    max-width: 1220px;
+    margin: 0 auto;
+    padding: 36px 24px 80px;
+  }
+  section {
+    margin-top: 56px;
+    scroll-margin-top: 76px;
+  }
+  section:first-child { margin-top: 12px; }
+  .section-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  .section-kicker {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+  h1 {
+    font-size: clamp(28px, 4vw, 44px);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    margin-bottom: 14px;
+  }
+  h2 {
+    font-size: 24px;
+    letter-spacing: -0.015em;
+  }
+  h3 {
+    font-size: 17px;
+    margin-bottom: 8px;
+  }
+  .lead {
+    color: var(--muted);
+    font-size: 16px;
+    max-width: 720px;
+  }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 600;
+    font-family: inherit;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+    cursor: pointer;
+    text-decoration: none;
+    transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+  }
+  .btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    text-decoration: none;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: transparent;
+    font-weight: 700;
+  }
+  .btn-primary:hover {
+    background: var(--accent);
+    filter: brightness(1.07);
+  }
+  .btn-sm { padding: 7px 13px; font-size: 12.5px; }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  /* Hero */
+  .hero {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    padding: 36px;
+    backdrop-filter: blur(18px);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  }
+  .hero-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 24px;
+  }
+  .hero-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    margin-top: 28px;
+    padding-top: 22px;
+    border-top: 1px solid var(--border);
+  }
+  .stat {
+    background: rgba(7, 11, 20, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+  }
+  .stat strong { display: block; font-size: 15px; color: var(--text); }
+  .stat span { font-size: 12.5px; color: var(--muted); }
+
+  /* Templates Grid */
+  .templates-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 18px;
+  }
+  .tpl-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+  .tpl-card:hover {
+    border-color: var(--border-strong);
+    transform: translateY(-2px);
+  }
+  .tpl-preview {
+    height: 126px;
+    padding: 14px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    position: relative;
+  }
+  .tpl-mini-win {
+    width: 68%;
+    padding: 10px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .tpl-swatch-row {
+    display: flex;
+    gap: 5px;
+  }
+  .tpl-swatch {
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+  }
+  .tpl-body {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+  }
+  .tpl-meta {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .chip {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--muted);
+  }
+  .tpl-desc { font-size: 13px; color: var(--muted); flex: 1; }
+  .tpl-actions {
+    display: flex;
+    gap: 8px;
+    padding-top: 6px;
+  }
+
+  /* Live Studio */
+  .studio-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .studio-grid { grid-template-columns: 1fr; }
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 22px;
+    backdrop-filter: blur(16px);
+  }
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 560px) {
+    .form-grid { grid-template-columns: 1fr; }
+  }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field.full { grid-column: 1 / -1; }
+  label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  input[type="text"],
+  input[type="number"],
+  select,
+  textarea {
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(7, 11, 20, 0.78);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  .color-pair {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  input[type="color"] {
+    width: 38px;
+    height: 36px;
+    padding: 2px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: rgba(7, 11, 20, 0.78);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .studio-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+  }
+
+  /* Live Mini Desktop Preview */
+  .desktop-preview {
+    position: relative;
+    height: 330px;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 18px;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+  .preview-window {
+    width: 100%;
+    max-width: 420px;
+    margin: 8px auto 0;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+  }
+  .preview-titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 13px;
+    font-size: 12px;
+    font-weight: 600;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .preview-dots { display: flex; gap: 6px; }
+  .preview-dots span {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.28);
+  }
+  .preview-win-body { padding: 14px; }
+  .preview-win-body h4 { font-size: 15px; margin-bottom: 4px; }
+  .preview-win-body p { font-size: 12px; opacity: 0.85; margin-bottom: 12px; }
+  .preview-btn {
+    display: inline-block;
+    padding: 7px 14px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .preview-shelf {
+    height: 44px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .shelf-icons { display: flex; align-items: center; gap: 8px; }
+  .shelf-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .code-box {
+    margin-top: 14px;
+    background: #060a12;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: #cfe0ff;
+    overflow-x: auto;
+    white-space: pre;
+    max-height: 220px;
+  }
+
+  /* Publish Panel */
+  .publish-box {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px;
+  }
+  @media (max-width: 860px) {
+    .publish-box { grid-template-columns: 1fr; }
+  }
+  .status-banner {
+    padding: 12px 14px;
+    border-radius: 12px;
+    font-size: 13.5px;
+    border: 1px solid var(--border);
+    background: rgba(7, 11, 20, 0.65);
+    margin-bottom: 14px;
+  }
+  .status-banner.warn {
+    border-color: rgba(251, 191, 36, 0.4);
+    background: rgba(251, 191, 36, 0.08);
+    color: #fde68a;
+  }
+  .status-banner.ok {
+    border-color: rgba(52, 211, 153, 0.4);
+    background: rgba(52, 211, 153, 0.08);
+    color: #a7f3d0;
+  }
+  .status-banner.err {
+    border-color: rgba(248, 113, 113, 0.45);
+    background: rgba(248, 113, 113, 0.1);
+    color: #fecaca;
+  }
+
+  /* Tables & Docs */
+  .table-wrap {
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  th, td {
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    background: rgba(7, 11, 20, 0.55);
+  }
+  tr:last-child td { border-bottom: none; }
+  code {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    background: rgba(255, 255, 255, 0.07);
+    padding: 2px 6px;
+    border-radius: 6px;
+    color: #c7dcff;
+  }
+  .docs-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 18px;
+  }
+  .steps {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    counter-reset: step;
+  }
+  .steps li {
+    counter-increment: step;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  .steps li::before {
+    content: counter(step);
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: rgba(138, 180, 248, 0.16);
+    border: 1px solid var(--border-strong);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+  }
+  .steps li strong { color: var(--text); }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#overview">
+        <span>MathLabOS</span>
+        <span class="brand-pill">Developers</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#overview">Overview</a>
+        <a href="#templates">Templates (.zip)</a>
+        <a href="#studio">Live Studio</a>
+        <a href="#publish-theme">Publish Theme</a>
+        <a href="#schema">Theme Schema</a>
+        <a href="#tokens">CSS Tokens</a>
+        <a href="#guide">Publish Guide</a>
+        <a class="nav-cta" href="/">Back to MathLabOS</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Overview -->
+    <section id="overview">
+      <div class="hero">
+        <div class="section-kicker">MathLabOS Theme &amp; Wallpaper Pack SDK</div>
+        <h1>Design, preview, and publish custom MathLabOS themes.</h1>
+        <p class="lead">
+          Download ready-to-use <code>.zip</code> starter packs, craft custom color palettes and gradients in the interactive Live Studio, and publish directly to <strong>Themes &amp; Store → Themes &amp; Packs</strong> for everyone to install.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#templates">Browse .zip Templates</a>
+          <a class="btn" href="#studio">Open Live Studio</a>
+          <a class="btn" href="#publish-theme">Upload / Publish Theme</a>
+          <a class="btn" href="/api/developers/all-templates.zip">Download All 5 Templates (.zip)</a>
+        </div>
+        <div class="hero-stats">
+          <div class="stat">
+            <strong>5 Curated .zip Packs</strong>
+            <span>Each includes theme.json, README.md &amp; preview.html</span>
+          </div>
+          <div class="stat">
+            <strong>Zero-Build JSON Format</strong>
+            <span>Safe hex colors, glass blur, corner radius &amp; gradients</span>
+          </div>
+          <div class="stat">
+            <strong>1-Click Store Publishing</strong>
+            <span>Publish straight from /developers or Themes &amp; Store</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Templates (.zip) -->
+    <section id="templates">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">Starter Packs</div>
+          <h2>Theme Templates (.zip)</h2>
+        </div>
+        <a class="btn btn-primary" href="/api/developers/all-templates.zip">Download All (.zip)</a>
+      </div>
+      <div id="templates-grid" class="templates-grid"></div>
+    </section>
+
+    <!-- Live Studio -->
+    <section id="studio">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">Interactive Builder</div>
+          <h2>Live Theme Studio</h2>
+        </div>
+      </div>
+      <div class="studio-grid">
+        <div class="panel">
+          <div class="form-grid">
+            <div class="field">
+              <label for="st-name">Theme Name</label>
+              <input id="st-name" type="text" maxlength="60" value="Midnight Neon" />
+            </div>
+            <div class="field">
+              <label for="st-wp-name">Wallpaper Name</label>
+              <input id="st-wp-name" type="text" maxlength="60" value="Midnight Neon Glow" />
+            </div>
+            <div class="field full">
+              <label for="st-desc">Description</label>
+              <input id="st-desc" type="text" maxlength="240" value="Electric cyan highlights over deep slate glass with crisp translucent surfaces." />
+            </div>
+
+            <div class="field">
+              <label for="st-accent">Accent Color</label>
+              <div class="color-pair">
+                <input id="st-accent-picker" type="color" value="#38bdf8" />
+                <input id="st-accent" type="text" value="#38bdf8" maxlength="7" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="st-bg">Background Color</label>
+              <div class="color-pair">
+                <input id="st-bg-picker" type="color" value="#090d16" />
+                <input id="st-bg" type="text" value="#090d16" maxlength="7" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="st-surface">Surface Color</label>
+              <div class="color-pair">
+                <input id="st-surface-picker" type="color" value="#111827" />
+                <input id="st-surface" type="text" value="#111827" maxlength="7" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="st-text">Text Color</label>
+              <div class="color-pair">
+                <input id="st-text-picker" type="color" value="#f1f5f9" />
+                <input id="st-text" type="text" value="#f1f5f9" maxlength="7" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="st-blur">Glass Blur: <span id="st-blur-val">16</span>px</label>
+              <input id="st-blur" type="range" min="0" max="24" step="1" value="16" />
+            </div>
+            <div class="field">
+              <label for="st-radius">Corner Radius</label>
+              <select id="st-radius">
+                <option value="rounded" selected>rounded (14px)</option>
+                <option value="sharp">sharp (4px)</option>
+                <option value="pill">pill (22px)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="st-icons">Icon Pack</label>
+              <select id="st-icons">
+                <option value="default">default</option>
+                <option value="vibrant" selected>vibrant</option>
+                <option value="monochrome">monochrome</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="st-grad-type">Gradient Builder</label>
+              <select id="st-grad-type">
+                <option value="linear">linear-gradient (135deg)</option>
+                <option value="radial" selected>radial-gradient (circle)</option>
+                <option value="solid">solid hex</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="st-stop1">Wallpaper Stop 1</label>
+              <div class="color-pair">
+                <input id="st-stop1-picker" type="color" value="#0c4a6e" />
+                <input id="st-stop1" type="text" value="#0c4a6e" maxlength="7" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="st-stop2">Wallpaper Stop 2</label>
+              <div class="color-pair">
+                <input id="st-stop2-picker" type="color" value="#090d16" />
+                <input id="st-stop2" type="text" value="#090d16" maxlength="7" />
+              </div>
+            </div>
+            <div class="field full">
+              <label for="st-wp-css">Wallpaper CSS (<code>linear-gradient</code>, <code>radial-gradient</code>, or hex)</label>
+              <input id="st-wp-css" type="text" maxlength="500" value="radial-gradient(circle at 20% 20%, #0c4a6e 0%, #090d16 55%, #05080f 100%)" />
+            </div>
+          </div>
+
+          <div class="studio-actions">
+            <button id="btn-copy-json" class="btn" type="button">Copy theme.json</button>
+            <button id="btn-download-json" class="btn" type="button">Download theme.json</button>
+            <a class="btn btn-primary" href="#publish-theme">Publish This Theme →</a>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>Live Mini MathLabOS Desktop</h3>
+          <div id="desktop-preview" class="desktop-preview">
+            <div id="preview-window" class="preview-window">
+              <div id="preview-titlebar" class="preview-titlebar">
+                <span id="preview-win-title">Themes &amp; Store — Midnight Neon</span>
+                <div class="preview-dots"><span></span><span></span><span id="preview-dot-accent"></span></div>
+              </div>
+              <div class="preview-win-body">
+                <h4 id="preview-heading">Midnight Neon</h4>
+                <p id="preview-desc">Electric cyan highlights over deep slate glass with crisp translucent surfaces.</p>
+                <span id="preview-btn" class="preview-btn">Apply Theme</span>
+              </div>
+            </div>
+            <div id="preview-shelf" class="preview-shelf">
+              <div id="shelf-icons" class="shelf-icons">
+                <span class="shelf-icon">M</span>
+                <span class="shelf-icon">B</span>
+                <span class="shelf-icon">F</span>
+                <span class="shelf-icon">T</span>
+              </div>
+              <span id="preview-clock" style="font-size:11.5px;font-weight:600;">12:45 PM</span>
+            </div>
+          </div>
+          <pre id="json-output" class="code-box"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Upload / Publish Theme -->
+    <section id="publish-theme">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">Community Store</div>
+          <h2>Upload / Publish Theme</h2>
+        </div>
+      </div>
+      <div class="panel publish-box">
+        <div>
+          <h3>1. Import or Edit <code>theme.json</code></h3>
+          <p style="font-size:13.5px;color:var(--muted);margin-bottom:14px;">
+            Import a <code>theme.json</code> file from any downloaded <code>.zip</code> pack to load it into the Live Studio, or use your current Live Studio settings directly.
+          </p>
+          <div class="field" style="margin-bottom:12px;">
+            <label for="import-json-file">Import theme.json file</label>
+            <input id="import-json-file" type="file" accept=".json,application/json" style="font-size:13px;color:var(--muted);" />
+          </div>
+          <div id="import-feedback" class="status-banner" style="display:none;"></div>
+        </div>
+
+        <div>
+          <h3>2. Publish to MathLabOS Store</h3>
+          <div id="auth-status" class="status-banner">Checking sign-in status...</div>
+          <p style="font-size:13.5px;color:var(--muted);margin-bottom:14px;">
+            Publishing submits your current Live Studio configuration to <code>POST /api/themes</code> so any MathLabOS user can install it from <strong>Themes &amp; Store</strong>.
+          </p>
+          <button id="btn-publish-theme" class="btn btn-primary" type="button">Publish Theme to Store</button>
+          <div id="publish-result" class="status-banner" style="display:none;margin-top:12px;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Theme Schema -->
+    <section id="schema">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">Specification</div>
+          <h2>Theme JSON Schema</h2>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Type</th>
+              <th>Constraints / Values</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>name</code></td><td>string</td><td>Required, 1–60 chars</td><td>Display name in Themes &amp; Store.</td></tr>
+            <tr><td><code>description</code></td><td>string</td><td>Optional, max 240 chars</td><td>Short summary shown on the store card.</td></tr>
+            <tr><td><code>accentColor</code></td><td>hex</td><td>Required, 6-digit <code>#rrggbb</code></td><td>Primary highlight, active shelf dot, buttons.</td></tr>
+            <tr><td><code>bgColor</code></td><td>hex</td><td>Required, 6-digit <code>#rrggbb</code></td><td>Base desktop and titlebar background color.</td></tr>
+            <tr><td><code>surfaceColor</code></td><td>hex</td><td>Required, 6-digit <code>#rrggbb</code></td><td>Translucent window, card, and shelf surface.</td></tr>
+            <tr><td><code>textColor</code></td><td>hex</td><td>Required, 6-digit <code>#rrggbb</code></td><td>Primary foreground text color.</td></tr>
+            <tr><td><code>glassBlur</code></td><td>number</td><td>Integer <code>0</code>–<code>24</code> (default <code>12</code>)</td><td>Backdrop blur intensity in pixels.</td></tr>
+            <tr><td><code>cornerRadius</code></td><td>enum</td><td><code>"sharp"</code> | <code>"rounded"</code> | <code>"pill"</code></td><td>Window &amp; control border radius preset.</td></tr>
+            <tr><td><code>iconPack</code></td><td>enum</td><td><code>"default"</code> | <code>"monochrome"</code> | <code>"vibrant"</code></td><td>Shelf &amp; launcher icon styling preset.</td></tr>
+            <tr><td><code>wallpaperName</code></td><td>string</td><td>Optional, max 60 chars</td><td>Friendly name for the bundled wallpaper.</td></tr>
+            <tr><td><code>wallpaperCss</code></td><td>string</td><td>Optional, max 500 chars</td><td>Safe CSS gradient or hex color (see rules below).</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- CSS Tokens -->
+    <section id="tokens">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">Design System</div>
+          <h2>CSS Variables &amp; Design Tokens</h2>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>CSS Token</th>
+              <th>Source / Default</th>
+              <th>Usage in MathLabOS</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>--os-accent</code></td><td><code>accentColor</code> (<code>#8ab4f8</code>)</td><td>Primary buttons, focus rings, active indicators.</td></tr>
+            <tr><td><code>--os-bg</code></td><td><code>bgColor</code> (<code>#0b111e</code>)</td><td>Root desktop backdrop and window chrome base.</td></tr>
+            <tr><td><code>--os-surface</code></td><td><code>surfaceColor</code> (<code>#161f33</code>)</td><td>Glass windows, menus, and app cards.</td></tr>
+            <tr><td><code>--os-text</code></td><td><code>textColor</code> (<code>#e8eaed</code>)</td><td>Primary UI typography across windows and shelf.</td></tr>
+            <tr><td><code>--os-glass-blur</code></td><td><code>glassBlur</code> (<code>12px</code>)</td><td><code>backdrop-filter: blur(var(--os-glass-blur))</code>.</td></tr>
+            <tr><td><code>--os-window-radius</code></td><td><code>cornerRadius</code> (<code>14px</code>)</td><td>Window frames (<code>4px</code> sharp, <code>14px</code> rounded, <code>22px</code> pill).</td></tr>
+            <tr><td><code>--os-wallpaper-dim</code></td><td><code>0.28</code></td><td>Subtle contrast overlay above desktop wallpaper.</td></tr>
+            <tr><td><code>--os-font-family</code></td><td><code>"Google Sans", system-ui</code></td><td>OS-wide UI font stack.</td></tr>
+            <tr><td><code>--os-shelf-h</code></td><td><code>56px</code></td><td>Bottom ChromeOS-style shelf height.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Safety & Publishing Guide -->
+    <section id="guide">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">Documentation</div>
+          <h2>Wallpaper Safety &amp; Publishing Guide</h2>
+        </div>
+      </div>
+      <div class="docs-grid">
+        <div class="panel">
+          <h3>Wallpaper CSS Safety Rules</h3>
+          <p style="font-size:13.5px;color:var(--muted);margin-bottom:12px;">
+            To keep every MathLabOS user safe from external tracking or CSS injection, <code>wallpaperCss</code> is strictly validated on the server:
+          </p>
+          <ul style="padding-left:18px;font-size:13.5px;color:var(--muted);display:flex;flex-direction:column;gap:7px;">
+            <li>Allowed: <code>linear-gradient(...)</code>, <code>radial-gradient(...)</code>, or a hex color (<code>#rrggbb</code>).</li>
+            <li>Forbidden: <code>url(...)</code>, <code>expression(...)</code>, <code>javascript:</code>, <code>var(...)</code>, <code>;</code>, <code>{</code>, <code>}</code>, <code>&lt;</code>, <code>&gt;</code>, <code>\</code>, and <code>/*</code>.</li>
+            <li>Maximum length: <code>500</code> characters.</li>
+          </ul>
+        </div>
+
+        <div class="panel">
+          <h3>Publish in Themes &amp; Store → Themes &amp; Packs</h3>
+          <ol class="steps">
+            <li><div><strong>Sign in</strong> to your MathLabOS account at <a href="/">/</a>.</div></li>
+            <li><div><strong>Download a template</strong> above or design your pack in the <strong>Live Studio</strong>.</div></li>
+            <li><div>Publish directly from the <strong>Upload / Publish Theme</strong> section on this page, or open <strong>Themes &amp; Store → Themes &amp; Packs → Publish Theme</strong> inside MathLabOS.</div></li>
+            <li><div>Once published, your theme appears in the community catalog for everyone to preview and install.</div></li>
+          </ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const TEMPLATES = [
+      {
+        slug: "starter-theme-pack",
+        manifest: {
+          name: "Starter Theme Pack",
+          description: "Clean blank starter template for building custom MathLabOS themes and wallpaper packs.",
+          accentColor: "#8ab4f8",
+          bgColor: "#0b111e",
+          surfaceColor: "#161f33",
+          textColor: "#e8eaed",
+          glassBlur: 12,
+          cornerRadius: "rounded",
+          iconPack: "default",
+          wallpaperName: "Starter Slate",
+          wallpaperCss: "linear-gradient(135deg, #0b111e 0%, #162238 50%, #0d1526 100%)",
+        },
+      },
+      {
+        slug: "midnight-neon-theme",
+        manifest: {
+          name: "Midnight Neon",
+          description: "Electric cyan highlights over deep slate glass with crisp translucent surfaces.",
+          accentColor: "#38bdf8",
+          bgColor: "#090d16",
+          surfaceColor: "#111827",
+          textColor: "#f1f5f9",
+          glassBlur: 16,
+          cornerRadius: "rounded",
+          iconPack: "vibrant",
+          wallpaperName: "Midnight Neon Glow",
+          wallpaperCss: "radial-gradient(circle at 20% 20%, #0c4a6e 0%, #090d16 55%, #05080f 100%)",
+        },
+      },
+      {
+        slug: "sunset-vapor-theme",
+        manifest: {
+          name: "Sunset Vapor",
+          description: "Warm twilight magenta-to-amber gradient paired with pill-shaped glass windows.",
+          accentColor: "#f472b6",
+          bgColor: "#1a1025",
+          surfaceColor: "#27173a",
+          textColor: "#fdf2f8",
+          glassBlur: 14,
+          cornerRadius: "pill",
+          iconPack: "vibrant",
+          wallpaperName: "Twilight Horizon",
+          wallpaperCss: "linear-gradient(135deg, #3b0764 0%, #9d174d 52%, #ea580c 100%)",
+        },
+      },
+      {
+        slug: "monochrome-minimal-theme",
+        manifest: {
+          name: "Monochrome Minimal",
+          description: "Distraction-free high-contrast grayscale workspace with sharp corners and monochrome icons.",
+          accentColor: "#e5e7eb",
+          bgColor: "#0a0a0a",
+          surfaceColor: "#171717",
+          textColor: "#f5f5f5",
+          glassBlur: 8,
+          cornerRadius: "sharp",
+          iconPack: "monochrome",
+          wallpaperName: "Carbon Matte",
+          wallpaperCss: "linear-gradient(160deg, #171717 0%, #0a0a0a 65%, #000000 100%)",
+        },
+      },
+      {
+        slug: "emerald-terminal-theme",
+        manifest: {
+          name: "Emerald Terminal",
+          description: "Phosphor emerald accents on obsidian green with sharp hacker-console geometry.",
+          accentColor: "#34d399",
+          bgColor: "#04110b",
+          surfaceColor: "#082016",
+          textColor: "#ecfdf5",
+          glassBlur: 10,
+          cornerRadius: "sharp",
+          iconPack: "default",
+          wallpaperName: "Matrix Canopy",
+          wallpaperCss: "radial-gradient(circle at 80% 15%, #065f46 0%, #04110b 55%, #020805 100%)",
+        },
+      },
+    ];
+
+    const $ = (id) => document.getElementById(id);
+    const radiusMap = { sharp: "4px", rounded: "14px", pill: "22px" };
+
+    function renderTemplates() {
+      const grid = $("templates-grid");
+      grid.innerHTML = "";
+      for (const tpl of TEMPLATES) {
+        const m = tpl.manifest;
+        const r = radiusMap[m.cornerRadius] || "14px";
+        const card = document.createElement("article");
+        card.className = "tpl-card";
+        card.innerHTML = `
+          <div class="tpl-preview" style="background:${m.wallpaperCss}">
+            <div class="tpl-mini-win" style="background:${m.surfaceColor}d9;color:${m.textColor};border-radius:${r};backdrop-filter:blur(${m.glassBlur}px);">
+              <span style="color:${m.accentColor}">●</span> ${m.name}
+            </div>
+            <div class="tpl-swatch-row">
+              <span class="tpl-swatch" style="background:${m.accentColor}" title="Accent"></span>
+              <span class="tpl-swatch" style="background:${m.surfaceColor}" title="Surface"></span>
+            </div>
+          </div>
+          <div class="tpl-body">
+            <h3>${m.name}</h3>
+            <div class="tpl-meta">
+              <span class="chip">${m.cornerRadius}</span>
+              <span class="chip">${m.iconPack} icons</span>
+              <span class="chip">${m.glassBlur}px blur</span>
+            </div>
+            <p class="tpl-desc">${m.description}</p>
+            <div class="tpl-actions">
+              <a class="btn btn-primary btn-sm" href="/api/developers/templates/${tpl.slug}.zip">Download .zip</a>
+              <button class="btn btn-sm" type="button" data-load="${tpl.slug}">Load in Studio</button>
+            </div>
+          </div>
+        `;
+        card.querySelector("[data-load]").addEventListener("click", () => {
+          loadManifestIntoStudio(m);
+          document.getElementById("studio").scrollIntoView({ behavior: "smooth" });
+        });
+        grid.appendChild(card);
+      }
+    }
+
+    function bindColorPair(pickerId, textId) {
+      const picker = $(pickerId);
+      const text = $(textId);
+      picker.addEventListener("input", () => {
+        text.value = picker.value;
+        if (pickerId.startsWith("st-stop")) rebuildGradient();
+        else updatePreview();
+      });
+      text.addEventListener("input", () => {
+        if (/^#[0-9a-f]{6}$/i.test(text.value.trim())) {
+          picker.value = text.value.trim();
+          if (textId.startsWith("st-stop")) rebuildGradient();
+          else updatePreview();
+        }
+      });
+    }
+
+    function rebuildGradient() {
+      const type = $("st-grad-type").value;
+      const c1 = $("st-stop1").value.trim() || "#0c4a6e";
+      const c2 = $("st-stop2").value.trim() || "#090d16";
+      if (type === "solid") {
+        $("st-wp-css").value = c2;
+      } else if (type === "radial") {
+        $("st-wp-css").value = `radial-gradient(circle at 20% 20%, ${c1} 0%, ${c2} 75%)`;
+      } else {
+        $("st-wp-css").value = `linear-gradient(135deg, ${c1} 0%, ${c2} 100%)`;
+      }
+      updatePreview();
+    }
+
+    function currentManifest() {
+      return {
+        name: $("st-name").value.trim() || "Untitled Theme",
+        description: $("st-desc").value.trim(),
+        accentColor: $("st-accent").value.trim(),
+        bgColor: $("st-bg").value.trim(),
+        surfaceColor: $("st-surface").value.trim(),
+        textColor: $("st-text").value.trim(),
+        glassBlur: Number($("st-blur").value),
+        cornerRadius: $("st-radius").value,
+        iconPack: $("st-icons").value,
+        wallpaperName: $("st-wp-name").value.trim(),
+        wallpaperCss: $("st-wp-css").value.trim(),
+      };
+    }
+
+    function loadManifestIntoStudio(m) {
+      if (m.name) $("st-name").value = m.name;
+      if (typeof m.description === "string") $("st-desc").value = m.description;
+      if (typeof m.wallpaperName === "string") $("st-wp-name").value = m.wallpaperName;
+      if (m.accentColor) { $("st-accent").value = m.accentColor; $("st-accent-picker").value = m.accentColor; }
+      if (m.bgColor) { $("st-bg").value = m.bgColor; $("st-bg-picker").value = m.bgColor; }
+      if (m.surfaceColor) { $("st-surface").value = m.surfaceColor; $("st-surface-picker").value = m.surfaceColor; }
+      if (m.textColor) { $("st-text").value = m.textColor; $("st-text-picker").value = m.textColor; }
+      if (Number.isFinite(Number(m.glassBlur))) $("st-blur").value = String(m.glassBlur);
+      if (["sharp", "rounded", "pill"].includes(m.cornerRadius)) $("st-radius").value = m.cornerRadius;
+      if (["default", "monochrome", "vibrant"].includes(m.iconPack)) $("st-icons").value = m.iconPack;
+      if (typeof m.wallpaperCss === "string") $("st-wp-css").value = m.wallpaperCss;
+      updatePreview();
+    }
+
+    function updatePreview() {
+      const m = currentManifest();
+      $("st-blur-val").textContent = String(m.glassBlur);
+      const r = radiusMap[m.cornerRadius] || "14px";
+      const desktop = $("desktop-preview");
+      desktop.style.background = m.wallpaperCss || m.bgColor;
+      desktop.style.color = m.textColor;
+
+      const win = $("preview-window");
+      win.style.background = `${m.surfaceColor}d9`;
+      win.style.borderRadius = r;
+      win.style.backdropFilter = `blur(${m.glassBlur}px)`;
+
+      const tb = $("preview-titlebar");
+      tb.style.background = `${m.bgColor}cc`;
+      $("preview-win-title").textContent = `Themes & Store — ${m.name}`;
+      $("preview-dot-accent").style.background = m.accentColor;
+      $("preview-heading").textContent = m.name;
+      $("preview-desc").textContent = m.description || "Custom MathLabOS theme pack.";
+
+      const btn = $("preview-btn");
+      btn.style.background = m.accentColor;
+      btn.style.color = m.bgColor;
+      btn.style.borderRadius = r;
+
+      const shelf = $("preview-shelf");
+      shelf.style.background = `${m.surfaceColor}cc`;
+      shelf.style.backdropFilter = `blur(${m.glassBlur}px)`;
+
+      const iconColors = m.iconPack === "monochrome"
+        ? [m.textColor, m.textColor, m.textColor, m.textColor]
+        : m.iconPack === "vibrant"
+          ? [m.accentColor, "#f472b6", "#34d399", "#fbbf24"]
+          : [m.accentColor, "#60a5fa", "#a78bfa", "#34d399"];
+      const icons = $("shelf-icons").querySelectorAll(".shelf-icon");
+      icons.forEach((el, idx) => {
+        el.style.background = iconColors[idx % iconColors.length];
+        el.style.color = m.bgColor;
+        el.style.borderRadius = m.cornerRadius === "sharp" ? "4px" : m.cornerRadius === "pill" ? "999px" : "8px";
+      });
+
+      $("json-output").textContent = JSON.stringify(m, null, 2);
+    }
+
+    $("btn-copy-json").addEventListener("click", async () => {
+      const text = JSON.stringify(currentManifest(), null, 2);
+      try {
+        await navigator.clipboard.writeText(text);
+        $("btn-copy-json").textContent = "Copied!";
+        setTimeout(() => { $("btn-copy-json").textContent = "Copy theme.json"; }, 1500);
+      } catch {
+        $("btn-copy-json").textContent = "Copy failed";
+      }
+    });
+
+    $("btn-download-json").addEventListener("click", () => {
+      const m = currentManifest();
+      const blob = new Blob([JSON.stringify(m, null, 2) + "\n"], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${m.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "theme"}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    $("import-json-file").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      const fb = $("import-feedback");
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        loadManifestIntoStudio(parsed);
+        fb.style.display = "block";
+        fb.className = "status-banner ok";
+        fb.textContent = `Loaded "${parsed.name || file.name}" into Live Studio. Ready to publish!`;
+      } catch {
+        fb.style.display = "block";
+        fb.className = "status-banner err";
+        fb.textContent = "Invalid JSON file. Please select a valid theme.json.";
+      }
+    });
+
+    async function checkAuthStatus() {
+      const box = $("auth-status");
+      try {
+        const res = await fetch("/api/me", { credentials: "include" });
+        if (res.ok) {
+          const data = await res.json();
+          const who = data?.user?.username || data?.user?.email || "your account";
+          box.className = "status-banner ok";
+          box.textContent = `Signed in as ${who}. You can publish themes directly below.`;
+          return true;
+        }
+      } catch {}
+      box.className = "status-banner warn";
+      box.innerHTML = 'Sign in at <a href="/">/</a> first to publish themes.';
+      return false;
+    }
+
+    $("btn-publish-theme").addEventListener("click", async () => {
+      const out = $("publish-result");
+      const btn = $("btn-publish-theme");
+      btn.disabled = true;
+      out.style.display = "block";
+      out.className = "status-banner";
+      out.textContent = "Publishing theme...";
+      try {
+        const res = await fetch("/api/themes", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(currentManifest()),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          out.className = "status-banner warn";
+          out.innerHTML = 'Sign in at <a href="/">/</a> first to publish themes.';
+          return;
+        }
+        if (!res.ok) {
+          out.className = "status-banner err";
+          out.textContent = data.error || "Failed to publish theme.";
+          return;
+        }
+        out.className = "status-banner ok";
+        out.innerHTML = `Published <strong>${data.theme?.name || "theme"}</strong> to MathLabOS Themes &amp; Store! <a href="/">Open MathLabOS</a>`;
+      } catch {
+        out.className = "status-banner err";
+        out.textContent = "Network error while publishing theme.";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    bindColorPair("st-accent-picker", "st-accent");
+    bindColorPair("st-bg-picker", "st-bg");
+    bindColorPair("st-surface-picker", "st-surface");
+    bindColorPair("st-text-picker", "st-text");
+    bindColorPair("st-stop1-picker", "st-stop1");
+    bindColorPair("st-stop2-picker", "st-stop2");
+
+    ["st-name", "st-wp-name", "st-desc", "st-blur", "st-radius", "st-icons", "st-wp-css"].forEach((id) => {
+      $(id).addEventListener("input", updatePreview);
+    });
+    $("st-grad-type").addEventListener("change", rebuildGradient);
+
+    renderTemplates();
+    updatePreview();
+    checkAuthStatus();
+  </script>
+</body>
+</html>

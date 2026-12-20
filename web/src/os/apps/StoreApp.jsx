@@ -677,7 +677,7 @@ function LeaderboardsView({ installedCount }) {
 
 const SHELL_KEY = "mathlabos-shell-v1";
 
-function ThemesView() {
+function ThemesView({ onOpenGames }) {
 	const [themes, setThemes] = useState([]);
 	const [loading, setLoading] = useState(true);
 	const [err, setErr] = useState("");
@@ -854,6 +854,30 @@ function ThemesView() {
 
 			{err && <p className="st-error" style={{ marginBottom: 12 }}>{err}</p>}
 			{status && <p className="st-muted" role="status" style={{ marginBottom: 12 }}>{status}</p>}
+
+			{onOpenGames && (
+				<div
+					style={{
+						display: "flex",
+						alignItems: "center",
+						justifyContent: "space-between",
+						gap: 12,
+						flexWrap: "wrap",
+						padding: "10px 14px",
+						borderRadius: 10,
+						border: "1px solid var(--os-border, rgba(128,128,128,0.2))",
+						background: "var(--os-surface, rgba(255,255,255,0.03))",
+						marginBottom: 14,
+					}}
+				>
+					<span className="st-muted" style={{ fontSize: 13 }}>
+						Looking for games? Launch the MathLab Games hub in the browser.
+					</span>
+					<button type="button" className="st-btn" onClick={onOpenGames}>
+						Open Games
+					</button>
+				</div>
+			)}
 
 			{showPublish && (
 				<form
@@ -1107,15 +1131,57 @@ function ThemesView() {
 }
 
 export default function StoreApp() {
-	return <DisabledStoreAppLegacy betaUnlocked />;
+	const { openApp } = useWindows();
+	return (
+		<div className="st-root" style={{ alignItems: "center", justifyContent: "center", padding: 28 }}>
+			<div
+				style={{
+					maxWidth: 440,
+					width: "100%",
+					padding: 24,
+					borderRadius: 14,
+					border: "1px solid var(--os-border)",
+					background: "var(--os-surface2)",
+					display: "flex",
+					flexDirection: "column",
+					gap: 12,
+					textAlign: "center",
+				}}
+			>
+				<div style={{ display: "inline-flex", justifyContent: "center", color: "var(--os-accent)" }}>
+					<Icon name="store" size={32} />
+				</div>
+				<h2 style={{ margin: 0, fontSize: 18 }}>App Store is Disabled</h2>
+				<p className="st-muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
+					Third-party app installs are currently disabled. You can still browse and equip Community Themes &amp; Packs in the <strong>Themes</strong> app, or play games at <code>mathlab://games</code>.
+				</p>
+				<div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 6 }}>
+					<button
+						type="button"
+						className="st-btn st-btn--primary"
+						onClick={() => openApp("themes")}
+					>
+						Open Themes
+					</button>
+					<button
+						type="button"
+						className="st-btn"
+						onClick={() => openApp("browser", { url: "mathlab://games" })}
+					>
+						Open mathlab://games
+					</button>
+				</div>
+			</div>
+		</div>
+	);
 }
 
 function DisabledStoreAppLegacy({ betaUnlocked = false }) {
 	const { openApp } = useWindows();
 	const [apps, setApps] = useState(null);
 	const [error, setError] = useState("");
-	const [view, setView] = useState({ name: "home" }); // home | category | search | installed | leaderboards | detail
-	const [previousView, setPreviousView] = useState({ name: "home" });
+	const [view, setView] = useState({ name: "themes" }); // themes | home | category | search | installed | leaderboards | detail
+	const [previousView, setPreviousView] = useState({ name: "themes" });
 	const [query, setQuery] = useState("");
 	const [installed, setInstalledState] = useState(() => getInstalled());
 	const [updateBusy, setUpdateBusy] = useState(false);
@@ -1314,7 +1380,7 @@ function DisabledStoreAppLegacy({ betaUnlocked = false }) {
 				)}
 
 				{view.name === "themes" && betaUnlocked && (
-					<ThemesView />
+					<ThemesView onOpenGames={() => openApp("browser", { url: "mathlab://games" })} />
 				)}
 
 				{view.name === "detail" && (

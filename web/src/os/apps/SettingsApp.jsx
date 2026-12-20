@@ -107,7 +107,7 @@ export const GROUPS = [
 	{ id: "privacy",           label: "Security and Privacy", keywords: "privacy security clear data local storage delete sign out every device sessions close warning panic key boss shortcut tab cloak disguise title favicon" },
 	{ id: "apps",              label: "Apps",                 keywords: "apps launcher visibility show hide applications store adblock ad block ads" },
 	{ id: "accessibility",     label: "Accessibility",        keywords: "motion contrast font text scale a11y accessibility reduce larger cursor sticky shelf screen reader" },
-	{ id: "advanced",          label: "Advanced",             keywords: "advanced developer debug developer-mode sideload reset" },
+	{ id: "advanced",          label: "Advanced",             keywords: "advanced reset layout icons theme developer portal" },
 	{ id: "about",             label: "About MathLabOS",      keywords: "about version credits changelog mathlabos libraries" },
 ];
 
@@ -449,6 +449,7 @@ function DeviceSection() {
 
 // ── Personalization ───────────────────────────────────────────────
 function PersonalizationSection() {
+	const { openApp } = useWindows();
 	const [wallpaperType, setWallpaperType] = useState(() => readShell().wallpaperType ?? "gradient");
 	const [wallpaperIndex, setWallpaperIndex] = useState(() => readShell().wallpaperIndex ?? 0);
 	const [dynamicPreset, setDynamicPreset] = useState(() => readShell().dynamicWallpaper ?? "waves");
@@ -710,6 +711,15 @@ function PersonalizationSection() {
 			</SettingsCard>
 
 			<SettingsCard title="Theme">
+				<SettingsRow
+					label="Community Themes &amp; Packs"
+					description="Browse, install, and publish OS color themes, wallpapers, and icon packs"
+					control={
+						<button type="button" className="os-sbtn os-sbtn--primary" onClick={() => openApp("themes")}>
+							Browse Themes
+						</button>
+					}
+				/>
 				<SettingsRow
 					label="Colour scheme"
 					description="Switch between light, dark, and system default"

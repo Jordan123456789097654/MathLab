@@ -11,7 +11,7 @@ const HOW_IT_WORKS = [
 	"MathLabOS runs in your browser. Each app is a small program that opens in its own window on the desktop.",
 	"Your account, settings, chats and files are kept on the MathLab server, so they follow you to other devices when you sign in.",
 	"The web browser app opens websites through a built-in proxy, so pages load through MathLab's servers rather than directly from the site.",
-	"Apps from the store and apps you write in the App Builder run in a sandbox. They can't read your other data unless you allow it.",
+	"Install Community Themes & Wallpaper Packs from the Themes app, or build your own using templates and CSS token docs at /developer.",
 ];
 
 const DATA_NOTES = [

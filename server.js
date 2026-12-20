@@ -54,9 +54,226 @@ import { createAdminTerminal, addLog as addTerminalLog } from "./adminTerminal.j
 import { createAdminTools } from "./adminTools.js";
 import { createWebhooks, discordTimestamp } from "./lib/webhooks.js";
 import { createShop } from "./lib/shop.js";
+import { createZip } from "./lib/zip.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "public");
+
+const DEVELOPER_THEME_TEMPLATES = [
+	{
+		slug: "starter-theme-pack",
+		manifest: {
+			name: "Starter Theme Pack",
+			description: "Clean blank starter template for building custom MathLabOS themes and wallpaper packs.",
+			accentColor: "#8ab4f8",
+			bgColor: "#0b111e",
+			surfaceColor: "#161f33",
+			textColor: "#e8eaed",
+			glassBlur: 12,
+			cornerRadius: "rounded",
+			iconPack: "default",
+			wallpaperName: "Starter Slate",
+			wallpaperCss: "linear-gradient(135deg, #0b111e 0%, #162238 50%, #0d1526 100%)",
+		},
+	},
+	{
+		slug: "midnight-neon-theme",
+		manifest: {
+			name: "Midnight Neon",
+			description: "Electric cyan highlights over deep slate glass with crisp translucent surfaces.",
+			accentColor: "#38bdf8",
+			bgColor: "#090d16",
+			surfaceColor: "#111827",
+			textColor: "#f1f5f9",
+			glassBlur: 16,
+			cornerRadius: "rounded",
+			iconPack: "vibrant",
+			wallpaperName: "Midnight Neon Glow",
+			wallpaperCss: "radial-gradient(circle at 20% 20%, #0c4a6e 0%, #090d16 55%, #05080f 100%)",
+		},
+	},
+	{
+		slug: "sunset-vapor-theme",
+		manifest: {
+			name: "Sunset Vapor",
+			description: "Warm twilight magenta-to-amber gradient paired with pill-shaped glass windows.",
+			accentColor: "#f472b6",
+			bgColor: "#1a1025",
+			surfaceColor: "#27173a",
+			textColor: "#fdf2f8",
+			glassBlur: 14,
+			cornerRadius: "pill",
+			iconPack: "vibrant",
+			wallpaperName: "Twilight Horizon",
+			wallpaperCss: "linear-gradient(135deg, #3b0764 0%, #9d174d 52%, #ea580c 100%)",
+		},
+	},
+	{
+		slug: "monochrome-minimal-theme",
+		manifest: {
+			name: "Monochrome Minimal",
+			description: "Distraction-free high-contrast grayscale workspace with sharp corners and monochrome icons.",
+			accentColor: "#e5e7eb",
+			bgColor: "#0a0a0a",
+			surfaceColor: "#171717",
+			textColor: "#f5f5f5",
+			glassBlur: 8,
+			cornerRadius: "sharp",
+			iconPack: "monochrome",
+			wallpaperName: "Carbon Matte",
+			wallpaperCss: "linear-gradient(160deg, #171717 0%, #0a0a0a 65%, #000000 100%)",
+		},
+	},
+	{
+		slug: "emerald-terminal-theme",
+		manifest: {
+			name: "Emerald Terminal",
+			description: "Phosphor emerald accents on obsidian green with sharp hacker-console geometry.",
+			accentColor: "#34d399",
+			bgColor: "#04110b",
+			surfaceColor: "#082016",
+			textColor: "#ecfdf5",
+			glassBlur: 10,
+			cornerRadius: "sharp",
+			iconPack: "default",
+			wallpaperName: "Matrix Canopy",
+			wallpaperCss: "radial-gradient(circle at 80% 15%, #065f46 0%, #04110b 55%, #020805 100%)",
+		},
+	},
+];
+
+function buildThemeTemplateFiles(tpl) {
+	const m = tpl.manifest;
+	const radiusPx = m.cornerRadius === "sharp" ? "4px" : m.cornerRadius === "pill" ? "22px" : "14px";
+	const themeJson = JSON.stringify(m, null, 2) + "\n";
+	const readme = `# ${m.name} — MathLabOS Theme & Wallpaper Pack
+
+${m.description}
+
+## Included Files
+- \`theme.json\` — Ready-to-use MathLabOS theme manifest matching \`POST /api/themes\`.
+- \`preview.html\` — Open locally in any browser to preview your colors, glass blur, corner radius, and wallpaper gradient.
+- \`README.md\` — Customization and publishing instructions.
+
+## Customizing Your Theme
+Edit \`theme.json\` using any text editor or the interactive Live Studio at \`/developers\`:
+- \`accentColor\`, \`bgColor\`, \`surfaceColor\`, \`textColor\`: 6-digit hex colors (e.g. \`#38bdf8\`).
+- \`glassBlur\`: integer from \`0\` to \`24\` (px).
+- \`cornerRadius\`: \`"sharp"\`, \`"rounded"\`, or \`"pill"\`.
+- \`iconPack\`: \`"default"\`, \`"monochrome"\`, or \`"vibrant"\`.
+- \`wallpaperCss\`: safe \`linear-gradient(...)\`, \`radial-gradient(...)\`, or hex color (no \`url(...)\` or semicolons).
+
+## Publishing to MathLabOS
+1. Open MathLabOS and sign in.
+2. Launch **Themes & Store** from the shelf or app launcher.
+3. Open the **Publish Theme** tab (under **Themes & Packs**).
+4. Paste or enter the values from \`theme.json\` and click **Publish Theme**!
+`;
+	const previewHtml = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${m.name} — MathLabOS Theme Preview</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: ${m.wallpaperCss};
+    color: ${m.textColor};
+    font-family: "Google Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  .window {
+    width: 100%;
+    max-width: 520px;
+    background: ${m.surfaceColor}d9;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: ${radiusPx};
+    backdrop-filter: blur(${m.glassBlur}px);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+  }
+  .titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background: ${m.bgColor}cc;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .dots { display: flex; gap: 7px; }
+  .dot { width: 10px; height: 10px; border-radius: 999px; background: rgba(255,255,255,0.25); }
+  .dot.accent { background: ${m.accentColor}; }
+  .content { padding: 22px; }
+  .tag {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: ${m.bgColor};
+    background: ${m.accentColor};
+    margin-bottom: 12px;
+  }
+  h1 { font-size: 22px; margin-bottom: 8px; }
+  p { font-size: 14px; opacity: 0.85; line-height: 1.55; margin-bottom: 18px; }
+  .meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    font-size: 12px;
+    background: ${m.bgColor}99;
+    padding: 12px;
+    border-radius: ${radiusPx};
+    margin-bottom: 16px;
+  }
+  .btn {
+    display: inline-block;
+    padding: 10px 18px;
+    border-radius: ${radiusPx};
+    background: ${m.accentColor};
+    color: ${m.bgColor};
+    font-weight: 700;
+    font-size: 13px;
+    text-decoration: none;
+  }
+</style>
+</head>
+<body>
+  <div class="window">
+    <div class="titlebar">
+      <span>MathLabOS — ${m.name}</span>
+      <div class="dots"><span class="dot"></span><span class="dot"></span><span class="dot accent"></span></div>
+    </div>
+    <div class="content">
+      <span class="tag">${m.iconPack} icons · ${m.cornerRadius}</span>
+      <h1>${m.name}</h1>
+      <p>${m.description}</p>
+      <div class="meta">
+        <div><strong>Wallpaper:</strong> ${m.wallpaperName}</div>
+        <div><strong>Glass Blur:</strong> ${m.glassBlur}px</div>
+        <div><strong>Accent:</strong> ${m.accentColor}</div>
+        <div><strong>Surface:</strong> ${m.surfaceColor}</div>
+      </div>
+      <span class="btn">Sample Primary Action</span>
+    </div>
+  </div>
+</body>
+</html>
+`;
+	return [
+		{ name: "theme.json", content: themeJson },
+		{ name: "README.md", content: readme },
+		{ name: "preview.html", content: previewHtml },
+	];
+}
 const PORT = Number(process.env.PORT) || 8091;
 const HOST = process.env.HOST || "127.0.0.1";
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
@@ -1809,10 +2026,11 @@ async function handleApi(req, res, pathname) {
 
 	pruneExpired();
 	const OPEN_ROUTES = ["/api/config", "/api/auth/login", "/api/auth/signup", "/api/auth/recover", "/api/contact", "/api/favicon", "/api/beta/unlock", "/api/beta/lock"];
+	const isOpenRoute = OPEN_ROUTES.includes(pathname) || pathname.startsWith("/api/developers/");
 	const MUST_CHANGE_ROUTES = ["/api/me", "/api/auth/password", "/api/auth/username", "/api/auth/logout", "/api/auth/migrate", "/api/auth/recovery-codes/regenerate", "/api/auth/recovery-codes", "/api/auth/profile"];
 	const PENDING_ROUTES = [/^\/api\/contact(\/.*)?$/, /^\/api\/me$/, /^\/api\/auth\/logout$/, /^\/api\/auth\/password$/, /^\/api\/sessions(\/.*)?$/, /^\/api\/account$/];
-	const gate = OPEN_ROUTES.includes(pathname) ? null : sessionFor(req);
-	if (!OPEN_ROUTES.includes(pathname)) {
+	const gate = isOpenRoute ? null : sessionFor(req);
+	if (!isOpenRoute) {
 		if (!gate) return sendJson(res, 401, { error: "Sign in to use MathLab." });
 		// After an admin reset or a temporary password, the only thing allowed is choosing a new password.
 		if (db.users[gate.email]?.mustChangePassword && !MUST_CHANGE_ROUTES.includes(pathname)) {
@@ -3288,6 +3506,40 @@ function getServerBuildId() {
 		return sendJson(res, 200, { ok: true });
 	}
 
+	// ----- Developer Theme Template ZIP Downloads (public) -----
+	if (req.method === "GET" && pathname === "/api/developers/all-templates.zip") {
+		const entries = DEVELOPER_THEME_TEMPLATES.flatMap((tpl) =>
+			buildThemeTemplateFiles(tpl).map((f) => ({
+				name: `${tpl.slug}/${f.name}`,
+				content: f.content,
+			}))
+		);
+		const zipBuf = createZip(entries);
+		res.writeHead(200, {
+			"Content-Type": "application/zip",
+			"Content-Disposition": 'attachment; filename="mathlabos-theme-templates.zip"',
+			"Content-Length": zipBuf.length,
+			"Cache-Control": "no-store",
+		});
+		res.end(zipBuf);
+		return;
+	}
+
+	const devTemplateMatch = pathname.match(/^\/api\/developers\/templates\/([a-z0-9-]+)\.zip$/);
+	if (req.method === "GET" && devTemplateMatch) {
+		const tpl = DEVELOPER_THEME_TEMPLATES.find((t) => t.slug === devTemplateMatch[1]);
+		if (!tpl) return sendJson(res, 404, { error: "Template not found." });
+		const zipBuf = createZip(buildThemeTemplateFiles(tpl));
+		res.writeHead(200, {
+			"Content-Type": "application/zip",
+			"Content-Disposition": `attachment; filename="${tpl.slug}.zip"`,
+			"Content-Length": zipBuf.length,
+			"Cache-Control": "no-store",
+		});
+		res.end(zipBuf);
+		return;
+	}
+
 	// ----- Per-Game Cloud Save Sync -----
 	const gameSaveMatch = pathname.match(/^\/api\/games\/([a-zA-Z0-9_-]{1,80})\/save$/);
 	if (gameSaveMatch) {
@@ -4579,7 +4831,17 @@ const server = http.createServer((req, res) => {
 		return;
 	}
 	// /os is the MathLabOS desktop. It is served by the same app page, which opens the desktop itself.
-	serveStatic(req, res, pathname === "/os" ? "/" : pathname);
+	if (pathname === "/addons" || pathname === "/addons.html" || pathname === "/api" || pathname === "/api.html") {
+		res.writeHead(302, { Location: "/developers", "Cache-Control": "no-store" });
+		res.end();
+		return;
+	}
+	const staticPath = pathname === "/os"
+		? "/"
+		: (pathname === "/developer" || pathname === "/developer/" || pathname === "/developers/")
+			? "/developers"
+			: pathname;
+	serveStatic(req, res, staticPath);
 });
 
 function rejectUpgrade(socket, code, reason) {
