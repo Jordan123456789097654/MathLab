@@ -43,15 +43,15 @@ function makeSseResponse(lines) {
 	};
 }
 
-test("GROQ_MODELS includes expected flagship, fast, vision, and reasoning models", () => {
+test("GROQ_MODELS includes expected production and vision models", () => {
 	const ids = GROQ_MODELS.map((m) => m.id);
+	assert.ok(ids.includes("openai/gpt-oss-120b"));
+	assert.ok(ids.includes("openai/gpt-oss-20b"));
 	assert.ok(ids.includes("llama-3.3-70b-versatile"));
 	assert.ok(ids.includes("llama-3.1-8b-instant"));
 	assert.ok(ids.includes("meta-llama/llama-4-scout-17b-16e-instruct"));
-	assert.ok(ids.includes("llama-3.2-90b-vision-preview"));
-	assert.ok(ids.includes("deepseek-r1-distill-llama-70b"));
-	assert.ok(ids.includes("qwen-qwq-32b"));
-	assert.ok(ids.includes("gemma2-9b-it"));
+	assert.equal(DEFAULT_AI_CONFIG.defaultModel, "llama-3.1-8b-instant");
+	assert.deepEqual(DEFAULT_AI_CONFIG.allowedModels, ["llama-3.1-8b-instant", "openai/gpt-oss-20b"]);
 });
 
 test("resolveModel auto-routes to vision model when image is attached", () => {

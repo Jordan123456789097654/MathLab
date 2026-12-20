@@ -4,20 +4,16 @@ import { api } from "../../lib/api.js";
 import "./aiApp.css";
 
 const MODEL_LABELS = {
-	"llama-3.3-70b-versatile": "MathLabOS Pro",
-	"llama-3.1-8b-instant": "MathLabOS Fast",
+	"openai/gpt-oss-120b": "MathLabOS Pro",
+	"openai/gpt-oss-20b": "MathLabOS Fast",
+	"llama-3.3-70b-versatile": "MathLabOS Versatile",
+	"llama-3.1-8b-instant": "MathLabOS Instant",
 	"meta-llama/llama-4-scout-17b-16e-instruct": "MathLabOS Vision",
-	"llama-3.2-90b-vision-preview": "MathLabOS Vision HD",
-	"deepseek-r1-distill-llama-70b": "MathLabOS Think",
-	"qwen-qwq-32b": "MathLabOS Solver",
-	"gemma2-9b-it": "MathLabOS Mini",
 };
 
 const FALLBACK_MODELS = [
-	{ id: "llama-3.3-70b-versatile", label: "MathLabOS Pro" },
-	{ id: "llama-3.1-8b-instant", label: "MathLabOS Fast" },
-	{ id: "meta-llama/llama-4-scout-17b-16e-instruct", label: "MathLabOS Vision" },
-	{ id: "deepseek-r1-distill-llama-70b", label: "MathLabOS Think" },
+	{ id: "llama-3.1-8b-instant", label: "MathLabOS Instant" },
+	{ id: "openai/gpt-oss-20b", label: "MathLabOS Fast" },
 ];
 
 function normalizeModelList(raw, metaList = []) {

@@ -229,15 +229,84 @@ export function SafetyTab() {
 				<p className="os-adminOs-muted">No ban appeals submitted.</p>
 			) : (
 				<ul className="os-adminOs-list">
-					{appeals.map((a) => (
-						<li key={a.id} className="os-adminOs-card">
-							<div className="os-adminOs-row">
-								<strong>{a.username}</strong>
-								<span className="os-adminOs-muted">{a.status.toUpperCase()}</span>
-								<span className="os-adminOs-muted">Ban reason: {a.banReason || "-"}</span>
-								<span className="os-adminOs-muted">{timeAgo(a.createdAt)}</span>
+					{appeals.map((a) => {
+						const review = a.aiReview;
+						const verdict = String(review?.verdict || review?.decision || review?.recommendation || "").toUpperCase();
+						const verdictColor = verdict === "APPROVE"
+							? "#10b981"
+							: verdict === "DENY"
+								? "#ef4444"
+								: "#f59e0b";
+						const verdictBg = verdict === "APPROVE"
+							? "rgba(16, 185, 129, 0.16)"
+							: verdict === "DENY"
+								? "rgba(239, 68, 68, 0.16)"
+								: "rgba(245, 158, 11, 0.16)";
+						const rawConf = review?.confidence ?? review?.confidencePct;
+						const confText = rawConf != null && Number.isFinite(Number(rawConf))
+							? `${Math.round(Number(rawConf) <= 1 ? Number(rawConf) * 100 : Number(rawConf))}%`
+							: null;
+						const legalSection = review?.legalSection || review?.policySection || review?.section || "";
+						const reasoning = review?.reasoning || review?.thinking || review?.summary || review?.reason || "";
+
+						return (
+							<li key={a.id} className="os-adminOs-card">
+								<div className="os-adminOs-row">
+									<strong>{a.username}</strong>
+									<span className="os-adminOs-muted">{a.status.toUpperCase()}</span>
+									<span className="os-adminOs-muted">Ban reason: {a.banReason || "-"}</span>
+									<span className="os-adminOs-muted">{timeAgo(a.createdAt)}</span>
+								</div>
+								<pre className="os-adminStore-code">{a.message}</pre>
+								{review && (
+									<div
+										style={{
+											margin: "8px 0",
+											padding: "10px 12px",
+											borderRadius: 8,
+											border: "1px solid rgba(148, 163, 184, 0.25)",
+											background: "rgba(15, 23, 42, 0.35)",
+											display: "grid",
+											gap: 6,
+										}}
+									>
+										<div className="os-adminOs-row" style={{ marginBottom: 0, gap: 8, flexWrap: "wrap" }}>
+											<strong style={{ fontSize: "0.82rem" }}>AI Review</strong>
+											{verdict && (
+												<span
+													style={{
+														padding: "2px 8px",
+														borderRadius: 999,
+														fontSize: "0.74rem",
+														fontWeight: 700,
+														color: verdictColor,
+														background: verdictBg,
+														border: `1px solid ${verdictColor}`,
+													}}
+												>
+													{verdict}
+												</span>
+											)}
+											{confText && (
+												<span className="os-adminOs-muted" style={{ fontSize: "0.8rem" }}>
+													Confidence: <strong>{confText}</strong>
+												</span>
+											)}
+											{legalSection && (
+												<span className="os-adminOs-muted" style={{ fontSize: "0.8rem" }}>
+													Legal Section: <code>{legalSection}</code>
+												</span>
+											)}
+										</div>
+										{reasoning && (
+											<div style={{ fontSize: "0.82rem", lineHeight: 1.45, whiteSpace: "pre-wrap" }}>
+												{reasoning}
+											</div>
+										)}
+									</div>
+								)}
 								{a.status === "pending" && (
-									<>
+									<div className="os-adminOs-row" style={{ marginTop: 6, marginBottom: 0 }}>
 										<button
 											className="os-adminOs-btn os-adminOs-btn-sm os-adminOs-btn-primary"
 											disabled={appealBusyId === a.id}
@@ -272,12 +341,11 @@ export function SafetyTab() {
 										>
 											Deny
 										</button>
-									</>
+									</div>
 								)}
-							</div>
-							<pre className="os-adminStore-code">{a.message}</pre>
-						</li>
-					))}
+							</li>
+						);
+					})}
 				</ul>
 			)}
 		</div>

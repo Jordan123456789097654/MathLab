@@ -4,9 +4,12 @@ import { api } from "../../lib/api.js";
 import "./adminOs.css";
 
 const MODEL_NAMES = {
-	"llama-3.3-70b-versatile": "MathLabOS Pro",
-	"llama-3.1-8b-instant": "MathLabOS Fast",
+	"openai/gpt-oss-120b": "MathLabOS Pro",
+	"openai/gpt-oss-20b": "MathLabOS Fast",
+	"llama-3.3-70b-versatile": "MathLabOS Versatile",
+	"llama-3.1-8b-instant": "MathLabOS Instant",
 	"meta-llama/llama-4-scout-17b-16e-instruct": "MathLabOS Vision",
+	"openai/gpt-oss-safeguard-20b": "Safety GPT OSS 20B (Moderation)",
 	"llama-3.2-90b-vision-preview": "MathLabOS Vision HD",
 	"deepseek-r1-distill-llama-70b": "MathLabOS Think",
 	"qwen-qwq-32b": "MathLabOS Solver",
@@ -18,13 +21,24 @@ function modelDisplayLabel(id) {
 }
 
 const DEFAULT_MODELS = [
+	"openai/gpt-oss-120b",
+	"openai/gpt-oss-20b",
 	"llama-3.3-70b-versatile",
 	"llama-3.1-8b-instant",
 	"meta-llama/llama-4-scout-17b-16e-instruct",
-	"meta-llama/llama-4-maverick-17b-128e-instruct",
-	"qwen/qwen3-32b",
-	"gemma2-9b-it",
+	"openai/gpt-oss-safeguard-20b",
 ];
+
+const STRICT_MOD_DEFAULT_PROMPT = `You are the automated Chat Moderator for MathLabOS (a school-based web OS).
+Evaluate the user's chat message and reply ONLY with valid JSON:
+{"action":"allow|warn|delete|mute|ban","muteMinutes":15,"reason":"short reason","category":"clean|harassment|slurs|nsfw|threats|self-harm|impersonation|spam|illegal"}
+
+Rules:
+- "allow": normal chat, homework talk, friendly banter, mild non-targeted frustration.
+- "warn": minor rudeness or borderline spam.
+- "delete": harassment, bullying, profanity bypasses, inappropriate/NSFW remarks.
+- "mute": targeted bullying/harassment, slurs, sexual content, or repeated disruption (set muteMinutes: 15, 60, or 1440).
+- "ban": severe threats of violence, doxxing, self-harm encouragement, hate speech, CSAM, illegal/dangerous instructions, or impersonating "jordan" / staff/admins.`;
 
 function normalizeModelId(m) {
 	return typeof m === "string" ? m : (m?.id || m?.name || "");
@@ -38,13 +52,15 @@ function normalizeAdminData(data) {
 	);
 	const rawAllowed = Array.isArray(cfg.allowedModels)
 		? cfg.allowedModels.map(normalizeModelId).filter(Boolean)
-		: availableModels;
+		: ["llama-3.1-8b-instant", "openai/gpt-oss-20b"];
 	for (const id of rawAllowed) {
 		if (!availableModels.includes(id)) availableModels.push(id);
 	}
 	const defaultModel = cfg.defaultModel && availableModels.includes(cfg.defaultModel)
 		? cfg.defaultModel
-		: (rawAllowed[0] || availableModels[0] || "");
+		: (rawAllowed.includes("llama-3.1-8b-instant")
+			? "llama-3.1-8b-instant"
+			: (rawAllowed[0] || availableModels[0] || ""));
 
 	return {
 		config: {
@@ -69,12 +85,44 @@ function normalizeAdminData(data) {
 			? {
 				enabled: data.chatModeration.enabled !== false,
 				model: data.chatModeration.model || "llama-3.1-8b-instant",
+				sensitivity: ["balanced", "strict", "maximum"].includes(data.chatModeration.sensitivity)
+					? data.chatModeration.sensitivity
+					: "strict",
 				autoDelete: data.chatModeration.autoDelete !== false,
 				autoMute: data.chatModeration.autoMute !== false,
 				autoBan: data.chatModeration.autoBan !== false,
+				moderatePublic: data.chatModeration.moderatePublic !== false,
+				moderateDm: data.chatModeration.moderateDm !== false,
+				moderateGroupDm: data.chatModeration.moderateGroupDm !== false,
+				autoReviewReports: data.chatModeration.autoReviewReports !== false,
+				autoReviewAppeals: data.chatModeration.autoReviewAppeals !== false,
+				promptGuard: data.chatModeration.promptGuard !== false,
+				autoOpenStaffChat: data.chatModeration.autoOpenStaffChat !== false,
+				systemPrompt: typeof data.chatModeration.systemPrompt === "string" ? data.chatModeration.systemPrompt : "",
 			}
-			: { enabled: true, model: "llama-3.1-8b-instant", autoDelete: true, autoMute: true, autoBan: true },
+			: {
+				enabled: true,
+				model: "llama-3.1-8b-instant",
+				sensitivity: "strict",
+				autoDelete: true,
+				autoMute: true,
+				autoBan: true,
+				moderatePublic: true,
+				moderateDm: true,
+				moderateGroupDm: true,
+				autoReviewReports: true,
+				autoReviewAppeals: true,
+				promptGuard: true,
+				autoOpenStaffChat: true,
+				systemPrompt: "",
+			},
+		defaultModSystemPrompt: typeof data?.defaultModSystemPrompt === "string" && data.defaultModSystemPrompt
+			? data.defaultModSystemPrompt
+			: (typeof data?.chatModeration?.defaultSystemPrompt === "string" && data.chatModeration.defaultSystemPrompt
+				? data.chatModeration.defaultSystemPrompt
+				: STRICT_MOD_DEFAULT_PROMPT),
 		modActions: Array.isArray(data?.modActions) ? data.modActions : [],
+		reportReviews: Array.isArray(data?.reportReviews) ? data.reportReviews : [],
 	};
 }
 
@@ -85,8 +133,8 @@ export function AdminAiTab() {
 
 	const [config, setConfig] = useState({
 		enabled: true,
-		defaultModel: DEFAULT_MODELS[0],
-		allowedModels: [DEFAULT_MODELS[0], DEFAULT_MODELS[1]],
+		defaultModel: "llama-3.1-8b-instant",
+		allowedModels: ["llama-3.1-8b-instant", "openai/gpt-oss-20b"],
 		systemPrompt: "",
 		dailyLimit: 0,
 		temperature: 0.7,
@@ -113,8 +161,25 @@ export function AdminAiTab() {
 	const [newTopic, setNewTopic] = useState("");
 	const [logFilter, setLogFilter] = useState("all");
 	const [safetyBusy, setSafetyBusy] = useState(false);
-	const [chatMod, setChatMod] = useState({ enabled: true, model: "llama-3.1-8b-instant", autoDelete: true, autoMute: true, autoBan: true });
+	const [chatMod, setChatMod] = useState({
+		enabled: true,
+		model: "llama-3.1-8b-instant",
+		sensitivity: "strict",
+		autoDelete: true,
+		autoMute: true,
+		autoBan: true,
+		moderatePublic: true,
+		moderateDm: true,
+		moderateGroupDm: true,
+		autoReviewReports: true,
+		autoReviewAppeals: true,
+		promptGuard: true,
+		autoOpenStaffChat: true,
+		systemPrompt: "",
+	});
+	const [defaultModSystemPrompt, setDefaultModSystemPrompt] = useState(STRICT_MOD_DEFAULT_PROMPT);
 	const [modActions, setModActions] = useState([]);
+	const [reportReviews, setReportReviews] = useState([]);
 
 	const load = useCallback(async () => {
 		setLoading(true);
@@ -131,7 +196,9 @@ export function AdminAiTab() {
 			setBlockedTopics(norm.blockedTopics);
 			setResourceText(norm.resources?.default || "");
 			setChatMod(norm.chatModeration);
+			setDefaultModSystemPrompt(norm.defaultModSystemPrompt);
 			setModActions(norm.modActions);
+			setReportReviews(norm.reportReviews);
 		} catch (e) {
 			setErr(e.message || "Failed to load AI configuration");
 		} finally {
@@ -737,8 +804,8 @@ export function AdminAiTab() {
 					</label>
 				</div>
 
-				<div className="os-adminOs-row" style={{ flexWrap: "wrap", gap: 14 }}>
-					<label className="os-adminOs-field" style={{ minWidth: 200 }}>
+				<div className="os-adminOs-form-grid">
+					<label className="os-adminOs-field">
 						<span>Moderator Model</span>
 						<select
 							className="os-adminOs-input"
@@ -750,6 +817,22 @@ export function AdminAiTab() {
 							))}
 						</select>
 					</label>
+
+					<label className="os-adminOs-field">
+						<span>Sensitivity</span>
+						<select
+							className="os-adminOs-input"
+							value={chatMod.sensitivity}
+							onChange={(e) => setChatMod((p) => ({ ...p, sensitivity: e.target.value }))}
+						>
+							<option value="balanced">Balanced</option>
+							<option value="strict">Strict</option>
+							<option value="maximum">Maximum</option>
+						</select>
+					</label>
+				</div>
+
+				<div className="os-adminOs-row" style={{ flexWrap: "wrap", gap: 12, marginBottom: 10 }}>
 					<label className="os-adminOs-checkbox">
 						<input type="checkbox" checked={chatMod.autoDelete} onChange={(e) => setChatMod((p) => ({ ...p, autoDelete: e.target.checked }))} />
 						<span>Auto-Delete</span>
@@ -762,15 +845,71 @@ export function AdminAiTab() {
 						<input type="checkbox" checked={chatMod.autoBan} onChange={(e) => setChatMod((p) => ({ ...p, autoBan: e.target.checked }))} />
 						<span>Auto-Ban</span>
 					</label>
+				</div>
+
+				<div className="os-adminOs-row" style={{ flexWrap: "wrap", gap: 12, marginBottom: 12 }}>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={chatMod.moderatePublic} onChange={(e) => setChatMod((p) => ({ ...p, moderatePublic: e.target.checked }))} />
+						<span>Moderate Public Channels</span>
+					</label>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={chatMod.moderateDm} onChange={(e) => setChatMod((p) => ({ ...p, moderateDm: e.target.checked }))} />
+						<span>Moderate DMs</span>
+					</label>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={chatMod.moderateGroupDm} onChange={(e) => setChatMod((p) => ({ ...p, moderateGroupDm: e.target.checked }))} />
+						<span>Moderate Group DMs</span>
+					</label>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={chatMod.autoReviewReports} onChange={(e) => setChatMod((p) => ({ ...p, autoReviewReports: e.target.checked }))} />
+						<span>Auto-Review Reports</span>
+					</label>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={chatMod.autoReviewAppeals} onChange={(e) => setChatMod((p) => ({ ...p, autoReviewAppeals: e.target.checked }))} />
+						<span>Auto-Review Ban Appeals</span>
+					</label>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={chatMod.promptGuard} onChange={(e) => setChatMod((p) => ({ ...p, promptGuard: e.target.checked }))} />
+						<span>Prompt Guard Pre-Screen</span>
+					</label>
+					<label className="os-adminOs-checkbox">
+						<input type="checkbox" checked={chatMod.autoOpenStaffChat} onChange={(e) => setChatMod((p) => ({ ...p, autoOpenStaffChat: e.target.checked }))} />
+						<span>Auto-Open Staff Chat on Reports/Warnings</span>
+					</label>
+				</div>
+
+				<div className="os-adminOs-field os-adminOs-field-wide" style={{ marginBottom: 12 }}>
+					<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+						<span>AI Moderator System Prompt</span>
+						<button
+							type="button"
+							className="os-adminOs-btn os-adminOs-btn-sm"
+							onClick={() => setChatMod((p) => ({ ...p, systemPrompt: defaultModSystemPrompt }))}
+						>
+							Reset to Strict Mod Default
+						</button>
+					</div>
+					<textarea
+						rows={6}
+						className="os-adminOs-textarea"
+						placeholder="System instructions for the Groq AI Chat Moderator…"
+						value={chatMod.systemPrompt}
+						onChange={(e) => setChatMod((p) => ({ ...p, systemPrompt: e.target.value }))}
+						style={{ width: "100%", resize: "vertical" }}
+					/>
+				</div>
+
+				<div className="os-adminOs-row" style={{ marginBottom: 12 }}>
 					<button type="button" className="os-adminOs-btn os-adminOs-btn-primary os-adminOs-btn-sm" disabled={savingConfig} onClick={() => saveConfig(config)}>
 						Save Mod Settings
 					</button>
 				</div>
 
+				<h4 style={{ margin: "6px 0 8px", fontSize: "0.84rem" }}>Recent AI Moderator Actions</h4>
 				{modActions.length === 0 ? (
 					<p className="os-adminOs-empty">No AI Moderator actions taken yet.</p>
 				) : (
-					<div style={{ maxHeight: 220, overflowY: "auto" }}>
+					<div style={{ maxHeight: 220, overflowY: "auto", marginBottom: 14 }}>
 						<table className="os-adminOs-table">
 							<thead>
 								<tr>
@@ -793,6 +932,58 @@ export function AdminAiTab() {
 										<td style={{ maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={a.excerpt}>{a.excerpt}</td>
 									</tr>
 								))}
+							</tbody>
+						</table>
+					</div>
+				)}
+
+				<h4 style={{ margin: "6px 0 8px", fontSize: "0.84rem" }}>AI Report Reviews</h4>
+				{reportReviews.length === 0 ? (
+					<p className="os-adminOs-empty">No AI report reviews recorded yet.</p>
+				) : (
+					<div style={{ maxHeight: 240, overflowY: "auto" }}>
+						<table className="os-adminOs-table">
+							<thead>
+								<tr>
+									<th>Time</th>
+									<th>Reporter</th>
+									<th>Reported User</th>
+									<th>Action</th>
+									<th>Confidence</th>
+									<th>Legal Section</th>
+									<th>Reasoning</th>
+								</tr>
+							</thead>
+							<tbody>
+								{reportReviews.slice(0, 50).map((r, idx) => {
+									const rawConf = r.confidence ?? r.confidencePct;
+									const confPct = rawConf != null && Number.isFinite(Number(rawConf))
+										? `${Math.round(Number(rawConf) <= 1 ? Number(rawConf) * 100 : Number(rawConf))}%`
+										: "-";
+									const actionText = String(r.action || r.verdict || "-").toUpperCase();
+									const actionColor = actionText === "BAN" || actionText === "DENY"
+										? "#ef4444"
+										: actionText === "ESCALATE" || actionText === "MUTE" || actionText === "WARN"
+											? "#f59e0b"
+											: "#10b981";
+									return (
+										<tr key={r.id || `review-${idx}`}>
+											<td style={{ whiteSpace: "nowrap" }}>{r.at ? new Date(r.at).toLocaleString() : "-"}</td>
+											<td>{r.reporter || r.reportedBy || "-"}</td>
+											<td>{r.reportedUser || r.targetUser || r.user || "-"}</td>
+											<td>
+												<strong style={{ color: actionColor, textTransform: "uppercase", fontSize: "0.75rem" }}>
+													{actionText}
+												</strong>
+											</td>
+											<td style={{ whiteSpace: "nowrap" }}>{confPct}</td>
+											<td>{r.legalSection || r.policySection || r.section || "-"}</td>
+											<td style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.reasoning || r.reason || ""}>
+												{r.reasoning || r.reason || "-"}
+											</td>
+										</tr>
+									);
+								})}
 							</tbody>
 						</table>
 					</div>

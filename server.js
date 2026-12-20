@@ -827,24 +827,82 @@ const aiService = createAiService({
 	},
 });
 
+function openStaffChatForUser(targetUsername, { admin = "AI Moderator", reason = "Staff Support", message = "", aiHandled = true } = {}) {
+	const target = typeof targetUsername === "string" ? targetUsername.trim().toLowerCase() : "";
+	if (!target || !db.users[target]) return null;
+	db.supportChats ||= [];
+	const now = Date.now();
+	let chat = db.supportChats.find((c) => c.user === target && c.status !== "closed");
+	const initialText = message || `Staff opened a chat with you. Reason: ${reason}`;
+	const msg = {
+		id: crypto.randomBytes(6).toString("hex"),
+		sender: admin,
+		senderRole: "admin",
+		text: initialText,
+		at: now,
+	};
+	if (!chat) {
+		chat = {
+			id: "schat_" + crypto.randomBytes(6).toString("hex"),
+			user: target,
+			admin,
+			reason: reason || "Staff Support",
+			status: "open",
+			aiHandled: Boolean(aiHandled),
+			escalatedToHuman: false,
+			createdAt: now,
+			updatedAt: now,
+			openRequestedForUser: true,
+			unreadForUser: 1,
+			unreadForAdmin: 0,
+			messages: [msg],
+		};
+		db.supportChats.unshift(chat);
+	} else {
+		chat.admin = admin;
+		if (reason) chat.reason = reason;
+		if (!aiHandled) chat.aiHandled = false;
+		chat.updatedAt = now;
+		chat.openRequestedForUser = true;
+		chat.unreadForUser = Number(chat.unreadForUser || 0) + 1;
+		chat.messages.push(msg);
+	}
+	saveDb();
+	return chat;
+}
+
 const aiModerator = createAiModerator({
 	getDb: () => db,
 	saveDb,
 	aiService,
 	setBanned: (admin, target, banned, reason) => osContext.setBanned(admin, target, banned, reason),
+	openStaffChat: (target, opts) => openStaffChatForUser(target, opts),
 	onModAction: (entry) => {
-		const color = entry.action === "ban" ? 0xdc2626 : entry.action === "mute" ? 0xf97316 : 0xf59e0b;
+		const act = String(entry.action || entry.verdict || "review").toUpperCase();
+		const color = act === "BAN" || act === "DENY" ? 0xdc2626 : act === "MUTE" || act === "ESCALATE" ? 0xf97316 : act === "APPROVE" ? 0x22c55e : 0xf59e0b;
+		const title = entry.type === "report"
+			? `AI Report Review: ${act}`
+			: entry.type === "appeal"
+				? `AI Ban Appeal Review: ${act}`
+				: `AI Mod: ${act}`;
 		const fields = [
-			{ name: "Moderator", value: "Groq AI Moderator", inline: true },
-			{ name: "User", value: entry.user || "unknown", inline: true },
-			{ name: "Action", value: entry.action.toUpperCase() + (entry.muteMinutes ? ` (${entry.muteMinutes}m)` : ""), inline: true },
+			{ name: "Moderator", value: "Safety GPT OSS 20B", inline: true },
+			{ name: "User", value: entry.user || entry.reportedUser || "unknown", inline: true },
+			{ name: "Decision / Action", value: act + (entry.muteMinutes ? ` (${entry.muteMinutes}m)` : ""), inline: true },
+			{ name: "Confidence", value: entry.confidence !== undefined ? `${entry.confidence}%` : "n/a", inline: true },
 			{ name: "Category", value: entry.category || "-", inline: true },
-			{ name: "Time", value: discordTimestamp(entry.at), inline: true },
-			{ name: "Reason", value: entry.reason || "-", inline: false },
-			{ name: "Message", value: entry.excerpt || "-", inline: false },
+			{ name: "Legal / Rule Section", value: entry.legalSection || "-", inline: true },
+			{ name: "Time", value: discordTimestamp(entry.at || Date.now()), inline: true },
+			{ name: "AI Reasoning", value: entry.reasoning || entry.reason || "-", inline: false },
 		];
-		webhooks.dispatch("mod-logs", { title: `AI Mod: ${entry.action.toUpperCase()}`, color, timestamp: entry.at, fields });
-		webhooks.dispatch("ai-logs", { title: `AI Mod: ${entry.action.toUpperCase()}`, color, timestamp: entry.at, fields });
+		if (entry.thinking) {
+			fields.push({ name: "AI Thinking / Analysis", value: entry.thinking, inline: false });
+		}
+		if (entry.excerpt) {
+			fields.push({ name: "Message / Context", value: entry.excerpt, inline: false });
+		}
+		webhooks.dispatch("mod-logs", { title, color, timestamp: entry.at || Date.now(), fields });
+		webhooks.dispatch("ai-logs", { title, color, timestamp: entry.at || Date.now(), fields });
 	},
 });
 const shop = createShop({ getDb: () => db, saveDb });
@@ -1459,6 +1517,24 @@ async function handleChatV2Extensions(req, res, pathname, body, url) {
 				],
 				timestamp: now,
 			});
+			if (text && !isMod) {
+				aiModerator.moderateChatMessage({
+					username: me,
+					text,
+					channelId: grpId,
+					spaceType: "group",
+					messageId: msg.id,
+					isStaff: isMod,
+					onDeleteMessage: (msgId) => {
+						const target = v2.groupMessages.find((m) => m.id === msgId);
+						if (target) {
+							target.deleted = true;
+							target.deletedBy = "AI Moderator";
+							saveDb();
+						}
+					},
+				}).catch(() => {});
+			}
 			broadcastChatV2Users({ type: "group_message", groupId: grpId, message: msg }, group.members);
 			return sendJson(res, 201, { message: msg });
 		}
@@ -2502,7 +2578,73 @@ async function handleApi(req, res, pathname) {
 		const extHandled = await handleChatV2Extensions(req, res, pathname, body, url);
 		if (extHandled !== false) return;
 		const handled = await chatV2.handle(req, res, pathname, body);
-		if (handled !== false) return;
+		if (handled !== false) {
+			const s = sessionFor(req);
+			const me = s?.email || "";
+			const isMod = me ? (isAdminAccount(me) || db.users[me]?.role === "mod") : false;
+			const v2 = db.chatV2;
+			if (me && !isMod && v2 && req.method === "POST" && /^\/api\/v2\/chat\/dms\/[^/]+\/messages$/.test(pathname) && res.statusCode >= 200 && res.statusCode < 300) {
+				const msgText = typeof body?.text === "string" ? body.text.trim() : "";
+				if (msgText) {
+					const recent = (v2.dmMessages || []).filter((m) => m.author === me && !m.deleted);
+					const lastMsg = recent[recent.length - 1];
+					aiModerator.moderateChatMessage({
+						username: me,
+						text: msgText,
+						channelId: lastMsg?.dmId || "dm",
+						spaceType: "dm",
+						messageId: lastMsg?.id || "",
+						isStaff: isMod,
+						onDeleteMessage: (msgId) => {
+							const target = (v2.dmMessages || []).find((m) => m.id === msgId);
+							if (target) {
+								target.deleted = true;
+								target.deletedBy = "AI Moderator";
+								saveDb();
+							}
+						},
+					}).catch(() => {});
+				}
+			}
+			const repMatch = pathname.match(/^\/api\/v2\/chat\/messages\/([^/]+)\/report$/);
+			if (me && v2 && req.method === "POST" && repMatch && res.statusCode >= 200 && res.statusCode < 300) {
+				const msgId = safeDecode(repMatch[1]) || repMatch[1];
+				const inChan = (v2.messages || []).findIndex((m) => m.id === msgId);
+				const inDm = inChan === -1 ? (v2.dmMessages || []).findIndex((m) => m.id === msgId) : -1;
+				const list = inChan !== -1
+					? (v2.messages || []).filter((m) => m.channelId === v2.messages[inChan].channelId && !m.deleted)
+					: inDm !== -1
+						? (v2.dmMessages || []).filter((m) => m.dmId === v2.dmMessages[inDm].dmId && !m.deleted)
+						: [];
+				const idx = list.findIndex((m) => m.id === msgId);
+				if (idx !== -1 && db.ai?.chatModeration?.autoReviewReports !== false) {
+					const targetMessage = list[idx];
+					const messagesBefore = list.slice(Math.max(0, idx - 10), idx);
+					const messagesAfter = list.slice(idx + 1, idx + 6);
+					const latestReport = (v2.reports || []).slice().reverse().find((r) => r.messageId === msgId && r.reporter === me);
+					aiModerator.reviewReport({
+						reportId: latestReport?.id || "",
+						reporter: me,
+						reportedUser: targetMessage.author,
+						reason: typeof body?.reason === "string" ? body.reason.trim() : "",
+						targetMessage,
+						messagesBefore,
+						messagesAfter,
+						channelId: targetMessage.channelId || targetMessage.dmId || "",
+						onDeleteMessage: (delId) => {
+							const t = (v2.messages || []).find((m) => m.id === delId) || (v2.dmMessages || []).find((m) => m.id === delId);
+							if (t) {
+								t.deleted = true;
+								t.deletedBy = "AI Moderator";
+								if (t.channelId) broadcastChatV2Channel(t.channelId, { type: "message_deleted", channelId: t.channelId, id: delId });
+								saveDb();
+							}
+						},
+					}).catch(() => {});
+				}
+			}
+			return;
+		}
 	}
 
 	if (pathname.startsWith("/api/chat")) {
@@ -3080,6 +3222,9 @@ function getServerBuildId() {
 				{ name: "Appeal Message", value: message, inline: false },
 			],
 		});
+		if (db.ai?.chatModeration?.autoReviewAppeals !== false) {
+			aiModerator.reviewBanAppeal({ appeal }).catch(() => {});
+		}
 		return sendJson(res, 201, { ok: true, appeal });
 	}
 
@@ -3125,7 +3270,37 @@ function getServerBuildId() {
 			chat.updatedAt = now;
 			chat.unreadForAdmin = Number(chat.unreadForAdmin || 0) + 1;
 			saveDb();
+			if (chat.aiHandled !== false && !chat.escalatedToHuman) {
+				aiModerator.replyInStaffChat({ chat, userMessage: text }).catch(() => {});
+			}
 			return sendJson(res, 201, { ok: true, chat, message: msg });
+		}
+		const escMatch = pathname.match(/^\/api\/support-chats\/([^/]+)\/escalate$/);
+		if (req.method === "POST" && escMatch) {
+			const chatId = safeDecode(escMatch[1]);
+			const chat = db.supportChats.find((c) => c.id === chatId && c.user === me.email);
+			if (!chat) return sendJson(res, 404, { error: "Chat not found." });
+			chat.escalatedToHuman = true;
+			chat.aiHandled = false;
+			chat.updatedAt = Date.now();
+			chat.messages.push({
+				id: crypto.randomBytes(6).toString("hex"),
+				sender: "System",
+				senderRole: "admin",
+				text: "This chat has been escalated to a human administrator. Please wait for a staff member to reply.",
+				at: chat.updatedAt,
+			});
+			saveDb();
+			webhooks.dispatch("mod-logs", {
+				title: "Staff Chat Escalated to Human Admin",
+				color: 0xf59e0b,
+				timestamp: chat.updatedAt,
+				fields: [
+					{ name: "User", value: me.email, inline: true },
+					{ name: "Reason", value: chat.reason || "-", inline: true },
+				],
+			});
+			return sendJson(res, 200, { ok: true, chat });
 		}
 	}
 
@@ -4835,41 +5010,12 @@ function getServerBuildId() {
 			const message = typeof body?.message === "string" ? body.message.trim().slice(0, 2000) : "";
 			if (!target || !db.users[target]) return sendJson(res, 404, { error: "User not found." });
 			if (!reason && !message) return sendJson(res, 400, { error: "Reason or initial message is required." });
-			db.supportChats ||= [];
-			const now = Date.now();
-			let chat = db.supportChats.find((c) => c.user === target && c.status !== "closed");
-			const initialText = message || `Staff opened a chat with you. Reason: ${reason}`;
-			const msg = {
-				id: crypto.randomBytes(6).toString("hex"),
-				sender: actor,
-				senderRole: "admin",
-				text: initialText,
-				at: now,
-			};
-			if (!chat) {
-				chat = {
-					id: "schat_" + crypto.randomBytes(6).toString("hex"),
-					user: target,
-					admin: actor,
-					reason: reason || "Staff Support",
-					status: "open",
-					createdAt: now,
-					updatedAt: now,
-					openRequestedForUser: true,
-					unreadForUser: 1,
-					unreadForAdmin: 0,
-					messages: [msg],
-				};
-				db.supportChats.unshift(chat);
-			} else {
-				chat.admin = actor;
-				if (reason) chat.reason = reason;
-				chat.updatedAt = now;
-				chat.openRequestedForUser = true;
-				chat.unreadForUser = Number(chat.unreadForUser || 0) + 1;
-				chat.messages.push(msg);
-			}
-			saveDb();
+			const chat = openStaffChatForUser(target, {
+				admin: actor,
+				reason: reason || "Staff Support",
+				message,
+				aiHandled: false,
+			});
 			audit(actor, "admin:support-chat-open", `${target}: ${reason || "Staff Support"}`);
 			return sendJson(res, 201, { ok: true, chat });
 		}

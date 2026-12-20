@@ -11,6 +11,7 @@ export function StaffChatApp({ props = {} }) {
 	const [err, setErr] = useState("");
 	const [draft, setDraft] = useState("");
 	const [sending, setSending] = useState(false);
+	const [escalating, setEscalating] = useState(false);
 
 	// Admin new-chat form
 	const [newOpen, setNewOpen] = useState(false);
@@ -118,6 +119,24 @@ export function StaffChatApp({ props = {} }) {
 			load(true);
 		} catch (e2) {
 			setErr(e2.message || "Failed to close chat");
+		}
+	}
+
+	async function escalateChat() {
+		if (!activeChat || isStaff || escalating) return;
+		setEscalating(true);
+		setErr("");
+		try {
+			const res = await api("POST", `/api/support-chats/${activeChat.id}/escalate`, {});
+			if (res?.chat) {
+				setChats((prev) => prev.map((c) => (c.id === res.chat.id ? res.chat : c)));
+			} else {
+				setChats((prev) => prev.map((c) => (c.id === activeChat.id ? { ...c, escalatedToHuman: true } : c)));
+			}
+		} catch (e2) {
+			setErr(e2.message || "Failed to escalate chat");
+		} finally {
+			setEscalating(false);
 		}
 	}
 
@@ -229,22 +248,58 @@ export function StaffChatApp({ props = {} }) {
 					</div>
 				) : (
 					<>
-						<header style={{ padding: "12px 16px", borderBottom: "1px solid rgba(148,163,184,0.18)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+						<header style={{ padding: "12px 16px", borderBottom: "1px solid rgba(148,163,184,0.18)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
 							<div>
 								<strong style={{ fontSize: "0.95rem" }}>
 									{isStaff ? `Chat with ${activeChat.user}` : `Staff Chat with ${activeChat.admin}`}
 								</strong>
 								<div style={{ fontSize: "0.78rem", opacity: 0.75 }}>Reason: {activeChat.reason || "Staff Support"}</div>
 							</div>
-							{isStaff && activeChat.status !== "closed" && (
-								<button
-									type="button"
-									onClick={closeChat}
-									style={{ padding: "5px 12px", borderRadius: 8, border: "1px solid rgba(239,68,68,0.4)", background: "rgba(239,68,68,0.15)", color: "#fca5a5", cursor: "pointer", fontSize: "0.8rem" }}
-								>
-									Close Chat
-								</button>
-							)}
+							<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+								{activeChat.escalatedToHuman && (
+									<span
+										style={{
+											padding: "4px 10px",
+											borderRadius: 999,
+											border: "1px solid rgba(245,158,11,0.45)",
+											background: "rgba(245,158,11,0.16)",
+											color: "#fcd34d",
+											fontSize: "0.76rem",
+											fontWeight: 600,
+										}}
+									>
+										Escalated to Human Admin
+									</span>
+								)}
+								{!isStaff && activeChat.status !== "closed" && !activeChat.escalatedToHuman && (
+									<button
+										type="button"
+										disabled={escalating}
+										onClick={escalateChat}
+										style={{
+											padding: "5px 12px",
+											borderRadius: 8,
+											border: "1px solid rgba(245,158,11,0.45)",
+											background: "rgba(245,158,11,0.16)",
+											color: "#fcd34d",
+											cursor: escalating ? "wait" : "pointer",
+											fontSize: "0.8rem",
+											fontWeight: 600,
+										}}
+									>
+										{escalating ? "Escalating…" : "Escalate to Human Admin"}
+									</button>
+								)}
+								{isStaff && activeChat.status !== "closed" && (
+									<button
+										type="button"
+										onClick={closeChat}
+										style={{ padding: "5px 12px", borderRadius: 8, border: "1px solid rgba(239,68,68,0.4)", background: "rgba(239,68,68,0.15)", color: "#fca5a5", cursor: "pointer", fontSize: "0.8rem" }}
+									>
+										Close Chat
+									</button>
+								)}
+							</div>
 						</header>
 
 						<div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
