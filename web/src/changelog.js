@@ -1,6 +1,23 @@
 // What changed in each version of MathLab, newest first. Add a new entry at the top for every release.
 export const CHANGELOG = [
 	{
+		version: "2.4",
+		date: "2026-12-21",
+		changes: [
+			"Multiplayer Arcade: Launched the new Multiplayer app with real-time WebSocket rooms, Spectator Mode, and optional MathPoints wagers across 8 games.",
+			"Multiplayer Chess: Added full-rules Chess (castling, en passant, pawn promotion, check/checkmate/stalemate), legal-move highlights, move history, and Blitz 3m / 5m / Rapid 10m timers.",
+			"Multiplayer Classics: Added Checkers (8x8 with mandatory multi-jump chains & kings), Connect 4 (Best-of-1 & Best-of-3), Classic & Ultimate 9-Board Tic-Tac-Toe, Battleship (hidden 10x10 fleets & Auto-Place), and Rock Paper Scissors (Best-of-5 with 15s timers).",
+			"Multiplayer Real-Time Arena: Added server-authoritative Pong, Air Hockey, and 2-Player Tron Lightcycles with live canvas physics.",
+			"MathLab AI: Added the MathLab AI app with streaming replies, saved chat history, MathLabOS-branded models (`MathLabOS Fast`, `MathLabOS Pro`, `MathLabOS Vision`), automatic model fallback, and live Legal Docs awareness.",
+			"AI Safety & Crisis Support: Added built-in suicide/self-harm crisis detection with a supportive 988 / 741741 / `findahelpline.com` resource banner and Admin safety flags.",
+			"AI Chat Moderation & Reports: Added automated Chat Moderation across Public Channels, Group DMs, DMs, and image attachments, plus context-aware Report Reviews.",
+			"Ban Appeals: Added an inline Ban Appeal form on the sign-in screen for banned accounts and an Admin review queue in Safety.",
+			"Staff Chat: Added the Staff Chat app so admins and automated support can open a live chat window directly on a user's desktop, with an Escalate to Human Admin option.",
+			"Chat Live Deletes: Updated Chat to replace deleted messages live with `Message deleted by user` or `Message deleted by a moderator`.",
+			"Browser Safety Blocklist: Expanded the built-in Browser & proxy safety blocklist to 90+ adult, NSFW, and gore domains.",
+		],
+	},
+	{
 		version: "2.3",
 		date: "2026-12-20",
 		changes: [
