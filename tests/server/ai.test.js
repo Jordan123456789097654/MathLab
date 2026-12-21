@@ -50,8 +50,8 @@ test("GROQ_MODELS includes expected production and vision models", () => {
 	assert.ok(ids.includes("llama-3.3-70b-versatile"));
 	assert.ok(ids.includes("llama-3.1-8b-instant"));
 	assert.ok(ids.includes("meta-llama/llama-4-scout-17b-16e-instruct"));
-	assert.equal(DEFAULT_AI_CONFIG.defaultModel, "llama-3.1-8b-instant");
-	assert.deepEqual(DEFAULT_AI_CONFIG.allowedModels, ["llama-3.1-8b-instant", "openai/gpt-oss-20b"]);
+	assert.equal(DEFAULT_AI_CONFIG.defaultModel, "openai/gpt-oss-20b");
+	assert.deepEqual(DEFAULT_AI_CONFIG.allowedModels, ["openai/gpt-oss-20b", "llama-3.1-8b-instant"]);
 });
 
 test("resolveModel auto-routes to vision model when image is attached", () => {
