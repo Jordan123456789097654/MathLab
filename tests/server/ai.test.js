@@ -55,8 +55,8 @@ test("GROQ_MODELS includes expected production and vision models", () => {
 });
 
 test("resolveModel auto-routes to vision model when image is attached", () => {
-	const model = resolveModel("llama-3.3-70b-versatile", true, DEFAULT_AI_CONFIG);
-	assert.equal(model, "meta-llama/llama-4-scout-17b-16e-instruct");
+	const model = resolveModel("openai/gpt-oss-120b", true, DEFAULT_AI_CONFIG);
+	assert.equal(model, "qwen/qwen3.8-27b");
 
 	const textModel = resolveModel("llama-3.1-8b-instant", false, DEFAULT_AI_CONFIG);
 	assert.equal(textModel, "llama-3.1-8b-instant");

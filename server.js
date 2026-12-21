@@ -827,6 +827,19 @@ const aiService = createAiService({
 	},
 });
 
+function extractChatImageDataUrls(v2, attachmentIds) {
+	if (!v2 || !Array.isArray(attachmentIds) || attachmentIds.length === 0) return [];
+	const out = [];
+	for (const fid of attachmentIds.slice(0, 3)) {
+		const f = (v2.files || []).find((x) => x.id === fid);
+		if (!f || !f.data || typeof f.mime !== "string") continue;
+		if (!/^image\/(png|jpeg|jpg|webp|gif)$/i.test(f.mime)) continue;
+		if (f.data.length > 2 * 1024 * 1024) continue;
+		out.push(`data:${f.mime};base64,${f.data}`);
+	}
+	return out;
+}
+
 function openStaffChatForUser(targetUsername, { admin = "AI Moderator", reason = "Staff Support", message = "", aiHandled = true } = {}) {
 	const target = typeof targetUsername === "string" ? targetUsername.trim().toLowerCase() : "";
 	if (!target || !db.users[target]) return null;
@@ -1390,15 +1403,17 @@ async function handleChatV2Extensions(req, res, pathname, body, url) {
 			const slowSec = Number(ch.slowModeSeconds ?? ch.slowmodeSeconds ?? 0);
 			if (slowSec > 0 && !isMod) chatV2SlowModeLastSent.set(`${ch.id}:${me}`, Date.now());
 			const msgText = typeof body?.text === "string" ? body.text.trim() : "";
-			if (msgText && (!isMod || containsInstaBanCodeword(msgText))) {
-				const recent = (v2.messages || []).filter((m) => m.channelId === chId && m.author === me && !m.deleted);
-				const lastMsg = recent[recent.length - 1];
+			const recent = (v2.messages || []).filter((m) => m.channelId === chId && m.author === me && !m.deleted);
+			const lastMsg = recent[recent.length - 1];
+			const imageDataUrls = extractChatImageDataUrls(v2, lastMsg?.attachments || body?.attachments);
+			if ((msgText || imageDataUrls.length > 0) && (!isMod || containsInstaBanCodeword(msgText))) {
 				aiModerator.moderateChatMessage({
 					username: me,
 					text: msgText,
 					channelId: chId,
 					messageId: lastMsg?.id || "",
 					isStaff: isMod,
+					imageDataUrls,
 					onDeleteMessage: (msgId) => {
 						if (!msgId) return;
 						const targetMsg = (v2.messages || []).find((m) => m.id === msgId);
@@ -2587,9 +2602,10 @@ async function handleApi(req, res, pathname) {
 			const v2 = db.chatV2;
 			if (me && v2 && req.method === "POST" && /^\/api\/v2\/chat\/dms\/[^/]+\/messages$/.test(pathname) && res.statusCode >= 200 && res.statusCode < 300) {
 				const msgText = typeof body?.text === "string" ? body.text.trim() : "";
-				if (msgText && (!isMod || containsInstaBanCodeword(msgText))) {
-					const recent = (v2.dmMessages || []).filter((m) => m.author === me && !m.deleted);
-					const lastMsg = recent[recent.length - 1];
+				const recent = (v2.dmMessages || []).filter((m) => m.author === me && !m.deleted);
+				const lastMsg = recent[recent.length - 1];
+				const imageDataUrls = extractChatImageDataUrls(v2, lastMsg?.attachments || body?.attachments);
+				if ((msgText || imageDataUrls.length > 0) && (!isMod || containsInstaBanCodeword(msgText))) {
 					aiModerator.moderateChatMessage({
 						username: me,
 						text: msgText,
@@ -2597,6 +2613,7 @@ async function handleApi(req, res, pathname) {
 						spaceType: "dm",
 						messageId: lastMsg?.id || "",
 						isStaff: isMod,
+						imageDataUrls,
 						onDeleteMessage: (msgId) => {
 							const target = (v2.dmMessages || []).find((m) => m.id === msgId);
 							if (target) {
