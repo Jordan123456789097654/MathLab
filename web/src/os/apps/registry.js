@@ -21,6 +21,7 @@ import ShopApp from "./ShopApp.jsx";
 import ShopAdminApp from "./ShopAdminApp.jsx";
 import ThemesApp from "./ThemesApp.jsx";
 import ArcadeApp from "./ArcadeApp.jsx";
+import MultiplayerApp from "./MultiplayerApp.jsx";
 import ModeratorApp from "./ModeratorApp.jsx";
 import TaskManagerApp from "./TaskManagerApp.jsx";
 import TerminalApp from "./TerminalApp.jsx";
@@ -86,6 +87,7 @@ export const APPS = [
 	{ id: "shop", title: "Shop", icon: "shop", component: ShopApp, pinned: true, launcher: true },
 	{ id: "shopAdmin", title: "Shop Admin", icon: "shopAdmin", component: ShopAdminApp, pinned: false, launcher: true, adminOnly: true },
 	{ id: "arcade", title: "Arcade & Leaderboards", icon: "sparkle", component: ArcadeApp, pinned: false, launcher: true },
+	{ id: "multiplayer", title: "Multiplayer", icon: "gamepad", component: MultiplayerApp, pinned: true, launcher: true, defaultSize: { w: 980, h: 660 } },
 	{ id: "screenshot", title: "Screenshot", icon: "camera", component: ScreenshotApp, pinned: false, launcher: true },
 	{ id: "photos", title: "Photos", icon: "wallpaper", component: PhotosApp, pinned: false, launcher: true },
 	{ id: "reader", title: "Reader", icon: "book", component: ReaderApp, pinned: false, launcher: true },

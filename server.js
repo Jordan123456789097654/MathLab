@@ -39,6 +39,7 @@ function refreshBlocklist() {
 	}
 }
 import { createChatV2 } from "./server/chat-v2/index.js";
+import { createMultiplayer } from "./server/multiplayer.js";
 import { validPage } from "./server/custom-pages.js";
 
 // Refuse connections to blocked sites (adult sites etc). Checked on every Wisp stream.
@@ -920,6 +921,7 @@ const aiModerator = createAiModerator({
 	},
 });
 const shop = createShop({ getDb: () => db, saveDb });
+const multiplayer = createMultiplayer({ getDb: () => db, saveDb, sessionFor, sendJson, rateLimited, webhooks });
 
 // Shared context for the OS services (files, store, forum, admin tools and terminal).
 const osContext = {
@@ -2584,6 +2586,11 @@ async function handleApi(req, res, pathname) {
 	if (pathname.startsWith("/api/bible")) {
 		const handled = await handleBible(req, res, url, sendJson);
 		if (handled) return;
+	}
+
+	if (pathname.startsWith("/api/multiplayer")) {
+		const handled = await multiplayer.handle(req, res, pathname, body);
+		if (handled !== false) return;
 	}
 
 	if (pathname.startsWith("/api/v2/flair")) {
@@ -6370,6 +6377,11 @@ function authorizeUpgrade(req, socket) {
 server.on("upgrade", (req, socket, head) => {
 	socket.on("error", () => {});
 	const url = req.url || "";
+	if (url.startsWith("/ws/multiplayer")) {
+		if (!authorizeUpgrade(req, socket)) return;
+		multiplayer.wss.handleUpgrade(req, socket, head, (ws) => multiplayer.wss.emit("connection", ws, req));
+		return;
+	}
 	if (url.startsWith("/ws/chat")) {
 		if (!authorizeUpgrade(req, socket)) return;
 		chatV2.wss.handleUpgrade(req, socket, head, (ws) => chatV2.wss.emit("connection", ws, req));
