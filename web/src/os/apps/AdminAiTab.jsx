@@ -319,7 +319,11 @@ export function AdminAiTab() {
 			if (Array.isArray(res?.results)) {
 				setTestResults(res.results);
 				const okCount = res.results.filter((r) => r.ok).length;
-				setNotice(`Tested ${res.results.length} key(s): ${okCount} healthy.`);
+				const models = res.results.find((r) => Array.isArray(r.availableModels) && r.availableModels.length > 0)?.availableModels;
+				setNotice(
+					`Tested ${res.results.length} key(s): ${okCount} healthy.` +
+					(models?.length ? ` Groq models on key: ${models.join(", ")}` : "")
+				);
 			} else {
 				setNotice(res?.message || "Key test completed.");
 			}
