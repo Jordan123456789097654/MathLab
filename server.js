@@ -792,19 +792,7 @@ const chat = createChat({
 	dmMember: () => false,
 });
 
-const webhooks = createWebhooks({
-	getDb: () => db,
-	saveDb,
-	defaults: {
-		"ai-logs": "https://discord.com/api/webhooks/1584280872234782821/rqpa9OYGT1BZXl45m6xCr9_9_6hhsLdDXYN36YLV8T3RJw7sm4WLcdTJy1PsPJla6XXZ",
-		"app-logs": "https://discord.com/api/webhooks/1584280921253871699/1govfvqoFiYa-Jv0Af1no3pW1u5q0BIcwZGo3Yq20Zm9-vrsoYQ0VytYGsA5Tjvq1B_k",
-		"proxy-logs": "https://discord.com/api/webhooks/1584281128775458887/dj_BGZWvhXsqtDbnTjELuf_EGmbgBxIFRAuph9GIJy_7RUIVMDa--CkbwAoCM1ZWa5L5",
-		"mod-logs": "https://discord.com/api/webhooks/1584281233742106714/i94EQKiu-geVZ4tyJPuEEK8_iddn7gKZZ-joDq8TWRprz7bzuSJHLXvYF6Imxf3hVu3J",
-		"chat-logs": "https://discord.com/api/webhooks/1584281290251837532/1xQx6nvw8Hr2-9bOCjXcGAeDiBILEqS2ekFjVyO-qFX4wzn_BBqvJditAAHmelnElu5l",
-		"login-logs": "https://discord.com/api/webhooks/1584281360619544656/1TJE29EoCIzmbuf12wbD1zy6qkPDxvEACgTzsX9u-ScFH0oXZfLNDwZrVnRHnmgYKNYe",
-		"ai-mod-logs": "https://discord.com/api/webhooks/1584281462910357627/tlINjSFkZDrBP1jdzGoGgzXQVTIoCbuHsoiF8174PCFR0KvxO1SqhPSIc9u8k0sQ5A7B",
-	},
-});
+const webhooks = createWebhooks({ getDb: () => db, saveDb });
 
 // The AI friend: chat, photos, customization, safety checks and admin flags.
 const ai = createAi({ getDb: () => db, saveDb, sessionFor, isAdminAccount, rateLimited, sendJson, audit });
