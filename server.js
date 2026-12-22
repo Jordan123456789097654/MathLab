@@ -5104,6 +5104,12 @@ function getServerBuildId() {
 				audit(actor, "admin:ai-key-remove", body?.id || "");
 				return sendJson(res, 200, result);
 			}
+			if (action === "reveal") {
+				const result = aiService.revealKey(body?.id);
+				if (!result.ok) return sendJson(res, result.status || 400, { error: result.error });
+				audit(actor, "admin:ai-key-reveal", result.label || body?.id || "");
+				return sendJson(res, 200, result);
+			}
 			if (action === "test") {
 				const result = await aiService.testKeys();
 				return sendJson(res, 200, result);

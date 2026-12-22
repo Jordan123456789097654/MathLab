@@ -334,6 +334,23 @@ export function AdminAiTab() {
 		}
 	}
 
+	async function handleCopyKey(k) {
+		setKeyBusy(true);
+		setErr("");
+		setNotice("");
+		try {
+			const res = await api("POST", "/api/admin/ai/keys", { action: "reveal", id: k.id });
+			if (res?.key) {
+				await navigator.clipboard?.writeText(res.key).catch(() => {});
+				setNotice(`Copied ${res.label || k.label || "Groq key"} to clipboard.`);
+			}
+		} catch (e) {
+			setErr(e.message || "Failed to copy key");
+		} finally {
+			setKeyBusy(false);
+		}
+	}
+
 	async function handleResolveFlag(flagId) {
 		setSafetyBusy(true);
 		setErr("");
@@ -645,18 +662,28 @@ export function AdminAiTab() {
 											)}
 										</td>
 										<td>
-											{k.source === "env" ? (
-												<span style={{ fontSize: "0.78rem", color: "var(--os-fg-muted, #64748b)" }}>Env</span>
-											) : (
+											<div style={{ display: "flex", gap: 6, alignItems: "center" }}>
 												<button
 													type="button"
-													className="os-adminOs-btn os-adminOs-btn-danger os-adminOs-btn-sm"
+													className="os-adminOs-btn os-adminOs-btn-sm"
 													disabled={keyBusy}
-													onClick={() => handleRemoveKey(k)}
+													onClick={() => handleCopyKey(k)}
 												>
-													Remove
+													Copy
 												</button>
-											)}
+												{k.source === "env" ? (
+													<span style={{ fontSize: "0.78rem", color: "var(--os-fg-muted, #64748b)" }}>Env</span>
+												) : (
+													<button
+														type="button"
+														className="os-adminOs-btn os-adminOs-btn-danger os-adminOs-btn-sm"
+														disabled={keyBusy}
+														onClick={() => handleRemoveKey(k)}
+													>
+														Remove
+													</button>
+												)}
+											</div>
 										</td>
 									</tr>
 								);
