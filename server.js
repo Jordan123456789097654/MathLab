@@ -630,10 +630,10 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const LEGACY_FILE = path.join(DATA_DIR, "db.json"); // the old JSON store, imported once on first start
 const PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : "") || process.env.RENDER_EXTERNAL_URL || "").replace(/\/$/, "");
 const { rateLimited, clientIp } = createRequestLimits({ trustProxy: process.env.TRUST_PROXY === "true" || Boolean(PUBLIC_ORIGIN) });
-if (process.env.NODE_ENV === "production" && !PUBLIC_ORIGIN.startsWith("https://")) {
+if (process.env.NODE_ENV === "production" && PUBLIC_ORIGIN && !PUBLIC_ORIGIN.startsWith("https://")) {
 	throw new Error("Set PUBLIC_ORIGIN to the public HTTPS origin in production.");
 }
-const SECURE_COOKIES = PUBLIC_ORIGIN.startsWith("https://");
+const SECURE_COOKIES = process.env.NODE_ENV === "production" || PUBLIC_ORIGIN.startsWith("https://");
 const ALLOWED_ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`, PUBLIC_ORIGIN].filter(Boolean));
 const ADMIN_EMAILS = (process.env.ADMIN_USERNAMES || "jordan")
 	.split(",")

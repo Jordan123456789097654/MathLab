@@ -29,7 +29,7 @@ For PostgreSQL, set `DATABASE_URL` to the connection URL supplied by your databa
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | Required PostgreSQL URL or `file:` path for local development. |
-| `PUBLIC_ORIGIN` | Public HTTPS origin. Required when `NODE_ENV=production` and enables Secure cookies. |
+| `PUBLIC_ORIGIN` | Public HTTPS origin. Optional on Railway or Render when their public-domain variable is available. Production always uses Secure cookies. |
 | `NODE_ENV` | Set to `production` for hosted deployments. |
 | `PORT`, `HOST` | Listen port and address, defaulting to `8091` and `127.0.0.1`. |
 | `DATA_DIR` | Persistent directory for uploaded files and legacy data. Mount a durable volume in production. |
