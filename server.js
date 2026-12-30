@@ -624,8 +624,8 @@ ${m.description}
 		{ name: "preview.html", content: previewHtml },
 	];
 }
-const PORT = Number(process.env.PORT) || 8091;
-const HOST = process.env.HOST || "127.0.0.1";
+const PORT = Number(process.env.PORT) || (process.env.NODE_ENV === "production" ? 8080 : 8091);
+const HOST = process.env.RAILWAY_ENVIRONMENT_ID ? "0.0.0.0" : (process.env.HOST || "127.0.0.1");
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const LEGACY_FILE = path.join(DATA_DIR, "db.json"); // the old JSON store, imported once on first start
 const PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : "") || process.env.RENDER_EXTERNAL_URL || "").replace(/\/$/, "");
@@ -757,7 +757,11 @@ function defaultConfig() {
 	return { signupMode: "open", invites: [], maintenance: false, maintenanceUntil: null, announcement: "", limits: { loginPer15Min: 30 }, bellSchedule: defaultBellSchedule() };
 }
 
-const store = await openStore(process.env.DATABASE_URL);
+console.log(`[startup] Node ${process.version}; listening target ${HOST}:${PORT}; database configured: ${Boolean(process.env.DATABASE_URL)}`);
+const store = await openStore(process.env.DATABASE_URL).catch((error) => {
+  console.error("[startup] Database initialization failed:", error.code || error.message);
+  throw error;
+});
 let db = normalize(await store.load());
 
 // First start on Postgres: bring in the old db.json, if there is one.

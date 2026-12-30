@@ -16,6 +16,8 @@ RUN npm run build \
 ENV NODE_ENV=production
 # Railway sets PORT itself. Listen on all interfaces, and keep accounts and uploads on the volume.
 ENV HOST=0.0.0.0
+ENV PORT=8080
+EXPOSE 8080
 ENV DATA_DIR=/app/data
 
 CMD ["npm", "start"]

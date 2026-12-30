@@ -264,6 +264,7 @@ export async function openStore(connectionString, { createPool = (options) => ne
 	const pool = createPool({
 		connectionString,
 		max: 4,
+		connectionTimeoutMillis: 10000,
 		ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false" } : undefined,
 	});
 	pool.on("error", (err) => console.error("Database connection error:", err.message));
