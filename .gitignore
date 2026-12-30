@@ -2,3 +2,8 @@ node_modules/
 data/
 *.log
 data-t6/
+
+# Database exports hold password hashes and private messages
+mathlab-backup*.json
+.env
+.env.*

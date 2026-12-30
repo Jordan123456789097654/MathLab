@@ -1,0 +1,12 @@
+.admin-diagnostics { display: grid; gap: 16px; color: var(--os-text, inherit); }
+.admin-diagnostics h2, .admin-diagnostics h3, .admin-diagnostics p { margin: 0; }
+.admin-diagnostics p, .admin-diagnostics-grid span { color: var(--os-fg-muted, #9aa0a6); font-size: 13px; }
+.admin-diagnostics-head, .admin-diagnostics-actions, .admin-diagnostics-errors > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.admin-diagnostics-actions label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.admin-diagnostics-status { justify-self: start; padding: 7px 12px; border-radius: 20px; background: #eab30822; color: inherit; font-size: 13px; }
+.admin-diagnostics-status[data-ready="true"] { background: #22c55e25; }
+.admin-diagnostics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; }
+.admin-diagnostics-grid > div, .admin-diagnostics-errors { border: 1px solid var(--os-border, #8885); border-radius: 16px; padding: 16px; }
+.admin-diagnostics-grid > div { display: grid; gap: 8px; }
+.admin-diagnostics-grid strong { font-size: 22px; font-weight: 600; }
+.admin-diagnostics-errors > div { padding: 8px 0; font-size: 12px; }

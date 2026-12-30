@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useCallback } from "react";
+import { useRef, useState, useEffect, useLayoutEffect, useCallback } from "react";
 import { api } from "../lib/api.js";
 import { Icon } from "../components/Icons.jsx";
 
@@ -139,8 +139,16 @@ export default function ChatComposer({
 	onSent,
 	typingRef,
 }) {
+	const roomKey = groupDmId ? `grp:${groupDmId}` : dmUserId ? `dm:${dmUserId}` : channelId ? `ch:${channelId}` : "";
 	const [text, setText] = useState("");
-	const [pendingFiles, setPendingFiles] = useState([]);
+	const [filesByRoom, setFilesByRoom] = useState({});
+	const pendingFiles = filesByRoom[roomKey] || [];
+	const setPendingFiles = useCallback((update) => {
+		setFilesByRoom((rooms) => {
+			const previous = rooms[roomKey] || [];
+			return { ...rooms, [roomKey]: typeof update === "function" ? update(previous) : update };
+		});
+	}, [roomKey]);
 	const [recording, setRecording] = useState(null);
 	const [recSeconds, setRecSeconds] = useState(0);
 	const [showEmoji, setShowEmoji] = useState(false);
@@ -163,6 +171,7 @@ export default function ChatComposer({
 
 	const [mentionIndex, setMentionIndex] = useState(0);
 	const [dragOver, setDragOver] = useState(false);
+	const [dismissedSuggestion, setDismissedSuggestion] = useState(null);
 	const textareaRef = useRef(null);
 	const fileInputRef = useRef(null);
 	const recorderRef = useRef(null);
@@ -175,10 +184,11 @@ export default function ChatComposer({
 	const draftsRef = useRef({});
 	const cooldownMapRef = useRef({});
 	const prevRoomRef = useRef(null);
+	const activeRoomRef = useRef(roomKey);
 	const wasEditingRef = useRef(false);
 
-	const roomKey = groupDmId ? `grp:${groupDmId}` : dmUserId ? `dm:${dmUserId}` : channelId ? `ch:${channelId}` : "";
-	useEffect(() => {
+	useLayoutEffect(() => {
+		activeRoomRef.current = roomKey;
 		if (prevRoomRef.current && prevRoomRef.current !== roomKey && !wasEditingRef.current) {
 			draftsRef.current[prevRoomRef.current] = text;
 		}
@@ -189,6 +199,10 @@ export default function ChatComposer({
 			setPollQuestion("");
 			setPollOptions(["", ""]);
 			setShowSchedule(false);
+			setShowEmoji(false);
+			setError("");
+			setNotice("");
+			setDismissedSuggestion(null);
 		}
 	}, [roomKey]);
 
@@ -209,8 +223,9 @@ export default function ChatComposer({
 		if (showEmoji) loadCustomEmojis();
 	}, [showEmoji, loadCustomEmojis]);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (editingMsg) {
+			if (!wasEditingRef.current && roomKey) draftsRef.current[roomKey] = text;
 			wasEditingRef.current = true;
 			setText(editingMsg.text || "");
 			setTimeout(() => textareaRef.current?.focus(), 0);
@@ -274,7 +289,7 @@ export default function ChatComposer({
 
 	// Discord-style @ mention autocomplete candidates
 	const mentionMatch = !editingMsg ? text.match(/(?:^|\s)@([a-z0-9_.\-]*)$/i) : null;
-	const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : null;
+	const mentionQuery = mentionMatch && dismissedSuggestion !== text ? mentionMatch[1].toLowerCase() : null;
 	const mentionOptions = mentionQuery === null ? [] : [
 		...(isModOrAdmin && !dmUserId ? [
 			{ key: "everyone", insert: "@everyone ", label: "@everyone", desc: "Notify all members in this server", color: "#faa61a", kind: "special" },
@@ -307,7 +322,7 @@ export default function ChatComposer({
 	};
 
 	// Slash command autocomplete when typing "/" at start
-	const slashMatch = !editingMsg && text.startsWith("/") && !text.includes(" ") ? text.toLowerCase() : null;
+	const slashMatch = !editingMsg && dismissedSuggestion !== text && text.startsWith("/") && !text.includes(" ") ? text.toLowerCase() : null;
 	const slashOptions = slashMatch !== null
 		? SLASH_COMMANDS.filter((c) => c.cmd.startsWith(slashMatch))
 		: [];
@@ -328,6 +343,7 @@ export default function ChatComposer({
 	};
 
 	const handleKeyDown = (e) => {
+		if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
 		if (slashOptions.length > 0) {
 			if (e.key === "ArrowDown") {
 				e.preventDefault();
@@ -348,7 +364,7 @@ export default function ChatComposer({
 			}
 			if (e.key === "Escape") {
 				e.preventDefault();
-				setText("");
+				setDismissedSuggestion(text);
 				return;
 			}
 		}
@@ -370,7 +386,7 @@ export default function ChatComposer({
 			}
 			if (e.key === "Escape") {
 				e.preventDefault();
-				setText((prev) => prev.replace(/@[a-z0-9_.\-]*$/i, ""));
+				setDismissedSuggestion(text);
 				return;
 			}
 		}
@@ -603,9 +619,10 @@ export default function ChatComposer({
 		try {
 			if (editingMsg) {
 				await api("PUT", `${BASE}/messages/${editingMsg.id}`, { text: trimmed });
-				onEditCancel?.();
-				setText("");
-				onSent?.();
+				if (activeRoomRef.current === roomKey) {
+					onEditCancel?.();
+					onSent?.();
+				}
 			} else {
 				const remindMatch = trimmed.match(/^\/remind\s+(\d+(?:\.\d+)?)\s+(.+)$/is);
 				if (remindMatch && readyFiles.length === 0 && !validPoll) {
@@ -622,10 +639,12 @@ export default function ChatComposer({
 						sendAt: Date.now() + Math.round(mins * 60000),
 						type: "reminder",
 					});
-					setText("");
-					if (roomKey) draftsRef.current[roomKey] = "";
-					setNotice(`Reminder set for ${mins} minute${mins === 1 ? "" : "s"}!`);
-					setTimeout(() => setNotice(""), 3000);
+					if (activeRoomRef.current === roomKey) setText((current) => current === text ? "" : current);
+					if (roomKey && draftsRef.current[roomKey] === text) draftsRef.current[roomKey] = "";
+					if (activeRoomRef.current === roomKey) {
+						setNotice(`Reminder set for ${mins} minute${mins === 1 ? "" : "s"}!`);
+						setTimeout(() => setNotice(""), 3000);
+					}
 					return;
 				}
 
@@ -684,21 +703,23 @@ export default function ChatComposer({
 				};
 				await api("POST", targetEndpoint, body);
 				startSlowmodeCooldown();
-				setText("");
-				if (roomKey) draftsRef.current[roomKey] = "";
+				if (activeRoomRef.current === roomKey) setText((current) => current === text ? "" : current);
+				if (roomKey && draftsRef.current[roomKey] === text) draftsRef.current[roomKey] = "";
 				const sentIds = new Set(readyFiles.map((f) => f.fileId));
-				setPendingFiles((prev) => prev.filter((p) => !sentIds.has(p.fileId) && !p.error));
-				setShowPoll(false);
-				setPollQuestion("");
-				setPollOptions(["", ""]);
-				onReplyCancel?.();
-				onSent?.();
+				setPendingFiles((prev) => prev.filter((p) => !sentIds.has(p.fileId)));
+				if (activeRoomRef.current === roomKey) {
+					setShowPoll(false);
+					setPollQuestion("");
+					setPollOptions(["", ""]);
+					onReplyCancel?.();
+					onSent?.();
+				}
 			}
 		} catch (e) {
-			setError(e.message);
+			if (activeRoomRef.current === roomKey) setError(e.message);
 		} finally {
 			setSending(false);
-			setTimeout(() => textareaRef.current?.focus(), 0);
+			if (activeRoomRef.current === roomKey) setTimeout(() => textareaRef.current?.focus(), 0);
 		}
 	};
 
@@ -728,14 +749,16 @@ export default function ChatComposer({
 				text: trimmed,
 				sendAt: ts,
 			});
-			setText("");
-			if (roomKey) draftsRef.current[roomKey] = "";
-			setShowSchedule(false);
-			setScheduleAt("");
-			setNotice(`Message scheduled for ${new Date(ts).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}`);
-			setTimeout(() => setNotice(""), 3500);
+			if (roomKey && draftsRef.current[roomKey] === text) draftsRef.current[roomKey] = "";
+			if (activeRoomRef.current === roomKey) {
+				setText((current) => current === text ? "" : current);
+				setShowSchedule(false);
+				setScheduleAt("");
+				setNotice(`Message scheduled for ${new Date(ts).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}`);
+				setTimeout(() => setNotice(""), 3500);
+			}
 		} catch (e) {
-			setError(e.message);
+			if (activeRoomRef.current === roomKey) setError(e.message);
 		} finally {
 			setSending(false);
 		}
@@ -846,8 +869,8 @@ export default function ChatComposer({
 
 	return (
 		<div className="c2-composer">
-			{error && <div className="c2-banner error" style={{ marginBottom: 4 }}>{error}</div>}
-			{notice && <div className="c2-banner info" style={{ marginBottom: 4 }}>{notice}</div>}
+			{error && <div role="alert" className="c2-banner error" style={{ marginBottom: 4 }}>{error}</div>}
+			{notice && <div role="status" className="c2-banner info" style={{ marginBottom: 4 }}>{notice}</div>}
 
 			{pendingFiles.length > 0 && (
 				<div className="c2-pending-files">
@@ -1083,7 +1106,10 @@ export default function ChatComposer({
 									key={opt.cmd}
 									type="button"
 									className={`c2-mention-item${idx === slashIndex ? " active" : ""}`}
-									onMouseDown={(e) => { e.preventDefault(); applySlash(opt); }}
+									role="option"
+									aria-selected={idx === slashIndex}
+									onMouseDown={(e) => e.preventDefault()}
+									onClick={() => applySlash(opt)}
 								>
 									<span className="c2-mention-label" style={{ color: "#8ab4f8", fontFamily: "monospace" }}>
 										{opt.usage}
@@ -1101,7 +1127,10 @@ export default function ChatComposer({
 									key={opt.key}
 									type="button"
 									className={`c2-mention-item${idx === mentionIndex ? " active" : ""}`}
-									onMouseDown={(e) => { e.preventDefault(); applyMention(opt); }}
+									role="option"
+									aria-selected={idx === mentionIndex}
+									onMouseDown={(e) => e.preventDefault()}
+									onClick={() => applyMention(opt)}
 								>
 									<span className="c2-mention-label" style={opt.color ? { color: opt.color } : undefined}>
 										{opt.kind === "member" && (
@@ -1128,6 +1157,8 @@ export default function ChatComposer({
 					<textarea
 						ref={textareaRef}
 						className="c2-composer-textarea"
+						aria-label={`Message ${targetLabel || "conversation"}`}
+						maxLength={2000}
 						onPaste={(e) => {
 							const files = Array.from(e.clipboardData?.files || []);
 							if (!files.length || editingMsg) return;
@@ -1138,6 +1169,7 @@ export default function ChatComposer({
 						value={text}
 						onChange={(e) => {
 							setText(e.target.value);
+							setDismissedSuggestion(null);
 							e.target.style.height = "auto";
 							e.target.style.height = Math.min(e.target.scrollHeight, 200) + "px";
 						}}

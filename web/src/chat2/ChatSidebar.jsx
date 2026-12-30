@@ -68,6 +68,7 @@ export default function ChatSidebar({
 	me,
 }) {
 	const [dmFilter, setDmFilter] = useState("");
+	const [channelFilter, setChannelFilter] = useState("");
 	const [showStatusMenu, setShowStatusMenu] = useState(false);
 	const statusMenuRef = useRef(null);
 
@@ -271,6 +272,9 @@ export default function ChatSidebar({
 							</button>
 						)}
 					</div>
+					<div className="c2-channel-filter">
+						<input className="c2-dm-search-input" aria-label="Filter text channels" placeholder="Find a channel" value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} />
+					</div>
 
 					<div className="c2-sidebar-scroll">
 						<div className="c2-section-label">
@@ -285,7 +289,7 @@ export default function ChatSidebar({
 								</button>
 							)}
 						</div>
-						{(channels || []).map((ch) => {
+						{(channels || []).filter((ch) => String(ch.name || "").toLowerCase().includes(channelFilter.trim().toLowerCase())).map((ch) => {
 							const unread = unreadChannels?.[ch.id] || 0;
 							const mentions = mentionChannels?.[ch.id] || 0;
 							const isActive = ch.id === activeChannelId;

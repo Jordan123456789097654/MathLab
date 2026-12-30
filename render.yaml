@@ -7,12 +7,16 @@ services:
     plan: starter
     buildCommand: npm install && npm --prefix web install && npm --prefix web run build
     startCommand: npm start
-    healthCheckPath: /
+    healthCheckPath: /health/ready
     disk:
       name: mathlab-data
       mountPath: /var/data
       sizeGB: 1
     envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
       - key: NODE_VERSION
         value: "20"
       - key: HOST

@@ -122,6 +122,7 @@ function ShelfApp({ app, isOpen, isActive, onOpen, onContextMenu }) {
 				(isOpen   ? " os-shelf-app-open"   : "") +
 				(isActive ? " os-shelf-app-active" : "")
 			}
+			data-app-id={app.id}
 			onClick={onOpen}
 			onContextMenu={onContextMenu}
 			title={app.title}
@@ -435,7 +436,7 @@ export default function Shelf({
 				className={"os-shelf-launcher" + (launcherOpen ? " active" : "")}
 				onClick={onToggleLauncher}
 				aria-label="Launcher"
-				title="Launcher"
+				title="Launcher (Ctrl+Shift+P)"
 			>
 				<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
 					<path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/>
@@ -445,6 +446,7 @@ export default function Shelf({
 			{/* Separator */}
 			<div className="os-shelf-sep" />
 
+			<div className="os-shelf-apps">
 			{/* Pinned apps */}
 			{pinnedApps.map(app => (
 				<ShelfApp
@@ -469,7 +471,8 @@ export default function Shelf({
 				/>
 			))}
 
-			<div className="os-shelf-spacer" />
+			</div>
+			<div className="os-shelf-tray-group">
 
 			{/* Bell Schedule Pill */}
 			<div className="os-bell-shelf-wrap" ref={bellWrapRef}>
@@ -536,6 +539,7 @@ export default function Shelf({
 				betaUnlocked={betaUnlocked}
 				onExitBeta={onExitBeta}
 			/>
+			</div>
 
 			{/* Context menu (portal) */}
 			{menuEl}

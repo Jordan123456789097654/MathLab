@@ -1,5 +1,5 @@
 import { workArea } from "./workArea.js";
-import { useEffect, useRef, useState, useCallback } from "react";
+import { Suspense, useEffect, useRef, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useWindows } from "./WindowManager.jsx";
 import { appById } from "../apps/registry.js";
@@ -421,7 +421,9 @@ export default function WindowFrame({ window: win }) {
 				{/* ── App content ── */}
 				<div className="os-window-content">
 					<CrashBoundary appId={win.appId} onClose={() => closeWindow(win.id)}>
-						<AppComponent windowId={win.id} props={win.props} />
+						<Suspense fallback={<div className="os-app-loading" role="status">Loading app…</div>}>
+							<AppComponent windowId={win.id} props={win.props} />
+						</Suspense>
 					</CrashBoundary>
 				</div>
 

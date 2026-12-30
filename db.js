@@ -90,7 +90,41 @@ export const SHAPE = {
 	"shop.ledger": "list",
 	gameReports: "list",
 	themes: "list",
+	supportChats: "list",
+	banAppeals: "list",
+	autoBackups: "list",
+	leaderboards: "map",
+	osSync: "map",
+	webhooks: "map",
+	proxyThrottles: "single",
+	"ai.logs": "list",
+	"ai.modActions": "list",
+	"ai.reportReviews": "list",
+	"ai.chatModeration": "single",
+	"chatV2.automod": "single",
+	"chatV2.customEmojis": "list",
+	"chatV2.scheduledMessages": "list",
+	"chatV2.roles": "list",
 };
+
+const SHAPE_ROOTS = new Set(Object.keys(SHAPE).filter((s) => s.includes(".")).map((s) => s.split(".")[0]));
+
+// Parts of the data that SHAPE does not list. They are stored whole, as single values, so a new
+// feature's data still survives a restart when nobody remembered to add it to SHAPE.
+export function unlistedScopes(db) {
+	const out = [];
+	for (const [root, value] of Object.entries(db)) {
+		if (value === undefined || SHAPE[root]) continue;
+		if (!SHAPE_ROOTS.has(root)) {
+			out.push(root);
+		} else if (value && typeof value === "object" && !Array.isArray(value)) {
+			for (const [sub, v] of Object.entries(value)) {
+				if (v !== undefined && !SHAPE[root + "." + sub]) out.push(root + "." + sub);
+			}
+		}
+	}
+	return out;
+}
 
 const SEP = "\u0000";
 
@@ -151,6 +185,10 @@ function listKey(item, seen) {
 	return "h:" + h + ":" + n;
 }
 
+function fingerprint(scope, pos, data) {
+	return crypto.createHash("sha256").update(canonical([pos, data])).digest("hex");
+}
+
 // Turns the in-memory object into a flat map of records, each with a fingerprint and frozen JSON snapshot.
 function flatten(db) {
 	const out = new Map();
@@ -158,7 +196,7 @@ function flatten(db) {
 		const safeKey = String(key).replace(/\u0000/g, "");
 		const clean = stripNul(data ?? null);
 		const json = JSON.stringify(clean);
-		out.set(scope + SEP + safeKey, { scope, key: safeKey, pos, json, fp: canonical([pos, clean]) });
+		out.set(scope + SEP + safeKey, { scope, key: safeKey, pos, json, fp: fingerprint(scope, pos, clean) });
 	};
 	for (const [scope, shape] of Object.entries(SHAPE)) {
 		const value = getAt(db, scope);
@@ -172,10 +210,12 @@ function flatten(db) {
 			add(scope, "_", 0, value);
 		}
 	}
+	for (const scope of unlistedScopes(db)) add(scope, "_", 0, getAt(db, scope));
 	return out;
 }
 
-export async function openStore(connectionString) {
+// createPool can be replaced in tests.
+export async function openStore(connectionString, { createPool = (options) => new pg.Pool(options) } = {}) {
 	if (!connectionString) {
 		throw new Error("DATABASE_URL is not set. Add a PostgreSQL database and set DATABASE_URL (see README).");
 	}
@@ -186,6 +226,7 @@ export async function openStore(connectionString) {
 		const filePath = connectionString.slice(5);
 		const store = { empty: true };
 		let chain = Promise.resolve();
+		let lastSave = chain;
 		let dirty = false;
 		let latestDb = null;
 		store.load = async function load() {
@@ -205,22 +246,25 @@ export async function openStore(connectionString) {
 		}
 		store.save = function save(dbObj) {
 			latestDb = dbObj;
-			if (dirty) return chain;
+			if (dirty) return lastSave;
 			dirty = true;
-			chain = chain.then(async () => {
+			const job = chain.then(async () => {
 				dirty = false;
 				if (latestDb) await writeFileOnce(latestDb);
-			}).catch((err) => console.error("File database save failed:", err.message));
-			return chain;
+			});
+			lastSave = job;
+			chain = job.catch((err) => console.error("File database save failed:", err.message));
+			return job;
 		};
-		store.flush = () => chain;
+		store.flush = () => lastSave;
+		store.ready = () => lastSave;
 		store.close = async () => { await chain; };
 		return store;
 	}
-	const pool = new pg.Pool({
+	const pool = createPool({
 		connectionString,
 		max: 4,
-		ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED === "true" } : undefined,
+		ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false" } : undefined,
 	});
 	pool.on("error", (err) => console.error("Database connection error:", err.message));
 	await pool.query(`
@@ -234,7 +278,8 @@ export async function openStore(connectionString) {
 
 	// Fingerprints of what is currently stored, so save() can tell what changed.
 	let saved = new Map();
-	let chain = Promise.resolve();
+		let chain = Promise.resolve();
+	let lastSave = chain;
 	let dirty = false;
 	let latestDb = null;
 	const store = { empty: true };
@@ -246,9 +291,10 @@ export async function openStore(connectionString) {
 		saved = new Map();
 		store.empty = rows.length === 0;
 		for (const r of rows) {
-			const shape = SHAPE[r.scope];
+			// Unlisted parts are stored as one "_" row. Any other unlisted row is left over from a removed feature.
+			const shape = SHAPE[r.scope] || (r.key === "_" ? "single" : null);
 			if (!shape) continue;
-			saved.set(r.scope + SEP + r.key, canonical([r.pos, r.data]));
+			saved.set(r.scope + SEP + r.key, fingerprint(r.scope, r.pos, r.data));
 			if (shape === "single") {
 				setAt(db, r.scope, r.data);
 				continue;
@@ -272,12 +318,16 @@ export async function openStore(connectionString) {
 		const client = await pool.connect();
 		try {
 			await client.query("BEGIN");
-			for (const [, rec] of upserts) {
-				await client.query(
-					`INSERT INTO records (scope, key, pos, data) VALUES ($1, $2, $3, $4::jsonb)
-					 ON CONFLICT (scope, key) DO UPDATE SET pos = EXCLUDED.pos, data = EXCLUDED.data`,
-					[rec.scope, rec.key, rec.pos, rec.json]
-				);
+			for (let offset = 0; offset < upserts.length; offset += 100) {
+				const batch = upserts.slice(offset, offset + 100);
+				const values = [];
+				const slots = batch.map(([, rec], i) => {
+					values.push(rec.scope, rec.key, rec.pos, rec.json);
+					const n = i * 4;
+					return `($${n + 1}, $${n + 2}, $${n + 3}, $${n + 4}::jsonb)`;
+				});
+				await client.query(`INSERT INTO records (scope, key, pos, data) VALUES ${slots.join(", ")}
+					ON CONFLICT (scope, key) DO UPDATE SET pos = EXCLUDED.pos, data = EXCLUDED.data`, values);
 			}
 			for (const id of deletes) {
 				const sepIdx = id.indexOf(SEP);
@@ -299,17 +349,20 @@ export async function openStore(connectionString) {
 	// Coalesces rapid save() calls so bursts don't queue redundant full-DB walks.
 	store.save = function save(db) {
 		latestDb = db;
-		if (dirty) return chain;
+		if (dirty) return lastSave;
 		dirty = true;
-		chain = chain.then(async () => {
+		const job = chain.then(async () => {
 			dirty = false;
 			if (latestDb) await flushOnce(latestDb);
-		}).catch((err) => console.error("Database save failed:", err.message));
-		return chain;
+		});
+		lastSave = job;
+		chain = job.catch((err) => console.error("Database save failed:", err.message));
+		return job;
 	};
 
 	// Resolves once every queued save has finished.
-	store.flush = () => chain;
+	store.flush = () => lastSave;
+	store.ready = async () => { await lastSave; await pool.query("SELECT 1"); };
 
 	store.close = async () => {
 		await chain;

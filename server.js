@@ -41,6 +41,9 @@ function refreshBlocklist() {
 import { createChatV2 } from "./server/chat-v2/index.js";
 import { createMultiplayer } from "./server/multiplayer.js";
 import { validPage } from "./server/custom-pages.js";
+import { installShutdownHandlers } from "./server/lifecycle.js";
+import { createRequestLimits } from "./server/request-limits.js";
+import { sha256, safeEqual, hashPassword, checkPassword } from "./server/auth-crypto.js";
 
 // Refuse connections to blocked sites (adult sites etc). Checked on every Wisp stream.
 // The Wisp blacklist is set by refreshBlocklist() once the database is ready.
@@ -625,7 +628,11 @@ const PORT = Number(process.env.PORT) || 8091;
 const HOST = process.env.HOST || "127.0.0.1";
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const LEGACY_FILE = path.join(DATA_DIR, "db.json"); // the old JSON store, imported once on first start
-const PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || "").replace(/\/$/, "");
+const PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : "") || process.env.RENDER_EXTERNAL_URL || "").replace(/\/$/, "");
+const { rateLimited, clientIp } = createRequestLimits({ trustProxy: process.env.TRUST_PROXY === "true" || Boolean(PUBLIC_ORIGIN) });
+if (process.env.NODE_ENV === "production" && !PUBLIC_ORIGIN.startsWith("https://")) {
+	throw new Error("Set PUBLIC_ORIGIN to the public HTTPS origin in production.");
+}
 const SECURE_COOKIES = PUBLIC_ORIGIN.startsWith("https://");
 const ALLOWED_ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`, PUBLIC_ORIGIN].filter(Boolean));
 const ADMIN_EMAILS = (process.env.ADMIN_USERNAMES || "jordan")
@@ -1812,16 +1819,6 @@ function safeDecode(value) {
 	}
 }
 
-function sha256(text) {
-	return crypto.createHash("sha256").update(text).digest("hex");
-}
-
-function safeEqual(a, b) {
-	const x = Buffer.from(a);
-	const y = Buffer.from(b);
-	return x.length === y.length && crypto.timingSafeEqual(x, y);
-}
-
 function pruneExpired() {
 	const now = Date.now();
 	for (const [key, session] of Object.entries(db.sessions)) {
@@ -1864,45 +1861,6 @@ function audit(actor, action, target = "") {
 			timestamp: now,
 		});
 	}
-}
-
-// ---------- rate limiting (in memory) ----------
-
-const windows = new Map();
-const TRUST_PROXY = process.env.TRUST_PROXY === "true" || Boolean(PUBLIC_ORIGIN);
-
-function rateLimited(key, max, windowMs) {
-	const now = Date.now();
-	let entry = windows.get(key);
-	if (!entry || entry.reset < now) {
-		entry = { count: 0, reset: now + windowMs };
-		windows.delete(key);
-		windows.set(key, entry);
-	}
-	entry.count++;
-	// Bound map size so spoofed keys cannot cause unbounded memory or O(N) scans.
-	if (windows.size > 10000) {
-		for (const [k, v] of windows) {
-			if (v.reset < now) windows.delete(k);
-		}
-		while (windows.size > 10000) {
-			const oldest = windows.keys().next().value;
-			if (oldest === undefined) break;
-			windows.delete(oldest);
-		}
-	}
-	return entry.count > max;
-}
-
-function clientIp(req) {
-	if (TRUST_PROXY) {
-		const forwarded = req.headers["x-forwarded-for"];
-		if (typeof forwarded === "string" && forwarded.length) {
-			const parts = forwarded.split(",").map((s) => s.trim()).filter(Boolean);
-			if (parts.length) return parts[parts.length - 1];
-		}
-	}
-	return req.socket.remoteAddress || "unknown";
 }
 
 // ---------- email (Resend) ----------
@@ -2150,7 +2108,7 @@ function renameUserAccount(oldName, newName) {
 }
 
 // Passwords are stored as salted scrypt hashes, never in plain text.
-const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 };
+
 const COMMON_PASSWORDS = new Set([
 	"password",
 	"password1",
@@ -2163,21 +2121,6 @@ const COMMON_PASSWORDS = new Set([
 	"welcome1",
 	"iloveyou1",
 ]);
-
-function hashPassword(password) {
-	const salt = crypto.randomBytes(16).toString("hex");
-	const hash = crypto.scryptSync(password, salt, 64, SCRYPT_PARAMS).toString("hex");
-	return { v: 2, ...SCRYPT_PARAMS, salt, hash };
-}
-
-function checkPassword(password, record) {
-	if (typeof password !== "string" || !record || !record.salt || !record.hash) return false;
-	const opts = record.v === 2
-		? { N: Number(record.N) || 16384, r: Number(record.r) || 8, p: Number(record.p) || 1 }
-		: SCRYPT_PARAMS;
-	const hash = crypto.scryptSync(password, record.salt, 64, opts).toString("hex");
-	return safeEqual(hash, record.hash);
-}
 
 function validatePasswordStrength(password) {
 	if (typeof password !== "string" || password.length < 1 || password.length > 128) {
@@ -6118,6 +6061,14 @@ const server = http.createServer((req, res) => {
 		res.writeHead(400, { "Content-Type": "text/plain" }).end("Bad request");
 		return;
 	}
+	if (req.method === "GET" && pathname === "/health/live") {
+		return sendJson(res, 200, { status: "ok" });
+	}
+	if (req.method === "GET" && pathname === "/health/ready") {
+		store.ready().then(() => sendJson(res, 200, { status: "ready" }))
+			.catch(() => sendJson(res, 503, { status: "unavailable" }));
+		return;
+	}
 	if (pathname.startsWith("/api/")) {
 		handleApi(req, res, pathname).catch((err) => {
 			logError(err, pathname);
@@ -6427,21 +6378,7 @@ server.on("upgrade", (req, socket, head) => {
 	}
 });
 
-process.on("uncaughtException", (err) => {
-	logError(err, "uncaughtException");
-});
-process.on("unhandledRejection", (reason) => {
-	logError(reason instanceof Error ? reason : new Error(String(reason)), "unhandledRejection");
-});
-
-// Let pending saves finish before the process exits, so a deploy or restart doesn't lose the last change.
-for (const signal of ["SIGTERM", "SIGINT"]) {
-	process.once(signal, async () => {
-		server.close();
-		await store.close().catch(() => {});
-		process.exit(0);
-	});
-}
+installShutdownHandlers({ server, store, logError });
 
 server.listen(PORT, HOST, () => {
 	refreshBlocklist();

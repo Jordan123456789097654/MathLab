@@ -5,11 +5,15 @@ import { visibleApps } from "../apps/registry.js";
 import { Icon } from "../icons/OsIcon.jsx";
 import { isComingSoon } from "../apps/comingSoon.js";
 import { isKilled } from "../apps/killed.js";
-import { GROUPS as SETTINGS_SECTIONS } from "../apps/SettingsApp.jsx";
+import { GROUPS as SETTINGS_SECTIONS } from "../apps/settingsGroups.js";
 
 const RECENT_KEY = "mathlabos-recent-apps";
 const VISIBILITY_KEY = "mathlabos-app-visibility-v1";
 const MAX_RECENT = 5;
+const COMMANDS = [
+	{ id: "overview", label: "Show window overview", keywords: "windows desks switch" },
+	{ id: "lock", label: "Lock screen", keywords: "session secure" },
+];
 
 function getHiddenAppIds() {
 	try {
@@ -58,6 +62,7 @@ function AppButton({ app, onOpen, small = false, selected = false }) {
 	const locked = killed || isComingSoon(app.id);
 	return (
 		<button
+			data-app-id={app.id}
 			className={
 				"os-launcher-app" +
 				(small ? " os-launcher-app-small" : "") +
@@ -79,7 +84,7 @@ function AppButton({ app, onOpen, small = false, selected = false }) {
 	);
 }
 
-export default function Launcher({ openApp, onClose, betaUnlocked }) {
+export default function Launcher({ openApp, onClose, betaUnlocked, onCommand }) {
 	const [query, setQuery] = useState("");
 	const [recent, setRecent] = useState(() => loadRecent());
 	const [hiddenIds, setHiddenIds] = useState(() => getHiddenAppIds());
@@ -124,6 +129,7 @@ export default function Launcher({ openApp, onClose, betaUnlocked }) {
 	const settingMatches = q
 		? SETTINGS_SECTIONS.filter(s => (s.label + " " + s.keywords).toLowerCase().includes(q))
 		: [];
+	const commandMatches = q ? COMMANDS.filter((c) => (c.label + " " + c.keywords).toLowerCase().includes(q)) : [];
 
 	const recentApps = recent
 		.map(id => allVisible.find(a => a.id === id))
@@ -135,6 +141,7 @@ export default function Launcher({ openApp, onClose, betaUnlocked }) {
 			.filter(a => !isKilled(a.id) && !isComingSoon(a.id))
 			.map(a => ({ type: "app", id: a.id })),
 		...settingMatches.map(s => ({ type: "setting", id: s.id })),
+		...commandMatches.map(c => ({ type: "command", id: c.id })),
 	];
 
 	useEffect(() => {
@@ -152,6 +159,9 @@ export default function Launcher({ openApp, onClose, betaUnlocked }) {
 		if (!target) return;
 		if (target.type === "app") {
 			handleOpen(target.id);
+		} else if (target.type === "command") {
+			onCommand?.(target.id);
+			onClose?.();
 		} else {
 			openApp("settings", { section: target.id });
 			onClose?.();
@@ -187,7 +197,7 @@ export default function Launcher({ openApp, onClose, betaUnlocked }) {
 						ref={inputRef}
 						type="text"
 						className="os-launcher-search"
-						placeholder="Search apps, settings, or = 2+2…"
+						placeholder="Search apps, settings, commands, or = 2+2…"
 						value={query}
 						onChange={e => setQuery(e.target.value)}
 						onKeyDown={onSearchKeyDown}
@@ -219,7 +229,7 @@ export default function Launcher({ openApp, onClose, betaUnlocked }) {
 					</section>
 				)}
 
-				{(filtered.length > 0 || (settingMatches.length === 0 && calcResult === null)) && (
+				{(filtered.length > 0 || (settingMatches.length === 0 && commandMatches.length === 0 && calcResult === null)) && (
 					<section className="os-launcher-section">
 						{!q && <h3 className="os-launcher-section-title">All apps</h3>}
 						{filtered.length === 0 ? (
@@ -258,6 +268,12 @@ export default function Launcher({ openApp, onClose, betaUnlocked }) {
 						</div>
 					</section>
 				)}
+				{commandMatches.length > 0 && <section className="os-launcher-section">
+					<h3 className="os-launcher-section-title">Commands</h3>
+					<div className="os-launcher-settings-list">{commandMatches.map((c) => <button key={c.id}
+						className={"os-launcher-setting" + (activeTarget?.type === "command" && activeTarget.id === c.id ? " active" : "")}
+						onClick={() => activateTarget({ type: "command", id: c.id })}>{c.label}</button>)}</div>
+				</section>}
 			</div>
 		</div>
 	);

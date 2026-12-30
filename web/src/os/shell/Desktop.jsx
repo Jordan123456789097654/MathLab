@@ -62,8 +62,8 @@ const WALLPAPER_DEFS = [
 	{ name: "Tidal Wave",     bg: "linear-gradient(145deg,#042f2e 0%,#065f46 30%,#059669 55%,#34d399 80%,#6ee7b7 100%)" },
 ];
 
-export const GRADIENTS = WALLPAPER_DEFS.map((w) => LOGO + ", " + w.bg);
-export const WALLPAPER_NAMES = WALLPAPER_DEFS.map((w) => w.name);
+export const GRADIENTS = WALLPAPER_DEFS.map((w, i) => i === 0 ? "url(/alpine-desktop.svg) center / cover no-repeat" : LOGO + ", " + w.bg);
+export const WALLPAPER_NAMES = WALLPAPER_DEFS.map((w, i) => i === 0 ? "Alpine Morning" : w.name);
 
 export const DYNAMIC_WALLPAPERS = [
 	{ id: "waves", name: "Gradient Waves" },
@@ -735,6 +735,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 					<button
 						key={app.id}
 						className="os-desktop-icon"
+						data-app-id={app.id}
 						onDoubleClick={() => openApp(app.id)}
 						onKeyDown={e => {
 							if (e.key === "Enter" || e.key === " ") {

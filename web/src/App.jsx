@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { Icon } from "./components/Icons.jsx";
 import { api } from "./lib/api.js";
 import ForcePasswordChange from "./components/ForcePasswordChange.jsx";
@@ -19,7 +19,6 @@ import Admin from "./components/Admin.jsx";
 import Extensions from "./components/Extensions.jsx";
 import ScreenshotAnnotator from "./components/ScreenshotAnnotator.jsx";
 import { BookmarkBar, BookmarkManager } from "./components/Bookmarks.jsx";
-import ChatV2App from "./chat2/ChatV2App.jsx";
 import Pending from "./components/Pending.jsx";
 import OSRoot from "./os/OSRoot.jsx";
 import SignInScreen from "./components/SignInScreen.jsx";
@@ -30,6 +29,8 @@ import "./browser/browser-features.css";
 import { isBlockedHostname, blockInfo, refreshBlocklist } from "./lib/blockedSites.js";
 import { getSavedCloakId, applyTabCloak, installCloakObserver, syncTabCloakFromAccount } from "./lib/tabCloak.js";
 import DevelopersPortal from "./components/DevelopersPortal.jsx";
+
+const ChatV2App = lazy(() => import("./chat2/ChatV2App.jsx"));
 
 function PanicClassroomOverlay({ onRestore, mode = "classroom" }) {
 	const [answers, setAnswers] = useState({});
@@ -2805,7 +2806,7 @@ function TabPage({
 					{page === "admin" && <Admin isAdmin={isAdmin} />}
 					{customPages[page] && <CustomPage data={customPages[page]} onOpen={(url) => onNavigate(url)} controller={controller} />}
 					{page === "extensions" && <Extensions state={state} account={account} change={change} onSignIn={onSignIn} />}
-					{page === "chat" && <ChatV2App windowId="browser-chat" />}
+					{page === "chat" && <Suspense fallback={<div role="status">Loading chat…</div>}><ChatV2App windowId="browser-chat" /></Suspense>}
 				</div>
 			)}
 		</>

@@ -2,6 +2,7 @@ import { StoreReviewTab } from "./AdminStore.jsx";
 import { UsersTab } from "./AdminUsers.jsx";
 import { SafetyTab } from "./AdminSafety.jsx";
 import { AdminAiTab } from "./AdminAiTab.jsx";
+import { AdminDiagnostics } from "./AdminDiagnostics.jsx";
 // AdminOsApp — admin-only OS Control Center.
 //
 // Tabs: Migration & Security | Storage | Users | Apps | Store Review | Safety | Crashes | Access Log | Blocked sites | Built-in pages
@@ -16,6 +17,7 @@ import { api, timeAgo } from "../../lib/api.js";
 import "./adminOs.css";
 
 const TABS = [
+	"Diagnostics",
 	"Migration & Security",
 	"Storage",
 	"Users",
@@ -61,6 +63,13 @@ function formatBackupSummary(summary) {
 
 function normalizeBackupDiff(res) {
 	if (!res) return [];
+	if (res.snapshotSummary && res.currentSummary) {
+		return Array.from(new Set([...Object.keys(res.snapshotSummary), ...Object.keys(res.currentSummary)])).map((key) => {
+			const snapshot = Number(res.snapshotSummary[key] ?? 0);
+			const live = Number(res.currentSummary[key] ?? 0);
+			return { key, snapshot, live, delta: live - snapshot };
+		});
+	}
 	if (Array.isArray(res.counts)) {
 		return res.counts.map((c) => ({
 			key: c.key || c.name || c.collection,
@@ -253,8 +262,10 @@ function MigrationSecurityTab() {
 				at: res?.at || res?.createdAt || null,
 				rows: normalizeBackupDiff(res),
 			});
+			return true;
 		} catch (e) {
 			setErr(e.message);
+			return false;
 		} finally {
 			setDiffBusyId("");
 		}
@@ -1046,13 +1057,18 @@ function MigrationSecurityTab() {
 											<button
 												type="button"
 												className="os-adminOs-btn os-adminOs-btn-danger"
-												disabled={isRestoring}
-												onClick={() => setConfirmRestoreId(id)}
+												disabled={isRestoring || isDiffBusy}
+												onClick={async () => { if (await handleInspectDiff(id)) setConfirmRestoreId(id); }}
 											>
 												Restore Snapshot
 											</button>
 										)}
 									</div>
+									{isConfirming && diffData?.id === id && <div role="alert" style={{ flexBasis: "100%", fontSize: 12, padding: "8px 0" }}>
+										<strong>Restore preview</strong>
+										<p>This replaces the current database with the snapshot. Counts below show current → restored.</p>
+										{diffData.rows.map((row) => <span key={row.key} style={{ display: "inline-block", marginRight: 12 }}>{row.key}: {row.live} → {row.snapshot}</span>)}
+									</div>}
 								</div>
 							);
 						})}
@@ -2058,7 +2074,7 @@ function GameReportsTab() {
 }
 
 export default function AdminOsApp({ windowId, props }) {
-	const [tab, setTab] = useState("Migration & Security");
+	const [tab, setTab] = useState("Diagnostics");
 	// isAdmin is checked on the client for display; the server enforces it on every request.
 	const isAdmin = props?.isAdmin === true || readAccountFlag();
 
@@ -2093,6 +2109,7 @@ export default function AdminOsApp({ windowId, props }) {
 				))}
 			</nav>
 			<div className="os-adminOs-content" role="tabpanel">
+				{tab === "Diagnostics" && <AdminDiagnostics />}
 				{tab === "Migration & Security" && <MigrationSecurityTab />}
 				{tab === "Storage"              && <StorageTab />}
 				{tab === "Users"                && <UsersTab />}

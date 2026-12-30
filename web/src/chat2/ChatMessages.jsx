@@ -778,6 +778,7 @@ export default function ChatMessages({
 	const [hasMore, setHasMore] = useState(true);
 	const [error, setError] = useState("");
 	const [lightboxFile, setLightboxFile] = useState(null);
+	const [newBelow, setNewBelow] = useState(0);
 	const listRef = useRef(null);
 	const atBottomRef = useRef(true);
 	const prependingRef = useRef(false);
@@ -829,6 +830,8 @@ export default function ChatMessages({
 		let cancelled = false;
 		const key = `${channelId || ""}:${dmUserId || ""}:${groupDmId || ""}`;
 		roomKeyRef.current = key;
+		setNewBelow(0);
+		atBottomRef.current = true;
 		setMessages([]);
 		setHasMore(true);
 		setError("");
@@ -868,10 +871,11 @@ export default function ChatMessages({
 		if (!el) return;
 		const onScroll = () => {
 			atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+			if (atBottomRef.current) setNewBelow(0);
 		};
 		el.addEventListener("scroll", onScroll, { passive: true });
 		return () => el.removeEventListener("scroll", onScroll);
-	}, [channelId, dmUserId]);
+	}, [channelId, dmUserId, groupDmId]);
 
 	useEffect(() => {
 		if (prependingRef.current) {
@@ -905,6 +909,7 @@ export default function ChatMessages({
 					);
 					return;
 				}
+				if (!atBottomRef.current) setNewBelow((count) => count + 1);
 				setMessages((prev) => {
 					if (prev.some((m) => m.id === event.message.id)) return prev;
 					return [...prev, event.message];
@@ -1051,7 +1056,7 @@ export default function ChatMessages({
 		}
 	};
 
-	if (!channelId && !dmUserId) {
+	if (!channelId && !dmUserId && !groupDmId) {
 		return (
 			<div className="c2-messages" style={{ display: "flex", alignItems: "center", justifyContent: "center", color: "#8e9297" }}>
 				Select a channel or DM to start chatting.
@@ -1060,7 +1065,8 @@ export default function ChatMessages({
 	}
 
 	return (
-		<div className="c2-messages" ref={listRef}>
+		<div className="c2-message-pane">
+		<div className="c2-messages" ref={listRef} role="log" aria-label="Conversation messages" aria-live="polite">
 			{error && <div className="c2-banner error">{error}</div>}
 			{hasMore && (
 				<div className="c2-load-more">
@@ -1163,6 +1169,12 @@ export default function ChatMessages({
 					</div>
 				</div>
 			)}
+		</div>
+		{newBelow > 0 && <button type="button" className="c2-jump-latest" onClick={() => {
+			if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+			atBottomRef.current = true;
+			setNewBelow(0);
+		}}>↓ {newBelow} new {newBelow === 1 ? "message" : "messages"}</button>}
 		</div>
 	);
 }

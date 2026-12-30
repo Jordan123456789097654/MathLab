@@ -21,6 +21,7 @@ import HolidayPopup from "../components/HolidayPopup.jsx";
 import "./os.css";
 import "./chrome-look.css";
 import "./chrome-v2.css";
+import "./desktop-refresh.css";
 import OsErrorBoundary from "./shell/OsErrorBoundary.jsx";
 import { autoUpdateInstalledApps } from "./apps/autoUpdate.js";
 import { initCloseWarning } from "./closeWarning.js";
@@ -726,10 +727,15 @@ function DesktopLayer({ account, onLock, onExit, hidden, betaUnlocked, onExitBet
 		};
 	}, []);
 
-	// Keyboard shortcuts: Task Manager, close launcher
+	// Keyboard shortcuts for the launcher and task manager.
 	useEffect(() => {
 		if (hidden) return undefined;
 		function onKey(e) {
+			if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyP") {
+				e.preventDefault();
+				setLauncherOpen((open) => !open);
+				return;
+			}
 			if (e.ctrlKey && e.shiftKey && e.key === "Escape") {
 				e.preventDefault();
 				openApp("taskmanager");
@@ -778,6 +784,10 @@ function DesktopLayer({ account, onLock, onExit, hidden, betaUnlocked, onExitBet
 			{launcherOpen && (
 				<Launcher
 					openApp={handleOpenApp}
+					onCommand={(id) => {
+						if (id === "overview") setOverviewOpen(true);
+						if (id === "lock") onLock();
+					}}
 					onClose={() => setLauncherOpen(false)}
 					betaUnlocked={betaUnlocked}
 				/>

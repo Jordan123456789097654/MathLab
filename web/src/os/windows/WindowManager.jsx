@@ -8,6 +8,7 @@ const WindowsContext = createContext(null);
 
 const STORAGE_KEY = "mathlabos-windows-v1";
 const DESKS_KEY = "mathlabos-desks-v1";
+const ACTIVE_DESK_KEY = "mathlabos-active-desk-v1";
 const FOCUS_KEY = "mathlabos-focus-v1";
 const MAX_DESKS = 4;
 
@@ -140,12 +141,20 @@ function defaultSizeFor(appId, wa) {
 
 export function WindowManagerProvider({ children }) {
 	const [desks, setDesks] = useState(loadDesks);
-	const [activeDeskId, setActiveDeskId] = useState(() => loadDesks()[0].id);
+	const [activeDeskId, setActiveDeskId] = useState(() => {
+		try {
+			const saved = localStorage.getItem(ACTIVE_DESK_KEY);
+			return desks.some((desk) => desk.id === saved) ? saved : desks[0].id;
+		} catch { return desks[0].id; }
+	});
 	const [windows, setWindows] = useState(loadFromStorage);
 	const [viewportTick, setViewportTick] = useState(0);
 	const [switcher, setSwitcher] = useState(null);
 
 	useEffect(() => { saveToStorage(windows); }, [windows]);
+	useEffect(() => {
+		try { localStorage.setItem(ACTIVE_DESK_KEY, activeDeskId); } catch {}
+	}, [activeDeskId]);
 	useEffect(() => {
 		try { localStorage.setItem(DESKS_KEY, JSON.stringify(desks)); } catch {}
 	}, [desks]);

@@ -13,6 +13,7 @@ import ChatWhiteboard from "./ChatWhiteboard.jsx";
 import ChatArcadeLobby from "./ChatArcadeLobby.jsx";
 import { useChatVoice, VoiceMediaRenderer, DmCallBanner } from "./ChatVoice.jsx";
 import "./chat2.css";
+import "./chat-refresh.css";
 
 const BASE = "/api/v2/chat";
 

@@ -4,3 +4,6 @@ data
 data-t6
 .git
 *.log
+mathlab-backup*.json
+.env
+.env.*
