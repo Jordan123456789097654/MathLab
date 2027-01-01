@@ -144,3 +144,55 @@
   .os-desktop-icons .os-desktop-icon { width: 76px; }
   .os-wallpaper-wordmark { top: 76%; width: min(180px, 36vw); }
 }
+
+/* Keep the launcher, apps and status controls together at the bottom. */
+.os-shelf {
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: 4px;
+  margin: 0 auto;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  min-width: 0;
+  height: 52px;
+  padding: 0 8px;
+  gap: 5px;
+  grid-template-columns: 40px minmax(0, 1fr) max-content;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 26px;
+  box-shadow: 0 4px 18px rgba(0,0,0,.24);
+}
+.os-shelf .os-shelf-launcher {
+  width: 38px;
+  height: 38px;
+  margin: 0;
+}
+.os-shelf .os-shelf-apps { gap: 2px; justify-content: flex-start; }
+.os-shelf .os-shelf-app { width: 38px; height: 40px; }
+.os-shelf .os-shelf-app-dot { bottom: 1px; }
+.os-shelf .os-shelf-tray-group { gap: 4px; }
+.os-shelf .os-bell-shelf-wrap { margin-right: 2px; }
+.os-shelf.os-shelf-hidden { transform: translateY(calc(100% + 8px)); }
+[data-shelf-style="bar"] .os-shelf {
+  bottom: 0;
+  width: 100%;
+  max-width: none;
+  height: var(--os-shelf-h);
+  border-radius: 0;
+  grid-template-columns: 40px minmax(0, 1fr) max-content;
+}
+[data-shelf-style="bar"] .os-shelf-apps { justify-content: safe center; }
+[data-shelf-style="pill"] .os-shelf.os-shelf-hidden {
+  transform: translate(-50%, calc(100% + 16px));
+}
+@media (max-width: 600px) {
+  .os-shelf { gap: 3px; padding: 0 5px; }
+  .os-shelf .os-shelf-app { width: 34px; }
+  .os-shelf .os-shelf-app-icon { width: 28px; height: 28px; }
+}
+
+/* Extend wallpaper behind the floating dock. */
+.os-desktop { bottom: 0; }
+
+[data-shelf-style="bar"] .os-desktop { bottom: var(--os-shelf-h); }
