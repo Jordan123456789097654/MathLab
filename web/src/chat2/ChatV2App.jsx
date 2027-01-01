@@ -76,7 +76,7 @@ function UserAvatar({ user, online, size = 36, bgBorder = "#313338" }) {
 			<div className="c2-dm-avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}>
 				{user?.avatarFileId && !imgFailed
 					? <img src={fileUrl(user.avatarFileId)} alt="" onError={() => setImgFailed(true)} />
-					: <span style={{ color }}>{initials}</span>
+					: <span className="c2-avatar-initial" style={{ backgroundColor: `color-mix(in srgb, ${color} 45%, #202733)` }}>{initials}</span>
 				}
 			</div>
 			{online !== undefined && (
@@ -1366,6 +1366,17 @@ export default function ChatV2App({ windowId, props }) {
 	const [showProfile, setShowProfile] = useState(false);
 	const [showModerate, setShowModerate] = useState(false);
 	const [showMembers, setShowMembers] = useState(true);
+	const chatLayoutRef = useRef(null);
+	const membersChosenRef = useRef(false);
+	useEffect(() => {
+		const node = chatLayoutRef.current;
+		if (!node || typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(([entry]) => {
+			if (!membersChosenRef.current) setShowMembers(entry.contentRect.width >= 900);
+		});
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, []);
 	const [serverMembers, setServerMembers] = useState([]);
 	const [showWhiteboard, setShowWhiteboard] = useState(false);
 	const [showScheduled, setShowScheduled] = useState(false);
@@ -2023,7 +2034,7 @@ export default function ChatV2App({ windowId, props }) {
 	const showingFriendsMain = viewMode === "home" && showFriends && !activeDmUserId && !activeGroupDmId;
 
 	return (
-		<div className="c2-layout">
+		<div className="c2-layout" ref={chatLayoutRef}>
 			{/* Far-left Server / Home Rail (72px, #1e1f22) */}
 			<div className="c2-rail">
 				<div className={`c2-rail-item${viewMode === "home" ? " active" : ""}${homeBadge > 0 ? " has-unread" : ""}`}>
@@ -2212,7 +2223,7 @@ export default function ChatV2App({ windowId, props }) {
 						</>
 					)}
 
-					<div style={{ marginLeft: "auto", display: "flex", gap: 4, alignItems: "center" }}>
+					<div className="c2-header-actions">
 						{activeDm?.with && (
 							<button
 								className={`c2-header-btn c2-dm-call-header-btn${voice.dmCall.peerId === activeDm.with.id && voice.dmCall.status !== "idle" ? " active" : ""}`}
@@ -2328,7 +2339,7 @@ export default function ChatV2App({ windowId, props }) {
 								title="Toggle Collaborative Whiteboard"
 								onClick={() => setShowWhiteboard((v) => !v)}
 							>
-								<span>Whiteboard</span>
+								<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21l4-4 4 4M7 13l4-4 3 3 3-4"/></svg><span>Whiteboard</span>
 							</button>
 						)}
 						<div style={{ position: "relative" }}>
@@ -2345,7 +2356,7 @@ export default function ChatV2App({ windowId, props }) {
 									}
 								}}
 							>
-								<span>Scheduled</span>
+								<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Scheduled</span>
 							</button>
 							{showScheduled && (
 								<div className="c2-scheduled-popover">
@@ -2398,7 +2409,7 @@ export default function ChatV2App({ windowId, props }) {
 							<button
 								className={`c2-header-btn${showMembers ? " active" : ""}`}
 								title={showMembers ? "Hide members" : "Show members"}
-								onClick={() => setShowMembers((v) => !v)}
+								onClick={() => { membersChosenRef.current = true; setShowMembers((v) => !v); }}
 							>
 								<Icon name="person" size={18} />
 							</button>
@@ -2552,6 +2563,7 @@ export default function ChatV2App({ windowId, props }) {
 						<div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
 							<ChatMessages
 								channelId={activeChannelId}
+								channelName={activeChannel?.name}
 								dmUserId={activeDmUserId}
 								groupDmId={activeGroupDmId}
 								myId={me?.id}

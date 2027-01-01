@@ -14,9 +14,6 @@ function AppIcon({ icon, size = 36 }) {
 	return <span className="os-icon-emoji" aria-hidden="true">{icon}</span>;
 }
 
-// Every built-in wallpaper carries the MathLabOS logo. The custom upload is separate.
-const LOGO = "url(/mathlabos-logo.svg) center 42% / min(70vw, 720px) no-repeat";
-
 // Each entry: { name, bg } — bg is the CSS background value (without the logo layer).
 // Redesigned originals (1–4) + 3 unchanged originals (5–7) + 12 new wallpapers (8–19).
 const WALLPAPER_DEFS = [
@@ -62,7 +59,7 @@ const WALLPAPER_DEFS = [
 	{ name: "Tidal Wave",     bg: "linear-gradient(145deg,#042f2e 0%,#065f46 30%,#059669 55%,#34d399 80%,#6ee7b7 100%)" },
 ];
 
-export const GRADIENTS = WALLPAPER_DEFS.map((w, i) => i === 0 ? "url(/alpine-desktop.svg) center / cover no-repeat" : LOGO + ", " + w.bg);
+export const GRADIENTS = WALLPAPER_DEFS.map((w, i) => i === 0 ? "url(/alpine-desktop.svg) center / cover no-repeat" : w.bg);
 export const WALLPAPER_NAMES = WALLPAPER_DEFS.map((w, i) => i === 0 ? "Alpine Morning" : w.name);
 
 export const DYNAMIC_WALLPAPERS = [
@@ -473,7 +470,6 @@ const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
 		return (
 			<div className="os-wp-dynamic os-wp-starfield" aria-hidden="true">
 				<StarfieldCanvas />
-				<div className="os-wp-logo-overlay" />
 			</div>
 		);
 	}
@@ -482,7 +478,6 @@ const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
 			<div className="os-wp-dynamic os-wp-aurora" aria-hidden="true">
 				<div className="os-wp-aurora-band os-wp-aurora-band--1" />
 				<div className="os-wp-aurora-band os-wp-aurora-band--2" />
-				<div className="os-wp-logo-overlay" />
 			</div>
 		);
 	}
@@ -490,7 +485,6 @@ const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
 		return (
 			<div className="os-wp-dynamic os-wp-matrix" aria-hidden="true">
 				<MatrixCanvas />
-				<div className="os-wp-logo-overlay" />
 			</div>
 		);
 	}
@@ -498,7 +492,6 @@ const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
 		return (
 			<div className="os-wp-dynamic os-wp-bokeh" aria-hidden="true">
 				<BokehCanvas />
-				<div className="os-wp-logo-overlay" />
 			</div>
 		);
 	}
@@ -507,7 +500,6 @@ const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
 			<div className="os-wp-dynamic os-wp-synthwave" aria-hidden="true">
 				<div className="os-wp-synth-sun" />
 				<div className="os-wp-synth-grid" />
-				<div className="os-wp-logo-overlay" />
 			</div>
 		);
 	}
@@ -515,7 +507,6 @@ const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
 		return (
 			<div className="os-wp-dynamic os-wp-fireflies" aria-hidden="true">
 				<FirefliesCanvas />
-				<div className="os-wp-logo-overlay" />
 			</div>
 		);
 	}
@@ -523,7 +514,6 @@ const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
 		return (
 			<div className="os-wp-dynamic os-wp-snowfall" aria-hidden="true">
 				<SnowfallCanvas />
-				<div className="os-wp-logo-overlay" />
 			</div>
 		);
 	}
@@ -545,7 +535,6 @@ const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
 					))}
 				</div>
 				<SnowfallCanvas />
-				<div className="os-wp-logo-overlay" />
 			</div>
 		);
 	}
@@ -553,7 +542,6 @@ const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
 		return (
 			<div className="os-wp-dynamic os-wp-newyear" aria-hidden="true">
 				<FireworksCanvas />
-				<div className="os-wp-logo-overlay" />
 			</div>
 		);
 	}
@@ -565,7 +553,6 @@ const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
 				aria-hidden="true"
 			>
 				{(hour >= 20 || hour < 5) && <StarfieldCanvas />}
-				<div className="os-wp-logo-overlay" />
 			</div>
 		);
 	}
@@ -574,7 +561,6 @@ const DynamicWallpaper = memo(function DynamicWallpaper({ preset }) {
 		<div className="os-wp-dynamic os-wp-waves" aria-hidden="true">
 			<div className="os-wp-wave os-wp-wave--1" />
 			<div className="os-wp-wave os-wp-wave--2" />
-			<div className="os-wp-logo-overlay" />
 		</div>
 	);
 });
@@ -599,6 +585,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 	const [ctxMenu, setCtxMenu] = useState(null);
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const [sortAsc, setSortAsc] = useState(() => loadShellPref("sortIcons", false));
+	const [showIcons, setShowIcons] = useState(() => loadShellPref("hideDesktopIcons", true) === false);
 	const [showVerse, setShowVerse] = useState(() => loadShellPref("showDailyVerse", true));
 	const [widgetsCfg, setWidgetsCfg] = useState(loadWidgetsConfig);
 
@@ -617,6 +604,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 	useEffect(() => {
 		function syncVerse() {
 			setShowVerse(loadShellPref("showDailyVerse", true));
+			setShowIcons(loadShellPref("hideDesktopIcons", true) === false);
 		}
 		window.addEventListener("mathlabos-shell", syncVerse);
 		window.addEventListener("storage", syncVerse);
@@ -728,15 +716,16 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 			onClick={() => { setCtxMenu(null); setPickerOpen(false); }}
 		>
 			{wp.type === "dynamic" && <DynamicWallpaper preset={wp.preset || "waves"} />}
-			<DailyVerse />
-			<DesktopWidgets />
-			<div className="os-desktop-icons">
+			<div className="os-desktop-panels">
+				<DesktopWidgets />
+				<DailyVerse />
+			</div>
+			{showIcons && <div className="os-desktop-icons">
 				{sortedApps.map(app => (
 					<button
 						key={app.id}
 						className="os-desktop-icon"
 						data-app-id={app.id}
-						onDoubleClick={() => openApp(app.id)}
 						onKeyDown={e => {
 							if (e.key === "Enter" || e.key === " ") {
 								e.preventDefault();
@@ -750,6 +739,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 							e.stopPropagation();
 							setCtxMenu(null);
 							setPickerOpen(false);
+							openApp(app.id);
 						}}
 					>
 						<span className="os-icon-graphic">
@@ -758,7 +748,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 						<span className="os-icon-label">{app.title}</span>
 					</button>
 				))}
-			</div>
+			</div>}
 
 			{/* Window layer rendered as children */}
 			{children}
@@ -775,6 +765,13 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 					>
 						Change wallpaper
 					</button>
+					<button className="os-ctx-item" onClick={() => {
+						const next = !showIcons;
+						setShowIcons(next);
+						saveShellPref("hideDesktopIcons", !next);
+						window.dispatchEvent(new Event("mathlabos-shell"));
+						setCtxMenu(null);
+					}}>{showIcons ? "Hide desktop shortcuts" : "Show desktop shortcuts"}</button>
 					<button className="os-ctx-item" onClick={toggleSort}>
 						{sortAsc ? "Unsort icons" : "Sort icons A–Z"}
 					</button>

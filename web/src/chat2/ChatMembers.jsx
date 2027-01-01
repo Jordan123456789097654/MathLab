@@ -97,7 +97,7 @@ export default function ChatMembers({ members, onlineUsers, roles = [], title, o
 				<div className={`c2-member-avatar ${flair.frameClass}`} style={{ position: "relative" }}>
 					{user.avatarFileId && !imgFailed
 						? <img src={fileUrl(user.avatarFileId)} alt="" onError={() => setImgFailed(true)} />
-						: <span style={{ color }}>{initials}</span>
+						: <span className="c2-avatar-initial" style={{ backgroundColor: `color-mix(in srgb, ${color} 45%, #202733)` }}>{initials}</span>
 					}
 					<div className={`c2-member-status-dot ${sc}`} />
 				</div>

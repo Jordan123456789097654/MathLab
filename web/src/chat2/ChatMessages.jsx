@@ -530,7 +530,7 @@ function Message({
 					>
 						{msg.author?.avatarFileId && !avatarFailed
 							? <img src={fileUrl(msg.author.avatarFileId)} alt="" onError={() => setAvatarFailed(true)} />
-							: <span style={{ color: authorColor }}>{initials}</span>
+							: <span className="c2-avatar-initial" style={{ backgroundColor: `color-mix(in srgb, ${authorColor} 45%, #202733)` }}>{initials}</span>
 						}
 					</div>
 				)}
@@ -752,6 +752,7 @@ function Message({
 
 export default function ChatMessages({
 	channelId,
+	channelName,
 	dmUserId,
 	groupDmId,
 	myId,
@@ -773,6 +774,7 @@ export default function ChatMessages({
 	onPreviewImage,
 }) {
 	const [messages, setMessages] = useState([]);
+	const [loadedRoom, setLoadedRoom] = useState("");
 	const [emojiMap, setEmojiMap] = useState({});
 	const [loadingMore, setLoadingMore] = useState(false);
 	const [hasMore, setHasMore] = useState(true);
@@ -830,6 +832,7 @@ export default function ChatMessages({
 		let cancelled = false;
 		const key = `${channelId || ""}:${dmUserId || ""}:${groupDmId || ""}`;
 		roomKeyRef.current = key;
+		setLoadedRoom("");
 		setNewBelow(0);
 		atBottomRef.current = true;
 		setMessages([]);
@@ -839,6 +842,7 @@ export default function ChatMessages({
 		load().then((msgs) => {
 			if (cancelled) return;
 			setMessages(msgs);
+			setLoadedRoom(key);
 			setHasMore(msgs.length === 50);
 			requestAnimationFrame(() => {
 				if (cancelled || !listRef.current) return;
@@ -1068,6 +1072,13 @@ export default function ChatMessages({
 		<div className="c2-message-pane">
 		<div className="c2-messages" ref={listRef} role="log" aria-label="Conversation messages" aria-live="polite">
 			{error && <div className="c2-banner error">{error}</div>}
+			{!error && messages.length === 0 && loadedRoom === `${channelId || ""}:${dmUserId || ""}:${groupDmId || ""}` && (
+				<div className="c2-conversation-welcome">
+					<div className="c2-welcome-icon" aria-hidden="true">{channelId ? "#" : "✉"}</div>
+					<h2>{channelId ? `Welcome to #${channelName || "channel"}` : "Start the conversation"}</h2>
+					<p>{channelId ? "This is the beginning of this channel. Send a message to get things started." : "Send a message to start this conversation."}</p>
+				</div>
+			)}
 			{hasMore && (
 				<div className="c2-load-more">
 					<button onClick={loadMore} disabled={loadingMore}>

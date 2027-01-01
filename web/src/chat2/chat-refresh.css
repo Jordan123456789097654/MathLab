@@ -53,3 +53,41 @@
 @media (prefers-reduced-motion: reduce) {
 	.c2-layout *, .c2-layout *::before, .c2-layout *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Keep the channel name readable as the window narrows. */
+.c2-main { container-type: inline-size; }
+.c2-header { gap: 8px; padding: 0 12px; min-height: 52px; }
+.c2-header-title { flex: 0 1 auto; min-width: 64px; font-size: 16px; }
+.c2-header-actions { margin-left: auto; display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.c2-header-actions .c2-header-btn { min-width: 30px; min-height: 30px; border-radius: 9px; }
+.c2-header-actions .c2-header-pill-btn { gap: 5px; }
+.c2-conversation-welcome { margin: auto 20px 18px; padding: 24px 0 18px; max-width: 460px; }
+.c2-messages:has(.c2-conversation-welcome) { display: flex; flex-direction: column; }
+.c2-welcome-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px; background: #3b5070; color: #d4e3ff; font-size: 28px; font-weight: 600; }
+.c2-conversation-welcome h2 { margin: 14px 0 6px; color: #edf3fc; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
+.c2-conversation-welcome p { margin: 0; color: #aebbd0; font-size: 14px; line-height: 1.55; }
+.c2-members { width: 200px; min-width: 200px; box-sizing: border-box; background: #252f3c; }
+.c2-composer { padding: 0 14px 14px; }
+.c2-composer-textarea { width: 0; min-width: 0; }
+@container (max-width: 760px) {
+  .c2-header-actions .c2-header-pill-btn > span { display: none; }
+  .c2-header-topic { display: none; }
+  .c2-header { gap: 6px; padding: 0 8px; }
+}
+@container (max-width: 430px) {
+  .c2-header-actions { gap: 1px; }
+  .c2-header-actions .c2-header-btn { min-width: 25px; padding: 3px; }
+  .c2-header-title { min-width: 46px; }
+}
+
+.c2-avatar-initial {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 650;
+}
+.c2-header-actions svg[stroke="currentColor"] { fill: none; }
+.c2-member-avatar, .c2-dm-avatar, .c2-msg-avatar { background: #344761; }

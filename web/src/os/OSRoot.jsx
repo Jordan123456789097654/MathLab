@@ -243,7 +243,7 @@ function applyAllShellPrefs() {
 	const iconPack = shell.iconPack || "default";
 	root.setAttribute("data-icon-pack", iconPack);
 
-	if (shell.hideDesktopIcons) root.setAttribute("data-hide-desktop-icons", "1");
+	if (shell.hideDesktopIcons !== false) root.setAttribute("data-hide-desktop-icons", "1");
 	else root.removeAttribute("data-hide-desktop-icons");
 
 	if (shell.hideWidgets) root.setAttribute("data-hide-widgets", "1");

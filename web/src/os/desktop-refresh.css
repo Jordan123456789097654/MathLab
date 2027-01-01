@@ -59,3 +59,54 @@
 		scroll-behavior: auto !important;
 	}
 }
+
+/* Keep desktop information together and leave the wallpaper visible. */
+.os-desktop-panels {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: min(320px, calc(100% - 40px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 1;
+  max-height: calc(100% - 40px);
+  overflow-y: auto;
+  pointer-events: none;
+  scrollbar-width: thin;
+}
+.os-desktop-panels .os-widgets-layer,
+.os-desktop-panels .os-daily-verse {
+  position: static;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  box-sizing: border-box;
+}
+.os-desktop-panels .os-daily-verse,
+.os-desktop-panels .os-widget-card { pointer-events: auto; }
+.os-desktop-panels .os-daily-verse {
+  background: rgba(24, 32, 46, .78);
+  border-radius: 20px;
+  padding: 16px;
+}
+.os-desktop-panels .os-daily-verse-text { font-size: 14px; line-height: 1.5; }
+.os-desktop-panels .os-widget-card { border-radius: 20px; padding: 16px; }
+.os-desktop-panels .os-widget-title,
+.os-desktop-panels .os-daily-verse-label { font-size: 11px; }
+.os-shelf-app .os-shelf-app-icon {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--app-color, #50698d) 22%, transparent);
+}
+@media (min-width: 1200px) {
+  .os-shelf { grid-template-columns: minmax(48px, 1fr) auto minmax(48px, 1fr); }
+  .os-shelf-apps { justify-content: center; }
+}
+@media (max-width: 640px) {
+  .os-desktop-panels { top: 12px; right: 12px; width: min(280px, calc(100% - 24px)); }
+}
