@@ -449,7 +449,7 @@ function PersonalizationSection() {
 	const [use24h,  setUse24h]  = useState(() => !!readShell().use24h);
 	const [dateFmtPref, setDateFmtPref] = useState(() => readShell().dateFormat ?? "browser");
 	const [wallpaperDim, setWallpaperDim] = useState(() => Number(readShell().wallpaperDim ?? 0));
-	const [showDesktopIcons, setShowDesktopIcons] = useState(() => readShell().hideDesktopIcons === false);
+	const [showDesktopIcons, setShowDesktopIcons] = useState(() => readShell().hideDesktopIcons !== true);
 	const [desktopIconSize, setDesktopIconSize] = useState(() => readShell().desktopIconSize ?? "md");
 	const [showWidgets, setShowWidgets] = useState(() => !readShell().hideWidgets);
 	const [windowShadow, setWindowShadow] = useState(() => readShell().windowShadow ?? "soft");

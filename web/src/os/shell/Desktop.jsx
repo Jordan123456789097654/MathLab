@@ -59,7 +59,7 @@ const WALLPAPER_DEFS = [
 	{ name: "Tidal Wave",     bg: "linear-gradient(145deg,#042f2e 0%,#065f46 30%,#059669 55%,#34d399 80%,#6ee7b7 100%)" },
 ];
 
-export const GRADIENTS = WALLPAPER_DEFS.map((w, i) => i === 0 ? "url(/alpine-desktop.svg) center / cover no-repeat" : w.bg);
+export const GRADIENTS = WALLPAPER_DEFS.map((w, i) => i === 0 ? "url(/alpine-desktop.svg) center / cover no-repeat" : i === 1 ? "url(/midnight-desktop.svg) center / cover no-repeat" : w.bg);
 export const WALLPAPER_NAMES = WALLPAPER_DEFS.map((w, i) => i === 0 ? "Alpine Morning" : w.name);
 
 export const DYNAMIC_WALLPAPERS = [
@@ -585,7 +585,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 	const [ctxMenu, setCtxMenu] = useState(null);
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const [sortAsc, setSortAsc] = useState(() => loadShellPref("sortIcons", false));
-	const [showIcons, setShowIcons] = useState(() => loadShellPref("hideDesktopIcons", true) === false);
+	const [showIcons, setShowIcons] = useState(() => loadShellPref("hideDesktopIcons", false) === false);
 	const [showVerse, setShowVerse] = useState(() => loadShellPref("showDailyVerse", true));
 	const [widgetsCfg, setWidgetsCfg] = useState(loadWidgetsConfig);
 
@@ -604,7 +604,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 	useEffect(() => {
 		function syncVerse() {
 			setShowVerse(loadShellPref("showDailyVerse", true));
-			setShowIcons(loadShellPref("hideDesktopIcons", true) === false);
+			setShowIcons(loadShellPref("hideDesktopIcons", false) === false);
 		}
 		window.addEventListener("mathlabos-shell", syncVerse);
 		window.addEventListener("storage", syncVerse);
@@ -716,6 +716,7 @@ export default function Desktop({ openApp, wallpaper, onChangeWallpaper, childre
 			onClick={() => { setCtxMenu(null); setPickerOpen(false); }}
 		>
 			{wp.type === "dynamic" && <DynamicWallpaper preset={wp.preset || "waves"} />}
+			{(wp.type === "gradient" || wp.type === "dynamic") && <img className="os-wallpaper-wordmark" src="/mathlabos-logo.svg" alt="" aria-hidden="true" />}
 			<div className="os-desktop-panels">
 				<DesktopWidgets />
 				<DailyVerse />

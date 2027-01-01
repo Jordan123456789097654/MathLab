@@ -103,10 +103,44 @@
   border-radius: 50%;
   background: color-mix(in srgb, var(--app-color, #50698d) 22%, transparent);
 }
-@media (min-width: 1200px) {
-  .os-shelf { grid-template-columns: minmax(48px, 1fr) auto minmax(48px, 1fr); }
-  .os-shelf-apps { justify-content: center; }
-}
 @media (max-width: 640px) {
   .os-desktop-panels { top: 12px; right: 12px; width: min(280px, calc(100% - 24px)); }
+}
+
+/* Keep the app strip inside its own grid column, clear of the status area. */
+.os-shelf { grid-template-columns: 48px minmax(0, 1fr) max-content; }
+.os-shelf-apps {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  justify-content: safe center;
+}
+.os-shelf-apps::-webkit-scrollbar { display: none; }
+.os-wallpaper-wordmark {
+  position: absolute;
+  left: 50%;
+  top: 43%;
+  transform: translate(-50%, -50%);
+  width: min(300px, 27vw);
+  height: auto;
+  opacity: .82;
+  pointer-events: none;
+  user-select: none;
+}
+.os-desktop-icons {
+  display: grid;
+  grid-template-columns: repeat(2, 82px);
+  grid-auto-rows: max-content;
+  gap: 8px 10px;
+  align-content: start;
+  left: 20px;
+  top: 20px;
+  z-index: 1;
+}
+.os-desktop-icons .os-desktop-icon { width: 82px; padding: 8px 4px; gap: 5px; }
+.os-desktop-icons .os-icon-graphic { width: 42px; height: 42px; }
+@media (max-width: 640px) {
+  .os-desktop-icons { grid-template-columns: 76px; left: 8px; top: 10px; gap: 2px; }
+  .os-desktop-icons .os-desktop-icon { width: 76px; }
+  .os-wallpaper-wordmark { top: 76%; width: min(180px, 36vw); }
 }
